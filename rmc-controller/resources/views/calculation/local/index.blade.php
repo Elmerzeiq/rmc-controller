@@ -1,0 +1,2 @@
+@extends('calculation.shared.index')
+

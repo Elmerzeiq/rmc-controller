@@ -1,0 +1,2 @@
+@extends('imports.shared.preview')
+

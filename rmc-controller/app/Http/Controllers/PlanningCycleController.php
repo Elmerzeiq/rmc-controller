@@ -1,0 +1,26 @@
+<?php
+namespace App\Http\Controllers;
+use App\Models\PlanningCycle;
+use App\Http\Requests\PlanningCycleRequest;
+use App\Services\{PlanningPeriodService,AuditLogService};
+use Illuminate\Support\Facades\DB;
+class PlanningCycleController extends Controller {
+ public function index() { $cycles=PlanningCycle::withCount('periods')->with('creator')->latest()->paginate(20);return view('planning.index',compact('cycles')); }
+ public function create() { return view('planning.form',['cycle'=>new PlanningCycle]); }
+ public function store(PlanningCycleRequest $request,PlanningPeriodService $periods,AuditLogService $audit) {
+  $cycle=DB::transaction(function()use($request,$periods,$audit) {
+   $data=$request->validated();$months=$periods->range($data['base_month'],$data['end_month']);
+   $cycle=PlanningCycle::create([...$data,'base_month'=>$months[0],'end_month'=>end($months),'created_by'=>auth()->id()]);
+   $periods->extend($cycle,$months);$audit->record('cycle.create',$cycle,null,$cycle->toArray());return $cycle;
+  });
+  return redirect()->route('cycles.show',$cycle)->with('success','Siklus dibuat. PO BEFORE awal tidak diwarisi dari siklus lain.');
+ }
+ public function show(PlanningCycle $cycle) { $cycle->load(['periods','creator']);$batches=$cycle->importBatches()->with('user')->latest()->paginate(15);return view('planning.show',compact('cycle','batches')); }
+ public function edit(PlanningCycle $cycle) { return view('planning.form',compact('cycle')); }
+ public function update(PlanningCycleRequest $request,PlanningCycle $cycle,AuditLogService $audit) {
+  DB::transaction(function()use($request,$cycle,$audit) {
+   $cycle=PlanningCycle::lockForUpdate()->findOrFail($cycle->id);$before=$cycle->toArray();$cycle->update($request->validated());$cycle->increment('revision');$audit->record('cycle.update',$cycle,$before,$cycle->toArray());
+  });return redirect()->route('cycles.show',$cycle)->with('success','Siklus diperbarui.');
+ }
+}
+

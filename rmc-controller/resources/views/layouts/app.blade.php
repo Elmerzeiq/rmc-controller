@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>@yield('title', 'Dashboard') · RMC Control</title>@vite(['resources/css/app.css','resources/js/app.js'])</head>
+<body>
+<div class="sidebar-overlay"></div>
+<aside class="sidebar" aria-label="Navigasi utama">
+<a class="brand" href="{{ route('dashboard') }}"><span class="brand-symbol"><i class="bi bi-boxes"></i></span><span><strong>RMC Control</strong><small>MATERIAL PLANNING</small></span></a>
+<nav class="sidebar-scroll">
+@php
+$navigation=[
+ ['Workspace',[['dashboard','dashboard.view','grid-1x2','Overview'],['cycles.index','planning.view','calendar3','Planning cycle']]],
+ ['Master data',[['customers.index','master.view','buildings','Customer'],['part_fgs.index','master.view','box','Part finished goods'],['materials.index','master.view','layers','Material'],['suppliers.index','master.view','truck','Supplier'],['warehouses.index','master.view','building','Warehouse'],['units.index','master.view','rulers','Satuan'],['bom.index','master.view','diagram-3','Bill of materials']]],
+ ['Planning & calculation',[['imports.so.history','import.view','file-earmark-spreadsheet','Sales order'],['imports.bom.history','import.view','cloud-arrow-up','Import BOM'],['forecast-marketing.index','forecast.view','graph-up-arrow','Forecast marketing'],['calculations.local.index','calculation.view','calculator','Calculation local'],['calculations.import.index','calculation.view','globe2','Calculation import']]],
+ ['Monitoring',[['reports.index','report.view','bar-chart','Laporan material'],['audit.index','audit.view','clock-history','Audit aktivitas']]]
+];
+@endphp
+@foreach($navigation as [$section,$links])
+<div class="nav-section">{{ $section }}</div>
+@foreach($links as [$name,$permission,$icon,$label]) @can($permission)
+@php $pattern=$name==='dashboard'?'dashboard':substr($name,0,strrpos($name,'.')).'.*'; @endphp
+<a class="nav-link {{ request()->routeIs($pattern)?'active':'' }}" href="{{ route($name) }}" @if(request()->routeIs($pattern)) aria-current="page" @endif><i class="bi bi-{{ $icon }}"></i>{{ $label }}</a>
+@endcan @endforeach @endforeach
+@if(auth()->user()->hasRole('Admin'))<div class="nav-section">Administrasi</div><a class="nav-link {{ request()->routeIs('users.*')?'active':'' }}" href="{{ route('users.index') }}"><i class="bi bi-people"></i>Pengguna</a><a class="nav-link {{ request()->routeIs('roles.*')?'active':'' }}" href="{{ route('roles.index') }}"><i class="bi bi-shield-lock"></i>Role & permission</a>@endif
+</nav><div class="sidebar-bottom"><span class="d-inline-block rounded-circle bg-success me-2" style="width:6px;height:6px"></span>Raw Material Control System</div>
+</aside>
+<div class="main-shell">
+<header class="topbar"><div class="d-flex align-items-center gap-3"><button class="btn btn-light d-lg-none" data-sidebar-toggle aria-label="Buka navigasi"><i class="bi bi-list"></i></button><div><div class="topbar-label">Manufacturing workspace</div><div class="topbar-title">Raw material control</div></div></div>
+<div class="d-flex align-items-center gap-3"><span class="text-secondary small d-none d-xl-block"><i class="bi bi-calendar3 me-2"></i>{{ now()->translatedFormat('d F Y') }}</span><div class="vr d-none d-xl-block"></div><span class="user-avatar">{{ strtoupper(substr(auth()->user()->name,0,1)) }}</span><div class="d-none d-sm-block"><div class="small fw-semibold">{{ auth()->user()->name }}</div><div class="text-secondary" style="font-size:.63rem">{{ auth()->user()->roles->pluck('name')->join(', ') }}</div></div><form method="POST" action="{{ route('logout') }}">@csrf<button class="btn btn-light btn-sm" title="Keluar" aria-label="Keluar"><i class="bi bi-box-arrow-right"></i></button></form></div></header>
+<main class="content-area">
+@foreach(['success','error','warning','info'] as $type) @if(session($type))<x-alert :type="$type">{{ session($type) }}</x-alert>@endif @endforeach
+@if($errors->any())<x-alert type="error"><strong>Periksa kembali data Anda.</strong><ul class="mb-0 mt-2">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></x-alert>@endif
+@yield('content')
+</main>
+<footer class="app-footer"><span>RMC Control · Material planning workspace</span><span>Periode dinamis · Riwayat terjaga</span></footer>
+</div><x-confirm-modal />@stack('scripts')
+</body></html>
+

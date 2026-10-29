@@ -1,0 +1,2 @@
+@extends('master.shared.edit')
+
