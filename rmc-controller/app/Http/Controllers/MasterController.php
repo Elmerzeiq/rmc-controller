@@ -43,7 +43,7 @@ abstract class MasterController extends Controller {
     }
     if($this->key==='warehouses' && in_array($record->warehouse_code,['WH1','WH2']) && !$data['is_active']) throw ValidationException::withMessages(['is_active'=>'WH1 dan WH2 diperlukan untuk input stok.']);
     if($this->key==='materials' && !empty($data['unit_id'])) $data['unit_raw']=Unit::findOrFail($data['unit_id'])->unit_code;
-    $record->fill($data)->save(); app(CycleLockService::class)->invalidateAll();
+    $record->fill($data)->save(); app(\App\Services\BomMasterService::class)->changed();
     app(AuditLogService::class)->record($before?'master.update':'master.create',$record,$before,$record->toArray());
     return redirect()->route($this->key.'.show',$record)->with('success','Master berhasil disimpan.');
    });

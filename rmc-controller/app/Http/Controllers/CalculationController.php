@@ -11,7 +11,7 @@ abstract class CalculationController extends Controller {
  protected string $source;
  protected function routeKey(): string { return 'calculations.'.strtolower($this->source); }
  protected function context(Request $request): array {
-  $data=$request->validate(['cycle'=>'nullable|integer|exists:planning_cycles,id','period'=>'nullable|integer|exists:planning_periods,id','supplier'=>'nullable|integer|exists:suppliers,id','q'=>'nullable|string|max:255','basis'=>'nullable|in:SO,BOM,MARKETING']);
+  $data=$request->validate(['cycle'=>'nullable|integer|exists:planning_cycles,id','period'=>'nullable|integer|exists:planning_periods,id','supplier'=>'nullable|integer|exists:suppliers,id','q'=>'nullable|string|max:255','basis'=>'nullable|in:SO,MARKETING']);
   $cycles=PlanningCycle::orderByDesc('id')->get();
   $cycle=$request->filled('cycle')?$cycles->firstWhere('id',(int)$request->cycle):$cycles->firstWhere('is_active',true);
   $basis=$data['basis']??'SO';
@@ -51,7 +51,7 @@ abstract class CalculationController extends Controller {
   return redirect()->route($this->routeKey().'.index',['cycle'=>$cycle->id,'basis'=>$preview['data']['basis']])->with('success','Input tersimpan. PO BEFORE seluruh bulan berikutnya dihitung kembali.');
  }
  public function run(Request $request,CalculationService $service) {
-  $data=$request->validate(['planning_cycle_id'=>'required|integer|exists:planning_cycles,id','basis'=>'required|in:SO,BOM,MARKETING']);
+  $data=$request->validate(['planning_cycle_id'=>'required|integer|exists:planning_cycles,id','basis'=>'required|in:SO,MARKETING']);
   $cycle=PlanningCycle::active()->findOrFail($data['planning_cycle_id']);$run=$service->run($cycle,$this->source,$data['basis']);
   return redirect()->route('calculation-runs.show',$run)->with('success','Snapshot hasil kalkulasi berhasil disimpan.');
  }

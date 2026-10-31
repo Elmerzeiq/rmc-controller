@@ -20,17 +20,26 @@ document.querySelector('[data-confirm-accept]')?.addEventListener('click',()=>{
 });
 document.querySelectorAll('[data-import-form]').forEach(form=>{
  const mode=form.querySelector('[name=mode]'),cycle=form.querySelector('[name=planning_cycle_id]'),name=form.querySelector('[name=cycle_name]'),base=form.querySelector('[name=base_month]'),end=form.querySelector('[name=end_month]'),fieldset=form.querySelector('[data-upload-fields]'),link=form.querySelector('[data-template-link]');
+ const singleMonthDefault=form.hasAttribute('data-default-single-month');
+ let previousBase=base.value;
+ function syncEndMonth(){
+  if(singleMonthDefault&&(!end.value||end.value===previousBase||end.value<base.value))end.value=base.value;
+  previousBase=base.value;
+ }
  function update(){
   const isNew=mode.value==='new';cycle.disabled=isNew;cycle.required=!isNew;name.disabled=!isNew;name.required=isNew;
   name.closest('[data-new-cycle]').hidden=!isNew;cycle.closest('[data-existing-cycle]').hidden=isNew;
   end.min=base.value;
-  const ready=base.value&&end.value&&base.value<=end.value&&(isNew?name.value.trim():cycle.value);
+  const endMonth=end.value||(singleMonthDefault?base.value:'');
+  const ready=base.value&&endMonth&&base.value<=endMonth&&(isNew?name.value.trim():cycle.value);
   fieldset.disabled=!ready;
   form.querySelector('[data-upload-hint]').hidden=!!ready;
-  if(link){link.classList.toggle('disabled',!ready);const url=new URL(link.dataset.templateLink,window.location.origin);url.searchParams.set('base_month',base.value);url.searchParams.set('end_month',end.value);link.href=url.toString();}
+  if(link){link.classList.toggle('disabled',!ready);const url=new URL(link.dataset.templateLink,window.location.origin);url.searchParams.set('base_month',base.value);url.searchParams.set('end_month',endMonth);link.href=url.toString();}
  }
- [mode,cycle,name,base,end].forEach(el=>{el.addEventListener('change',update);el.addEventListener('input',update);});update();
+ [mode,cycle,name,end].forEach(el=>{el.addEventListener('change',update);el.addEventListener('input',update);});
+ ['change','input'].forEach(event=>base.addEventListener(event,()=>{syncEndMonth();update();}));
+ syncEndMonth();update();
 });
-document.querySelectorAll('[data-cycle-reload]').forEach(el=>el.addEventListener('change',()=>{const url=new URL(window.location.href);url.searchParams.set('cycle',el.value);url.searchParams.delete('period');window.location.assign(url);}));
+document.querySelectorAll('[data-cycle-reload]').forEach(el=>el.addEventListener('change',()=>{const url=new URL(window.location.href);url.searchParams.set('cycle',el.value);url.searchParams.delete('period');url.searchParams.delete('page');window.location.assign(url);}));
 document.querySelectorAll('[data-bs-toggle=tooltip]').forEach(el=>new bootstrap.Tooltip(el));
 

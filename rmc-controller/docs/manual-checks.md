@@ -1,5 +1,60 @@
 # Catatan pemeriksaan manual
 
+## Pemeriksaan master BOM tetap — 31 Oktober 2026
+
+### Format BOM Conversion: 16 kolom BOM dan hasil bulanan
+
+Tabel dan export memakai urutan header BOM yang diminta pengguna, langsung diikuti satu kolom kebutuhan material per bulan forecast. Baris SO dengan FG yang sama, termasuk destination dan batch revisi berbeda, dijumlahkan per bulan sebelum dikalikan USE. Satu relasi BOM ditampilkan sekali.
+
+`php scripts/check-bom-master.php`: **133 pemeriksaan lulus** pada SQLite di memori dan storage sementara privat. Pemeriksaan mencakup urutan header tabel/export, horizon Oct-26 sampai Feb-27, satu baris per relasi BOM, agregasi destination dan revisi sebagian bulan, presisi pecahan kecil, nol eksplisit/bulan kosong, supplier berbeda, filter dan permission. Pemeriksaan tidak mengubah data SO/BOM operasional.
+
+### Implementasi awal BOM Conversion
+
+Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dari detail batch SO setelah commit. Tabel menggabungkan identitas SO dan seluruh material BOM aktif berdasarkan ERP FG, lalu menampilkan qty SO serta qty SO × USE per bulan forecast. Filter meliputi siklus, bulan, SOURCE, dan pencarian; export mencakup seluruh 7 identitas SO, 16 atribut BOM, dan hasil bulan terpilih.
+
+- `php scripts/check-bom-master.php`: **127 pemeriksaan lulus** pada SQLite `:memory:` dan storage sementara privat. Termasuk banyak material per FG, destination dan material bersama, kedua SOURCE, USE desimal, nol eksplisit, bulan kosong, batas siklus, revisi SO sebagian bulan, pembaruan/nonaktifkan BOM, batch yang belum commit, filter, render/sidebar, export dengan tipe sel yang benar, dan permission halaman/export.
+- Empat request halaman konversi pada MySQL lokal (tanpa filter, LOCAL, IMPORT, pencarian FG) merespons 200. Pemeriksaan MySQL hanya membaca data operasional.
+- Tidak ada tabel baru atau perubahan data SO/BOM operasional dari pemeriksaan fitur ini.
+- `npm.cmd run build`, `php artisan view:cache`, syntax PHP, dan `git diff --check` berhasil. Simulasi JavaScript memastikan pergantian siklus menghapus filter bulan/nomor halaman lama dan mempertahankan SOURCE serta pencarian.
+
+### Dukungan desimal koma pada BOM
+
+SNP, USE, dan RASIO NG pada import/input manual BOM menerima koma atau titik sebagai tanda desimal, tanpa pemisah ribuan. Contoh 2,344 → 2.344000 dan 1,05 → 1.050000. Field opsional berisi spasi nonbreaking dinormalisasi menjadi kosong. Format angka SO tetap mengikuti aturan sebelumnya.
+
+`php scripts/check-bom-master.php`: **95 pemeriksaan lulus**, termasuk angka koma/titik, presisi, batas nilai, pemisah campuran yang ditolak, input manual, import Excel, dan normalisasi HTTP. Seluruh pemeriksaan regresi tetap memakai SQLite di memori. Data operasional pengguna disimpan melalui batch import aplikasi dan source workbook privat, tanpa ditambahkan ke source code.
+
+
+
+### Pembaruan SO menjadi 7 kolom dan bulan forecast
+
+Input SO memakai tepat Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., Erp No. Bulan forecast dipilih sebelum upload; bulan akhir otomatis mengikuti bulan awal untuk satu bulan, dengan rentang beberapa bulan tetap tersedia. Template menambahkan qty tiap bulan setelah Erp No. Preview revisi menjumlahkan identitas lama yang sebelumnya dibedakan oleh kolom status/IMPORT.
+
+- `php scripts/check-bom-master.php`: **78 pemeriksaan lulus**, termasuk 7 identitas SO, pemilihan bulan wajib, default satu bulan, header qty wajib sesuai bulan, template lintas tahun, dan kompatibilitas revisi lama.
+- Pemeriksaan JavaScript dengan kontrol form simulasi lulus untuk upload terkunci, pergantian bulan, akhir bulan otomatis, rentang khusus, pilihan siklus, dan alur Forecast yang sudah ada.
+- `npm.cmd run build` dan `php artisan view:cache` berhasil; syntax PHP yang berubah dan `git diff --check` lulus.
+- Halaman SO dan Forecast berhasil dirender pada MySQL lokal; template satu bulan diverifikasi berisi 7 identitas + Jan-27. Data operasional tidak diubah oleh pemeriksaan ini.
+
+
+
+### Pembaruan input BOM menjadi 16 kolom
+
+Input manual, template, daftar BOM, dan export mengikuti persis urutan Div sampai RASIO NG yang diminta pengguna. FG, material, dan supplier dapat dibuat langsung dari form BOM. Kolom NO/UNIT tidak menjadi input master baru; satuan lama dipertahankan sebagai metadata internal.
+
+`php scripts/check-bom-master.php`: **64 pemeriksaan lulus**, termasuk urutan 16 field pada HTML, payload form tanpa ID master/unit, import Excel tanpa unit, pembuatan referensi manual, penyimpanan atribut, pemeliharaan satuan lama, template/export 16 kolom, dan tipe numerik USE. Pemeriksaan memakai SQLite di memori dan tidak mengubah database operasional.
+
+
+
+Perubahan BOM sebagai master lintas bulan/siklus telah diterapkan melalui migration `2026_10_31_000027` pada MySQL lokal. Seluruh 28 migration berstatus Ran. Saat konversi, database lokal belum berisi BOM, SO, atau snapshot operasional.
+
+- `php scripts/check-bom-master.php`: **54 pemeriksaan integrasi lulus** pada SQLite `:memory:` dan direktori sementara. Mencakup pemilihan dataset lama, FG dengan banyak material, material bersama, destination, SOURCE, lintas bulan/siklus, lanjut/revisi SO, Forecast Marketing, master invalid, revisi/nonaktifkan manual, preview kedaluwarsa, rollback commit, snapshot, template/export, dan render halaman.
+- Tujuh halaman aplikasi berhasil dirender dengan database MySQL lokal dan pengguna aktif: daftar/form BOM, import/riwayat BOM, import SO, dashboard, dan laporan.
+- Syntax PHP pada file yang berubah dan `git diff --check` lulus.
+- Pemeriksaan SQLite mengganti named lock dengan callback langsung. Hasil ini tidak menyatakan bahwa konkurensi MySQL telah diuji.
+
+Catatan pemeriksaan 29 Oktober berikut adalah arsip sebelum BOM diubah menjadi master tetap; aturan BOM bulanan di dalamnya sudah digantikan oleh [alur baru](bom-master.md).
+
+
+
 Tanggal: **29 Oktober 2026**, Asia/Jakarta. Tidak memakai tests/, PHPUnit, Pest, atau automated test suite. Pemeriksaan dilakukan melalui terminal, request HTTP, Chrome headless lokal, MySQL lokal, dan Microsoft Excel.
 
 Lingkungan: PHP 8.3.30; Laravel 12.70.2; MySQL 8.4.3; PhpSpreadsheet 5.10.0; Vite 6.4.5; Node 24.11.1. Database yang diperiksa: **rmc-controller**. Seluruh 28 tabel (termasuk repository migrations Laravel) menggunakan InnoDB.

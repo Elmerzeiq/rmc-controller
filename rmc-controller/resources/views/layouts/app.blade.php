@@ -8,16 +8,24 @@
 @php
 $navigation=[
  ['Workspace',[['dashboard','dashboard.view','grid-1x2','Overview'],['cycles.index','planning.view','calendar3','Planning cycle']]],
- ['Master data',[['customers.index','master.view','buildings','Customer'],['part_fgs.index','master.view','box','Part finished goods'],['materials.index','master.view','layers','Material'],['suppliers.index','master.view','truck','Supplier'],['warehouses.index','master.view','building','Warehouse'],['units.index','master.view','rulers','Satuan'],['bom.index','master.view','diagram-3','Bill of materials']]],
- ['Planning & calculation',[['imports.so.history','import.view','file-earmark-spreadsheet','Sales order'],['imports.bom.history','import.view','cloud-arrow-up','Import BOM'],['forecast-marketing.index','forecast.view','graph-up-arrow','Forecast marketing'],['calculations.local.index','calculation.view','calculator','Calculation local'],['calculations.import.index','calculation.view','globe2','Calculation import']]],
+ ['Sales order',[['imports.so.index','import.manage','file-earmark-plus','Input SO'],['bom-conversion.index','import.view','diagram-3','BOM Conversion'],['imports.so.history','import.view','clock-history','Riwayat SO']]],
+ ['Master data',[['customers.index','master.view','buildings','Customer'],['part_fgs.index','master.view','box','Part finished goods'],['materials.index','master.view','layers','Material'],['suppliers.index','master.view','truck','Supplier'],['warehouses.index','master.view','building','Warehouse'],['units.index','master.view','rulers','Satuan'],['bom.index','master.view','diagram-3','Bill of materials'],['imports.bom.history','import.view','cloud-arrow-up','Import BOM']]],
+ ['Planning & calculation',[['forecast-marketing.index','forecast.view','graph-up-arrow','Forecast marketing'],['calculations.local.index','calculation.view','calculator','Calculation local'],['calculations.import.index','calculation.view','globe2','Calculation import']]],
  ['Monitoring',[['reports.index','report.view','bar-chart','Laporan material'],['audit.index','audit.view','clock-history','Audit aktivitas']]]
 ];
 @endphp
 @foreach($navigation as [$section,$links])
 <div class="nav-section">{{ $section }}</div>
 @foreach($links as [$name,$permission,$icon,$label]) @can($permission)
-@php $pattern=$name==='dashboard'?'dashboard':substr($name,0,strrpos($name,'.')).'.*'; @endphp
-<a class="nav-link {{ request()->routeIs($pattern)?'active':'' }}" href="{{ route($name) }}" @if(request()->routeIs($pattern)) aria-current="page" @endif><i class="bi bi-{{ $icon }}"></i>{{ $label }}</a>
+@php
+$pattern=$name==='dashboard'?'dashboard':substr($name,0,strrpos($name,'.')).'.*';
+$active=match($name) {
+ 'imports.so.index'=>request()->routeIs('imports.so.index','imports.so.template','imports.so.preview'),
+ 'imports.so.history'=>request()->routeIs('imports.so.history','imports.so.show','imports.so.export','imports.so.source'),
+ default=>request()->routeIs($pattern),
+};
+@endphp
+<a class="nav-link {{ $active?'active':'' }}" href="{{ route($name) }}" @if($active) aria-current="page" @endif><i class="bi bi-{{ $icon }}"></i>{{ $label }}</a>
 @endcan @endforeach @endforeach
 @if(auth()->user()->hasRole('Admin'))<div class="nav-section">Administrasi</div><a class="nav-link {{ request()->routeIs('users.*')?'active':'' }}" href="{{ route('users.index') }}"><i class="bi bi-people"></i>Pengguna</a><a class="nav-link {{ request()->routeIs('roles.*')?'active':'' }}" href="{{ route('roles.index') }}"><i class="bi bi-shield-lock"></i>Role & permission</a>@endif
 </nav><div class="sidebar-bottom"><span class="d-inline-block rounded-circle bg-success me-2" style="width:6px;height:6px"></span>Raw Material Control System</div>

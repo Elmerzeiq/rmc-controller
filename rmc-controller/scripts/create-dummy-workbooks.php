@@ -14,23 +14,24 @@ $write=function(string $filename,array $headers,array $rows)use($target) {
 };
 $soHeaders=[...array_keys(ExcelHeaderMapper::SO),...$months,'CATATAN DUMMY'];
 $so=[
- ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST A','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY PART A','DUMMY STATUS 1','DUMMY STATUS 2','DUMMY IMPORT',100,120,140,160,'DATA DUMMY — bukan data perusahaan'],
- ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST B','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY PART A','DUMMY STATUS 1','DUMMY STATUS 2','DUMMY IMPORT',20,30,40,50,'DATA DUMMY — destination berbeda, FG sama'],
- ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST B','DUMMY MODEL B','DUMMY_MB','DUMMY_PART_B','DUMMY_FG_B','DUMMY PART B','DUMMY STATUS 1','DUMMY STATUS 2','DUMMY IMPORT',50,60,70,80,'DATA DUMMY — bukan data perusahaan'],
+ ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST A','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A',100,120,140,160,'DATA DUMMY — bukan data perusahaan'],
+ ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST B','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A',20,30,40,50,'DATA DUMMY — destination berbeda, FG sama'],
+ ['DUMMY_C','DUMMY CUSTOMER','DUMMY DEST B','DUMMY MODEL B','DUMMY_MB','DUMMY_PART_B','DUMMY_FG_B',50,60,70,80,'DATA DUMMY — bukan data perusahaan'],
 ];
 $write('DUMMY_SO_Nov2028-Feb2029.xlsx',$soHeaders,$so);
 $bomHeaders=[...array_keys(ExcelHeaderMapper::BOM),...array_map(fn($m)=>'FORECAST '.$m,$months),...$months,'CATATAN DUMMY'];
 $bom=[
- [1,'DUMMY','DUMMY CUSTOMER','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY RAW',' local ','DUMMY SUPPLIER LOCAL','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_L','DUMMY_OLD_L',10,2,0.25,'DUMMY_PCS',120,150,180,210,240,300,360,420,'DATA DUMMY — NG tidak dikalikan'],
- [2,'DUMMY','DUMMY CUSTOMER','DUMMY MODEL B','DUMMY_MB','DUMMY_PART_B','DUMMY_FG_B','DUMMY RAW','LOCAL','DUMMY SUPPLIER LOCAL','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_L','DUMMY_OLD_L',10,3,0.25,'DUMMY_PCS',50,60,70,80,150,180,210,240,'DATA DUMMY — agregasi material yang sama'],
- [3,'DUMMY','DUMMY CUSTOMER','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY RAW','IMPORT','DUMMY SUPPLIER IMPORT','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_I','DUMMY_OLD_I',10,0.5,0.25,'DUMMY_PCS',120,150,180,210,60,75,90,105,'DATA DUMMY — SOURCE terpisah'],
+ ['DUMMY','DUMMY CUSTOMER','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY RAW',' local ','DUMMY SUPPLIER LOCAL','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_L','DUMMY_OLD_L',10,2,0.25,120,150,180,210,240,300,360,420,'DATA DUMMY — NG tidak dikalikan'],
+ ['DUMMY','DUMMY CUSTOMER','DUMMY MODEL B','DUMMY_MB','DUMMY_PART_B','DUMMY_FG_B','DUMMY RAW','LOCAL','DUMMY SUPPLIER LOCAL','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_L','DUMMY_OLD_L',10,3,0.25,50,60,70,80,150,180,210,240,'DATA DUMMY — agregasi material yang sama'],
+ ['DUMMY','DUMMY CUSTOMER','DUMMY MODEL','DUMMY_M','DUMMY_PART_A','DUMMY_FG_A','DUMMY RAW','IMPORT','DUMMY SUPPLIER IMPORT','DUMMY STATUS','DUMMY CATEGORY','DUMMY_MAT_I','DUMMY_OLD_I',10,0.5,0.25,120,150,180,210,60,75,90,105,'DATA DUMMY — SOURCE terpisah'],
 ];
 $write('DUMMY_BOM_Nov2028-Feb2029.xlsx',$bomHeaders,$bom);
 $forecast=[['DUMMY_FG_A',120,150,180,210],['DUMMY_FG_B',50,60,70,80]];
 $write('DUMMY_FORECAST_Nov2028-Feb2029.xlsx',['PART NO FG ERP',...$months],$forecast);
-$invalid=$bom;$invalid[1][8]='INVALID SOURCE DUMMY';$write('DUMMY_BOM_INVALID_SOURCE.xlsx',$bomHeaders,$invalid);
-$missingHeaders=$soHeaders;$missing=$so;array_splice($missingHeaders,13,1);foreach($missing as &$r)array_splice($r,13,1);unset($r);$write('DUMMY_SO_MISSING_Jan2029.xlsx',$missingHeaders,$missing);
-$revised=$so;$revised[0][13]=200;$revised[1][13]=40;$revised[2][13]=80;$write('DUMMY_SO_REVISI_Jan2029.xlsx',$soHeaders,$revised);
+$invalid=$bom;$invalid[1][7]='INVALID SOURCE DUMMY';$write('DUMMY_BOM_INVALID_SOURCE.xlsx',$bomHeaders,$invalid);
+$januaryColumn=count(ExcelHeaderMapper::SO)+2;
+$missingHeaders=$soHeaders;$missing=$so;array_splice($missingHeaders,$januaryColumn,1);foreach($missing as &$r)array_splice($r,$januaryColumn,1);unset($r);$write('DUMMY_SO_MISSING_Jan2029.xlsx',$missingHeaders,$missing);
+$revised=$so;$revised[0][$januaryColumn]=200;$revised[1][$januaryColumn]=40;$revised[2][$januaryColumn]=80;$write('DUMMY_SO_REVISI_Jan2029.xlsx',$soHeaders,$revised);
 $book=new Spreadsheet;$s=$book->getActiveSheet();$s->setTitle('DUMMY - formula');
 $headers=['DATA DUMMY / skenario','SO PLAN','WH 1','WH 2','PO BEFORE','PO','ADD','TOTAL STOCK END Excel','BALANCE Excel','TOTAL Excel','ESTIMASI STOCK END Excel','USE DAY Excel','LEVEL STOCK DAY Excel','PRESENTASE Excel (%)','Stock PHP','Balance PHP','Total PHP','Estimasi PHP','Use day PHP','Level PHP','Persentase PHP'];
 $s->fromArray($headers,null,'A1');

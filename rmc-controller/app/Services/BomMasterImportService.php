@@ -1,0 +1,86 @@
+<?php
+namespace App\Services;
+
+use App\Models\{BomItem,ImportBatch,PartFg,Material,Supplier};
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\{DB,Storage};
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class BomMasterImportService {
+ public function __construct(private WorkbookService $workbook,private ExcelHeaderMapper $mapper,private ImportValidationService $validator,private ImportDiffService $diff,private BomMasterService $master,private AuditLogService $audit) {}
+
+ public function preview(array $data,UploadedFile|string $file,?string $filename=null): ImportBatch {
+  $revision=$this->master->revision();
+  $path=is_string($file)?$file:$file->getRealPath();
+  $filename??=is_string($file)?basename($file):$file->getClientOriginalName();
+  try { $book=$this->workbook->read($path); }
+  catch(ValidationException $e) { throw $e; }
+  catch(Throwable $e) { report($e);throw ValidationException::withMessages(['file'=>'Workbook tidak dapat dibaca. Pastikan format Excel valid dan tidak diproteksi.']); }
+  $header=$this->mapper->map($book['headers'],'BOM',[]);
+  $refs=['fgs'=>PartFg::all()->keyBy('part_no_fg_erp'),'materials'=>Material::all()->keyBy('part_no_erp'),'suppliers'=>Supplier::all()->keyBy('supplier_name')];
+  $caseRefs=[];
+  foreach($refs as $kind=>$records)foreach($records as $code=>$record)$caseRefs[$kind][mb_strtolower((string)$code)]=$code;
+  $existing=[];
+  foreach(BomItem::where('is_current',true)->get() as $item)$existing[$this->diff->identity('BOM',$item->toArray())]=$item;
+  $seen=[];$rows=[];$valid=0;
+  foreach($book['rows'] as $row) {
+   $values=[];$errors=$row['errors'];$warnings=[];
+   foreach($header['mapping'] as $i=>$map) {
+    if(!isset($map['field']))continue;
+    $field=$map['field'];$value=$this->workbook->scalar($row['raw'][$i]??null);
+    $values[$field]=in_array($field,['snp','use','rasio_ng'],true)
+     ?$this->validator->number($value,$map['header'],$errors,$field!=='use',true)
+     :$this->validator->text(is_numeric($value)&&!is_array($row['raw'][$i]??null)?($row['formatted'][$i]??$value):$value,$map['header'],$errors,in_array($field,['part_no_fg_erp','part_no_erp','source'],true));
+   }
+   $values['source']=strtoupper(trim($values['source']??''));
+   if(!in_array($values['source'],['LOCAL','IMPORT'],true))$errors[]='SOURCE harus LOCAL atau IMPORT.';
+   $needed=['fgs'=>$values['part_no_fg_erp']??null,'materials'=>$values['part_no_erp']??null,'suppliers'=>$values['supplier_raw']??null];
+   foreach($needed as $kind=>$code) {
+    if($code===null || $code==='')continue;
+    $record=$refs[$kind]->get($code);$folded=mb_strtolower($code);
+    if(!$record && isset($caseRefs[$kind][$folded]) && (string)$caseRefs[$kind][$folded]!==$code)$errors[]="Referensi $kind '$code' berbeda kapitalisasi dari master '".$caseRefs[$kind][$folded]."'.";
+    elseif(!$record && empty($data['create_masters']))$errors[]="Referensi $kind '$code' belum dikenal. Izinkan pembentukan master dari BOM atau buat master terlebih dahulu.";
+    elseif(!$record) {
+     $warnings[]="Master $kind '$code' akan dibuat dari BOM.";
+     $caseRefs[$kind][$folded]=$code;
+    } elseif(!$record->is_active)$errors[]="Master $kind '$code' nonaktif.";
+   }
+   $key=$this->diff->identity('BOM',$values);
+   if(isset($seen[$key]))$errors[]='Identitas FG, material, SOURCE dan supplier duplikat dengan baris '.$seen[$key].'.';
+   $seen[$key]=$row['line'];$old=$existing[$key]??null;
+   $before=$old?collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all():null;
+   if(!$errors)$valid++;
+   $rows[]=['line_number'=>$row['line'],'status'=>$errors?'invalid':'valid','raw_values'=>$row['raw'],'normalized_values'=>$values,'errors'=>$errors,'warnings'=>$warnings,'differences'=>['before'=>$before,'after'=>$values]];
+  }
+  $summary=['errors'=>$header['errors'],'months'=>[],'totals'=>[],'removed_rows'=>[],'ignored_headers'=>$header['ignored'],'create_masters'=>!empty($data['create_masters']),'master_bom'=>true,'sheet'=>'Worksheet pertama; header pada baris 1.','roll_forward_affected'=>[]];
+  $stored='imports/'.Str::uuid().'.'.strtolower(pathinfo($filename,PATHINFO_EXTENSION));
+  if(!Storage::disk('local')->put($stored,file_get_contents($path)))throw ValidationException::withMessages(['file'=>'Berkas sumber tidak dapat disimpan.']);
+  try {
+   return DB::transaction(function()use($revision,$filename,$path,$stored,$book,$header,$summary,$rows,$valid) {
+    $batch=ImportBatch::create(['type'=>'BOM','mode'=>'master','status'=>($summary['errors']||$valid!==count($rows))?'invalid':'preview','user_id'=>auth()->id(),'filename'=>$filename,'file_hash'=>hash_file('sha256',$path),'stored_path'=>$stored,'bom_revision'=>$revision,'headers'=>$book['headers'],'header_mapping'=>$header['mapping'],'summary'=>$summary,'total_rows'=>count($rows),'valid_rows'=>$valid,'failed_rows'=>count($rows)-$valid]);
+    foreach($rows as $row)$batch->rows()->create($row);
+    $this->audit->record('import.preview',$batch,null,['type'=>'BOM','valid'=>$valid,'failed'=>count($rows)-$valid]);
+    return $batch;
+   });
+  } catch(Throwable $e) { Storage::disk('local')->delete($stored);throw $e; }
+ }
+
+ public function commit(ImportBatch $batch): ImportBatch {
+  return app(CycleLockService::class)->masters(fn()=>DB::transaction(function()use($batch) {
+   $batch=ImportBatch::lockForUpdate()->findOrFail($batch->id);
+   if($batch->type!=='BOM' || $batch->mode!=='master' || $batch->status!=='preview')throw ValidationException::withMessages(['bom'=>'Batch bukan preview master BOM yang valid. Lakukan reprocess.']);
+   $this->master->assertRevision($batch->bom_revision===null?null:(int)$batch->bom_revision);
+   foreach($batch->rows()->orderBy('line_number')->cursor() as $row) {
+    if($row->status!=='valid')throw ValidationException::withMessages(['bom'=>'Batch mengandung baris invalid.']);
+    $this->master->saveImported($batch,$row->normalized_values,$row->raw_values,(bool)($batch->summary['create_masters']??false));
+    $row->update(['status'=>'committed']);
+   }
+   $batch->update(['status'=>'committed','committed_at'=>now()]);
+   $this->master->changed();
+   $this->audit->record('import.commit',$batch,null,['type'=>'BOM','master_revision'=>$this->master->revision()]);
+   return $batch;
+  },3));
+ }
+}

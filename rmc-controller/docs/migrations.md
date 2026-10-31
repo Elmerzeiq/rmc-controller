@@ -1,6 +1,6 @@
 # Migration terpisah per tabel
 
-Urutan berikut dipakai pada database MySQL kosong. Semua file berada di database/migrations. Setiap file membuat **satu tabel**; tidak ada kolom per nama bulan. ID dan timestamps tersedia pada tabel domain/pivot; password_reset_tokens dan sessions menggunakan primary key teknis Laravel.
+Urutan berikut dipakai pada database MySQL kosong. Semua file berada di database/migrations. 27 migration awal membuat tabel terpisah; migration ke-28 mengubah BOM menjadi master tetap dan menambah state revision. Tidak ada kolom per nama bulan. ID dan timestamps tersedia pada tabel domain/pivot; password_reset_tokens dan sessions menggunakan primary key teknis Laravel.
 
 Semua foreign key domain memakai **RESTRICT ON DELETE** agar sumber, input, dan snapshot historis tidak ikut terhapus. Hanya sessions.user_id yang memakai SET NULL karena sesi teknis boleh kehilangan relasi akun. MySQL otomatis mengindeks foreign key; indeks tambahan untuk pencocokan, pencarian versi, dan identitas unik disebut di bawah.
 
@@ -264,3 +264,9 @@ Indeks tambahan: `action`; `entity_id`.
 
 Semua 27 migration telah dijalankan dari database lokal kosong; lihat catatan pemeriksaan manual untuk kondisi verifikasi akhir.
 
+
+## 28. 2026_10_31_000027_make_bom_a_reusable_master.php
+
+Mengubah BOM menjadi master global: menambah `bom_items.is_current`, membuat `planning_cycle_id` nullable, serta membuat rentang bulan batch nullable. Menambah `import_batches.bom_revision` dan tabel singleton `bom_master_state(id, revision)` untuk pemeriksaan preview lintas siklus.
+
+Dataset BOM pada periode current terbaru dipromosikan menjadi master awal, satu versi per FG/material/SOURCE/supplier. Seluruh record/nilai periode lama tetap disimpan. Siklus dinaikkan revision-nya agar snapshot terdahulu ditandai historis. Detail perilaku dan rollback tersedia pada [master BOM](bom-master.md).

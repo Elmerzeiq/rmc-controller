@@ -11,7 +11,7 @@ class CalculationInputRequest extends BaseRequest {
   return ['planning_cycle_id'=>['required',Rule::exists('planning_cycles','id')->where('is_active',true)],
    'planning_period_id'=>['required',Rule::exists('planning_periods','id')->where('planning_cycle_id',$this->input('planning_cycle_id'))],
    'material_id'=>['required',Rule::exists('materials','id')->where('is_active',true)],'supplier_id'=>['nullable',Rule::exists('suppliers','id')->where('is_active',true)],
-   'initial_po_before'=>$base?$number:['prohibited'],'po'=>$number,'add'=>$number,'wh1'=>$number,'wh2'=>$number,'basis'=>['required',Rule::in(['SO','BOM','MARKETING'])]];
+   'initial_po_before'=>$base?$number:['prohibited'],'po'=>$number,'add'=>$number,'wh1'=>$number,'wh2'=>$number,'basis'=>['required',Rule::in(['SO','MARKETING'])]];
  }
 }
 

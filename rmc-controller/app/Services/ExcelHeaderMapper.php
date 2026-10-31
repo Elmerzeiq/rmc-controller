@@ -2,8 +2,8 @@
 namespace App\Services;
 use Carbon\CarbonImmutable;
 class ExcelHeaderMapper {
- public const SO = ['Customer Code'=>'customer_code','Customer Name'=>'customer_name','Destination'=>'destination','Model Name'=>'model_name','Model Code'=>'model_code','PART NO.'=>'part_no','Erp No'=>'erp_no','Part Name'=>'part_name','Status 1'=>'status_1','Status 2'=>'status_2','IMPORT'=>'import'];
- public const BOM = ['NO'=>'no','Div'=>'div','CUSTOMER'=>'customer','MODEL NAME'=>'model_name','MODEL CODE'=>'model_code','PART NO FG'=>'part_no_fg','PART NO FG ERP'=>'part_no_fg_erp','VALIDASI SO'=>'validasi_so','SOURCE'=>'source','SUPPLIER'=>'supplier_raw','STATUS'=>'status','CATEGORY'=>'category','PART NO ERP'=>'part_no_erp','PART NO OLD'=>'part_no_old','SNP'=>'snp','USE'=>'use','RASIO NG'=>'rasio_ng','UNIT'=>'unit_raw'];
+ public const SO = ['Customer Code'=>'customer_code','Customer Name'=>'customer_name','Destination'=>'destination','Model Name'=>'model_name','Model Code'=>'model_code','PART NO.'=>'part_no','Erp No'=>'erp_no'];
+ public const BOM = ['Div'=>'div','CUSTOMER'=>'customer','MODEL NAME'=>'model_name','MODEL CODE'=>'model_code','PART NO FG'=>'part_no_fg','PART NO FG ERP'=>'part_no_fg_erp','VALIDASI SO'=>'validasi_so','SOURCE'=>'source','SUPPLIER'=>'supplier_raw','STATUS'=>'status','CATEGORY'=>'category','PART NO ERP'=>'part_no_erp','PART NO OLD'=>'part_no_old','SNP'=>'snp','USE'=>'use','RASIO NG'=>'rasio_ng'];
  public const FORECAST = ['PART NO FG ERP'=>'part_no_fg_erp'];
  public function normalize(string $header): string { return mb_strtoupper(preg_replace('/\\s+/u',' ',trim(str_replace("\xC2\xA0",' ',$header)))); }
  public function month(string $header): ?string {

@@ -1,0 +1,47 @@
+@extends('layouts.app')
+@section('title','BOM Conversion')
+@section('content')
+<x-page-header title="BOM Conversion" section="Sales order" subtitle="Gabungan SO dan master BOM berdasarkan Erp No = PART NO FG ERP, dihitung per bulan forecast.">
+@can('import.manage')<a class="btn btn-light" href="{{ route('imports.so.index') }}"><i class="bi bi-file-earmark-plus"></i>Input SO</a>@endcan
+@if($cycle)<a class="btn btn-primary" href="{{ route('bom-conversion.index',[...request()->except('page'),'cycle'=>$cycle->id,'export'=>1]) }}"><i class="bi bi-download"></i>Export Excel</a>@endif
+</x-page-header>
+<div class="card mb-4"><form class="filter-bar border-0" method="GET" action="{{ route('bom-conversion.index') }}">
+<x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+<div><label class="form-label" for="period">Bulan forecast</label><select class="form-select" name="period" id="period"><option value="">Semua bulan dalam siklus</option>@foreach($periods as $period)<option value="{{ $period->id }}" @selected(request('period')==$period->id)>{{ $period->month->translatedFormat('F Y') }}</option>@endforeach</select></div>
+<div><label class="form-label" for="source">SOURCE</label><select class="form-select" name="source" id="source"><option value="">LOCAL & IMPORT</option>@foreach(['LOCAL','IMPORT'] as $value)<option value="{{ $value }}" @selected($source===$value)>{{ $value }}</option>@endforeach</select></div>
+<div class="filter-grow"><label class="form-label" for="q">Cari BOM</label><input class="form-control" name="q" id="q" value="{{ request('q') }}" placeholder="ERP FG, material, customer, supplier, model BOM"></div>
+<button class="btn btn-primary" type="submit">Tampilkan</button><a class="btn btn-light" href="{{ route('bom-conversion.index',$cycle?['cycle'=>$cycle->id]:[]) }}">Reset filter</a>
+</form></div>
+@if(!$cycle)<div class="card"><x-empty-state icon="diagram-3" title="Belum ada planning cycle" message="Import SO dan konfirmasi penyimpanannya untuk melihat BOM Conversion." /></div>
+@else
+<div class="row g-3 mb-4">
+<div class="col-sm-6 col-xl-3"><x-summary-card label="FG dari SO" :value="$summary['fg']" icon="box" /></div>
+<div class="col-sm-6 col-xl-3"><x-summary-card label="Material BOM" :value="$summary['materials']" icon="layers" /></div>
+<div class="col-sm-6 col-xl-3"><x-summary-card label="Baris konversi" :value="$rows->total()" icon="diagram-3" /></div>
+<div class="col-sm-6 col-xl-3"><x-summary-card label="Bulan forecast" :value="$selectedPeriods->count()" icon="calendar3" /></div>
+</div>
+@if($coverage['unmatched']->isNotEmpty())<x-alert type="warning"><strong>{{ $coverage['unmatched']->count() }} ERP FG SO belum memiliki BOM aktif yang cocok.</strong> Lengkapi master BOM agar kebutuhan materialnya dapat ditampilkan: {{ $coverage['unmatched']->take(10)->join(', ') }}{{ $coverage['unmatched']->count()>10?' ...':'' }}.</x-alert>@endif
+@if($coverage['missing_period_ids'])<x-alert type="info">SO belum tersedia untuk bulan {{ $periods->whereIn('id',$coverage['missing_period_ids'])->map(fn($period)=>$period->month->translatedFormat('F Y'))->join(', ') }}. Import dan konfirmasi SO untuk bulan tersebut.</x-alert>@endif
+<div class="card"><div class="card-header d-flex justify-content-between gap-3 flex-wrap"><span>Hasil konversi · {{ $cycle->name }}</span><span class="small text-secondary">Kebutuhan material = qty SO × USE</span></div>
+@if($rows->count())
+<x-table data-bom-conversion-table><thead><tr>
+@foreach($bomFields as $label=>$field)<th @class(['numeric'=>in_array($field,['snp','use','rasio_ng'],true)])>{{ $label }}</th>@endforeach
+@foreach($selectedPeriods as $period)<th class="numeric">{{ $period->month->format('M-y') }}</th>@endforeach
+</tr></thead><tbody>
+@foreach($rows as $row)@php $bom=$row['bom']; @endphp<tr>
+@foreach($bomFields as $field)
+<td @class(['numeric'=>in_array($field,['snp','use','rasio_ng'],true),'code'=>in_array($field,['part_no_fg','part_no_fg_erp','part_no_erp','part_no_old'],true),'wrap'=>in_array($field,['customer','model_name','supplier_raw'],true)])>
+@if(in_array($field,['snp','use','rasio_ng'],true))@number($bom->$field)
+@elseif($field==='source')<x-status-badge :status="$bom->source" />
+@else{{ $bom->$field??'—' }}@endif
+@if($field==='part_no_fg_erp' && $row['inactive_master'])<span class="badge badge-soft-amber d-block mt-1">Master FG / material nonaktif</span>@endif
+</td>
+@endforeach
+@foreach($selectedPeriods as $period)<td class="numeric fw-bold">@number($row['months'][$period->id]['requirement'])</td>@endforeach
+</tr>@endforeach
+</tbody></x-table><x-pagination :records="$rows" />
+@else<x-empty-state icon="diagram-3" title="Belum ada hasil konversi untuk pilihan ini" message="Pastikan SO sudah dikonfirmasi, Erp No cocok dengan PART NO FG ERP di BOM aktif, dan filter sesuai data." />@endif
+</div>
+<div class="panel-note mt-3">Setiap baris mengikuti satu relasi material BOM. Qty SO dengan ERP FG yang sama dijumlahkan per bulan, lalu dikalikan USE. Kolom bulan langsung berisi kebutuhan material hasil konversi. Hasil memakai SO aktif dan master BOM terbaru; revisi otomatis tercermin di sini. Tanda — berarti data SO bulan tersebut belum tersedia. Tabel dan export Excel memakai 16 kolom BOM diikuti satu kolom hasil per bulan forecast.</div>
+@endif
+@endsection

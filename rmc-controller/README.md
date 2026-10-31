@@ -6,13 +6,14 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 
 - Login/logout, pembatasan percobaan login, akun aktif/nonaktif, pengguna, role, dan permission. RBAC internal memakai tabel relasional; tidak ada Spatie atau sistem izin kedua.
 - CRUD Customer, Part FG, Material, Supplier, Warehouse, dan Unit: pencarian, filter status, sort, pagination, detail, audit, nonaktifkan, dan export XLSX.
-- BOM dengan atribut sumber lengkap, baris FG–material–SOURCE–supplier, detail bulanan dinamis, input manual berversi, preview revisi/nonaktifkan, dan export.
-- SO, BOM, dan Forecast Marketing: template dinamis, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
+- Master BOM tetap dengan relasi FG–material–SOURCE–supplier, USE, import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
+- BOM Conversion: 16 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
+- SO, master BOM, dan Forecast Marketing: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
 - Planning cycle independen, periode `YYYY-MM-01`, lanjut berurutan, revisi sebagian rentang bulan, dan siklus baru.
 - Kebutuhan material per SOURCE; Calculation Local/Import; input PO/ADD/stok; preview perubahan berantai; PO BEFORE manual/otomatis; snapshot historis.
 - Forecast Marketing per FG/bulan, input/revisi berversi, import, riwayat, dan export.
 - Laporan kebutuhan bulanan, temuan SO–BOM, posisi stok/level stock day, export XLSX, dan audit aktivitas.
-- Tidak ada folder aplikasi `tests/`, PHPUnit, Pest, ataupun automated test suite.
+- Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
 
 Dokumentasi lengkap: [arsitektur dan diagram](docs/architecture.md), [seluruh migration](docs/migrations.md), [daftar file](docs/FILES.md), dan [hasil pemeriksaan manual](docs/manual-checks.md). Lihat juga [screenshot dashboard](docs/screenshots/dashboard-desktop.png) dan [tampilan tablet](docs/screenshots/dashboard-tablet.png).
 
@@ -89,36 +90,33 @@ Pada checkout lokal yang dikerjakan, admin `admin@rmc.local` telah dibuat dengan
 
 Helper opsional `php scripts/configure-local.php` mengatur lingkungan Laragon lokal dan membuat password acak jika belum tersedia. Helper ini untuk development lokal; konfigurasi server lain dilakukan lewat .env.example.
 
-## Penggunaan SO/BOM
+## Penggunaan master BOM dan SO
 
-1. Buka Sales order → Import SO, atau Import BOM.
-2. Pilih mode dan siklus/nama siklus, Base Month, lalu bulan akhir. Upload terkunci sampai langkah ini lengkap.
-3. Unduh template sesuai periode bila diperlukan. Pakai worksheet pertama, header pada baris 1.
-4. Unggah .xlsx/.xls. Semua header tetap wajib ada; kapitalisasi dan spasi header dinormalisasi secara aman.
-5. Periksa header yang hilang, angka invalid, referensi master, SOURCE, duplikasi, dan selisih lama/baru.
-6. Baca catatan bulan tambahan yang diabaikan. Semua nilai mentah, termasuk kolom tambahan, tetap tersimpan.
-7. Centang konfirmasi dan commit. Seluruh operasi dalam satu transaksi; tidak ada partial commit.
+1. Import **master BOM terlebih dahulu** melalui Master data → Import BOM. Tidak perlu planning cycle, bulan, forecast, atau kebutuhan material bulanan.
+2. Gunakan 16 header identitas BOM pada template. Setiap relasi FG–material–SOURCE–supplier memiliki USE sendiri; satu FG boleh mempunyai banyak material. Checkbox pembentukan master menyiapkan FG, material, dan supplier yang belum ada.
+3. Preview menampilkan validasi dan perubahan atribut. Commit menambah atau memperbarui identitas yang ada. Relasi yang tidak ada di file tetap tersimpan; gunakan nonaktifkan pada master BOM untuk menghentikannya.
+4. Import SO dengan memilih **bulan forecast terlebih dahulu**, lalu siklus dan mode. Untuk satu bulan cukup pilih bulan forecast; bulan akhir mengikuti bulan yang sama. Bulan akhir lain dapat dipilih untuk rentang beberapa bulan. Matching tepat memakai `SO.Erp No = BOM.PART NO FG ERP`. FG harus mempunyai master BOM aktif; SO tidak membuat master FG baru. Pembentukan customer baru dari SO tetap tersedia.
+5. Kebutuhan seluruh material FG dihitung sebagai **jumlah qty SO FG/bulan × USE setiap relasi BOM**, kemudian dijumlahkan per material dan SOURCE. Hanya material FG dalam demand siklus yang masuk perhitungan; material FG lain tidak meminta input PO/stok.
+6. Setelah konfirmasi SO, buka **Sales order → BOM Conversion** atau tombol **Lihat BOM Conversion** pada detail batch. Tabel dan export Excel memakai 16 kolom BOM, lalu satu kolom hasil per bulan seperti Oct-26 sampai Feb-27. Setiap relasi BOM muncul sekali; qty SO dari ERP FG yang sama dijumlahkan per bulan sebelum dikalikan USE. Hasil mengikuti SO aktif serta master BOM terbaru.
+6. Isi PO, ADD, dan stok, tinjau hasil, lalu simpan snapshot.
 
-SO mempertahankan 11 header tetap, termasuk Destination, Status 1/2, dan IMPORT. Identitas baris boleh memakai FG yang sama untuk destination berbeda. BOM mempertahankan 18 header tetap, termasuk STATUS mentah, USE, RASIO NG, SOURCE dan SUPPLIER di level baris.
+Gunakan worksheet pertama dengan header pada baris 1. SO memiliki tepat 7 kolom identitas: Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., dan Erp No. Template menambahkan kolom qty setelah Erp No untuk setiap bulan forecast yang dipilih. File wajib memuat qty untuk bulan tersebut. FG yang sama boleh muncul pada destination berbeda; kuantitasnya dijumlahkan untuk kebutuhan material.
 
-Bulan dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, serta format tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099; gunakan empat digit untuk tahun di luar itu. Semua periode dinormalisasi menjadi tanggal awal bulan. Tidak ada kolom fisik per bulan.
+Master BOM berlaku lintas bulan dan siklus hingga direvisi atau dinonaktifkan. Kolom bulan/FORECAST dari workbook BOM lama diabaikan dalam pembentukan master, tetapi seluruh nilai sumber tetap disimpan untuk audit dan export. Form manual menerima 16 kolom yang sama dengan template, dalam urutan yang sama. Satuan yang sudah ada di master material dipertahankan sebagai metadata internal. Master nonaktif tidak diaktifkan ulang secara diam-diam.
 
-BOM membutuhkan **FORECAST <bulan>** dan **<bulan>** untuk setiap bulan terpilih. Sel kosong atau angka teks ambigu bukan nol. Pakai angka Excel atau desimal bertitik dengan maksimum enam desimal; maksimum input numerik 999999999999. Kode berupa teks dianjurkan; format angka Excel dengan leading zero juga dibaca dari tampilan sel. Kode FG/material dicocokkan persis setelah trim; perbedaan kapitalisasi terhadap master dilaporkan.
+Bulan SO/Forecast dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099. Angka wajib valid dan tidak negatif; sel kosong bukan nol. Pada SNP, USE, dan RASIO NG BOM, koma atau titik diterima sebagai tanda desimal tanpa pemisah ribuan: `2,344` disimpan sebagai `2.344000`. Nilai dengan pemisah campuran ditolak. Kode dicocokkan persis setelah trim, termasuk kapitalisasi dan leading zero.
 
-Pembentukan master baru dari sumber harus diizinkan melalui checkbox. Preview menyebut referensi yang akan dibentuk. Master lama tidak ditimpa; nilai sumber yang berbeda tetap berada di baris/raw values. Master nonaktif ditolak untuk pemakaian baru.
+## Aturan periode, revisi, dan versi master
 
-Formula pada file input memakai hasil numerik cached dari workbook, tanpa menjalankan formula sumber. Buka, hitung, dan simpan ulang di Excel bila cached value tidak tersedia. Versi file asli tetap tersedia bagi pengguna yang memiliki izin lihat import.
+- **SO/Forecast siklus baru:** siklus dan input PO BEFORE awal tersendiri.
+- **Lanjut SO/Forecast:** menambah bulan berurutan untuk jenis sumber tersebut.
+- **Revisi SO/Forecast:** mengganti seluruh dataset jenis sumber pada bulan terpilih, termasuk mengeluarkan identitas yang tidak lagi ada di file. Versi sebelumnya diarsipkan dengan `superseded_at`.
+- **BOM:** tidak memiliki coverage bulanan. Import memperbarui identitas FG–material–SOURCE–supplier; input manual merevisi satu relasi. Perubahan supplier/SOURCE pada file membentuk identitas lain, sehingga relasi lama perlu dinonaktifkan bila sudah tidak dipakai.
+- Revisi/nonaktifkan BOM memengaruhi perhitungan aktif semua siklus dan membuat snapshot lama ditandai historis. Angka dalam snapshot tidak ditimpa.
+- Preview SO dan BOM mencatat revision master. Jika master berubah sebelum commit, preview ditolak dan harus dibuat ulang, termasuk SO yang akan membuat siklus baru.
+- Reprocess membuat preview baru; BOM lama diproses sebagai master tetap. Tidak ada commit otomatis.
 
-## Aturan periode dan revisi
-
-- **Siklus baru:** ID terpisah, periode awal tersendiri, PO BEFORE awal manual. Tidak ada migrasi saldo otomatis lintas siklus.
-- **Lanjut:** bulan baru untuk jenis sumber tersebut harus menyambung setelah bulan terakhir dataset jenis itu. SO dan BOM memiliki coverage sendiri, sehingga BOM awal dapat diimpor ke periode SO yang sudah ada.
-- **Revisi:** hanya bulan dataset yang sudah tersedia; mengganti **seluruh dataset jenis sumber pada bulan terpilih**, termasuk identitas yang tidak ada lagi pada file baru. Preview menampilkan daftar identitas yang akan dikeluarkan. Gunakan file revisi lengkap untuk bulan itu.
-- Kuantitas/detail bulanan versi terdahulu ditandai `superseded_at`. Batch berstatus `partially_superseded` bila bulan lain masih aktif, atau `superseded` jika sudah seluruhnya digantikan.
-- Input manual forecast hanya merevisi satu FG/bulan. Revisi BOM manual membuat baris baru untuk seluruh periode aktif baris tersebut; baris yang hanya aktif pada sebagian horizon direvisi melalui import periode terpilih.
-- Reprocess selalu membuat preview baru, tanpa commit otomatis. Pemulihan file identik memerlukan mode revisi dan persetujuan duplikat eksplisit.
-- Perubahan setelah preview membuat preview lama kedaluwarsa berdasarkan revision siklus. Preview input manual berlaku 30 menit dan terikat sesi pengguna.
-- Snapshot tidak diubah. Badge memperingatkan bila data siklus sudah berubah.
+Migrasi `2026_10_31_000027` mempertahankan seluruh data lama dan mempromosikan dataset BOM pada periode terbaru menjadi master awal. Satu dataset lengkap dipilih agar versi lama dan material yang sudah dikeluarkan tidak digabungkan kembali. Lihat [rincian master BOM](docs/bom-master.md).
 
 ## Perhitungan
 
@@ -127,10 +125,9 @@ Matching memakai `SO.Erp No = BOM.PART NO FG ERP`. Semua baris SO untuk FG/bulan
 Basis demand harus dipilih secara eksplisit:
 
 - SO: kuantitas sales order × USE (default).
-- BOM: FORECAST kuantitas FG pada setiap BOM item × USE.
 - MARKETING: kuantitas Forecast Marketing × USE.
 
-Kolom kebutuhan material sumber pada BOM dipertahankan sebagai pembanding; tidak dianggap kuantitas FG. RASIO NG tersimpan dan tidak dikalikan. Temuan SO tanpa BOM, BOM tanpa demand, satuan berbeda, data bulan belum tersedia, dan master invalid ditampilkan pada laporan. Data sumber yang tidak lengkap memblokir snapshot; warning dapat ditinjau tanpa menyembunyikan temuannya.
+BOM hanya menyimpan komposisi material dan USE. Kolom bulanan lama menjadi arsip sumber. RASIO NG tersimpan dan tidak dikalikan. Temuan demand tanpa BOM, satuan berbeda, bulan demand belum tersedia, dan master invalid ditampilkan pada laporan. Data sumber yang tidak lengkap memblokir snapshot; warning dapat ditinjau tanpa menyembunyikan temuannya.
 
 ```text
 TOTAL STOCK END    = WH1 + WH2
@@ -160,12 +157,12 @@ Untuk produksi: APP_DEBUG=false, APP_ENV=production, APP_URL/HTTPS benar, SESSIO
 
 ## Pemeriksaan manual
 
-Tidak diperlukan folder tests. Lakukan dan catat pemeriksaan berikut:
+Jalankan `php scripts/check-bom-master.php` untuk regresi master BOM/SO menggunakan database SQLite di memori. Lengkapi dengan pemeriksaan operator berikut:
 
 - [ ] CRUD semua master, pencarian/filter/sort/pagination/export, Admin/Staff/Viewer.
-- [ ] Header tetap SO (11) dan BOM (18), kolom tambahan, leading zero, dan header asli pada export.
-- [ ] Upload SO dan BOM terkunci sebelum periode dipilih.
-- [ ] Bulan di luar contoh awal, termasuk pergantian tahun dan dua kelompok bulan BOM.
+- [ ] Header tetap SO (7) dan BOM (16), kolom tambahan, leading zero, dan header asli pada export.
+- [ ] Import BOM tanpa periode; upload SO/Forecast terkunci sebelum periode dipilih.
+- [ ] Bulan SO/Forecast lintas tahun; master BOM yang sama dipakai pada bulan/siklus berbeda.
 - [ ] Bulan/header wajib hilang, duplikasi baris, angka kosong/invalid, SOURCE invalid, referensi nonaktif.
 - [ ] Matching ERP, beberapa destination untuk FG sama, beberapa FG ke material sama, pemisahan LOCAL/IMPORT.
 - [ ] RASIO NG tidak mengubah kebutuhan; perbedaan nilai kebutuhan Excel dilaporkan.
@@ -190,7 +187,7 @@ Hasil yang benar-benar dijalankan tercatat terpisah di [docs/manual-checks.md](d
 - **npm.ps1 diblokir PowerShell:** gunakan `npm.cmd`; tidak perlu mengubah ExecutionPolicy.
 - **Package JSON invalid/BOM:** simpan file UTF-8 tanpa BOM.
 - **Upload gagal/413:** sesuaikan upload_max_filesize, post_max_size, memory_limit PHP, serta RMC_UPLOAD_MAX_KB. Restart server PHP setelah mengubah php.ini.
-- **Header bulan hilang:** pastikan rentang terpilih ada di file; BOM perlu kedua kelompok. Header harus berada pada baris pertama worksheet pertama.
+- **Header bulan hilang:** pastikan rentang terpilih ada di file; BOM master tidak memerlukan header bulan. Header harus berada pada baris pertama worksheet pertama.
 - **Data berubah sejak preview:** gunakan Reprocess atau buat preview baru.
 - **PO BEFORE bulan berikutnya kosong:** lengkapi input mulai Base Month tanpa lompatan; jangan mengisi PO BEFORE manual di bulan lanjutan.
 - **Gagal lock:** tunggu proses commit pengguna lain selesai lalu ulangi.

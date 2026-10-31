@@ -23,7 +23,7 @@ abstract class ImportController extends Controller {
  }
  public function commit(ImportCommitRequest $request,ImportBatch $batch,ImportService $service) {
   $this->check($batch);$batch=$service->commit($batch);
-  return redirect()->route($this->routeKey().'.show',$batch)->with('success','Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.');
+  return redirect()->route($this->routeKey().'.show',$batch)->with('success',$this->type==='BOM'?'Master BOM diperbarui untuk seluruh siklus. Riwayat tetap tersimpan.':'Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.');
  }
  public function history(Request $request) {
   $batches=ImportBatch::with(['cycle','user'])->where('type',$this->type)->when($request->filled('q'),fn($q)=>$q->where('filename','like','%'.$request->q.'%'))->when($request->filled('status'),fn($q)=>$q->where('status',$request->status))->latest()->paginate(20)->withQueryString();
@@ -36,9 +36,10 @@ abstract class ImportController extends Controller {
  public function export(ImportBatch $batch,ReportExportService $exports) { $this->check($batch);return $exports->batch($batch); }
  public function source(ImportBatch $batch) { $this->check($batch);abort_unless($batch->stored_path&&Storage::disk('local')->exists($batch->stored_path),404);return Storage::disk('local')->download($batch->stored_path,basename($batch->filename)); }
  public function template(Request $request,PlanningPeriodService $periods,ReportExportService $exports) {
+  if($this->type==='BOM')return $exports->download('template-master-BOM',array_keys(ExcelHeaderMapper::BOM),[]);
+  if($this->type==='SO'&&!$request->filled('end_month'))$request->merge(['end_month'=>$request->input('base_month')]);
   $data=$request->validate(['base_month'=>'required|date_format:Y-m','end_month'=>'required|date_format:Y-m|after_or_equal:base_month']);
   $months=$periods->range($data['base_month'],$data['end_month']);$headers=array_keys(constant(ExcelHeaderMapper::class.'::'.$this->type));
-  if($this->type==='BOM')foreach($months as $m)$headers[]='FORECAST '.\Carbon\CarbonImmutable::parse($m)->format('M-y');
   foreach($months as $m)$headers[]=\Carbon\CarbonImmutable::parse($m)->format('M-y');
   return $exports->download('template-'.$this->type,$headers,[]);
  }

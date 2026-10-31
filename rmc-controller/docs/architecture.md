@@ -36,7 +36,7 @@ erDiagram
  SALES_ORDER_ROWS ||--o{ SALES_ORDER_QUANTITIES : memiliki
  PLANNING_PERIODS ||--o{ SALES_ORDER_QUANTITIES : menentukan
  IMPORT_BATCHES ||--o{ BOM_ITEMS : memversikan
- PLANNING_CYCLES ||--o{ BOM_ITEMS : merencanakan
+ PLANNING_CYCLES o|--o{ BOM_ITEMS : arsip_lama
  PART_FGS ||--o{ BOM_ITEMS : menggunakan
  MATERIALS ||--o{ BOM_ITEMS : digunakan
  SUPPLIERS o|--o{ BOM_ITEMS : memasok
@@ -94,15 +94,18 @@ DomainModel menyediakan scope active, current, source, search. Scope current dip
 
 | Service | Tanggung jawab |
 | --- | --- |
-| ExcelHeaderMapper | 11 header SO, 18 header BOM, header forecast, normalisasi spasi/huruf, parser bulan, pemetaan header asli, header hilang/duplikat/bulan diabaikan |
+| ExcelHeaderMapper | 7 header SO, 16 header BOM, header forecast, normalisasi spasi/huruf, parser bulan, pemetaan header asli, header hilang/duplikat/bulan diabaikan |
 | WorkbookService | Validasi workbook XLS/XLSX, batas dimensi/ekstraksi, worksheet pertama, raw/cached/formatted values tanpa menjalankan formula sumber |
 | ImportValidationService | Angka wajib/opsional dan teks, tanpa fallback nol pada sel kosong |
 | PlanningPeriodService | Rentang lintas tahun, mode per dataset, coverage aktif, perluasan periode berurutan |
 | ImportDiffService | Identitas SO/BOM/forecast, pemetaan nilai lama per bulan, selisih dan identitas terhapus |
 | ImportService | Preview, pembentukan master yang diizinkan, idempotency, commit transaksional, supersession bulanan, reprocess |
 | SoImportService / BomImportService | Facade domain untuk preview tipe sumber terkait; controller berbagi pipeline ImportService |
-| BomManagementService | Preview data manual, pemeriksaan duplikasi, revisi baris berversi, nonaktifkan dan audit |
+| BomManagementService | Preview/revisi/nonaktifkan satu relasi master global dengan histori dan audit |
+| BomMasterService | Revision master global, pembentukan referensi BOM, penggantian versi aktif dan invalidasi seluruh siklus |
+| BomMasterImportService | Import master BOM tanpa periode; tambah/perbarui berdasarkan FG–material–SOURCE–supplier |
 | MaterialRequirementService | Agregasi demand FG × USE berdasarkan cycle/period/material/SOURCE; laporan data tidak cocok |
+| BomConversionService | Satu baris per BOM aktif yang cocok dengan ERP FG SO; agregasi qty SO per FG/bulan sebelum dikalikan USE, coverage dan pembacaan export per kelompok |
 | PoBeforeRollForwardService | Base Month manual, bulan lanjutan otomatis dari TOTAL, referensi periode sumber, error bila pendahulu belum lengkap |
 | CalculationService | Formula BCMath, preview/simpan input + stok, perhitungan horizon secara berurutan, snapshot historis |
 | ReportExportService | XLSX dengan header sumber/dinamis, tipe sel eksplisit, export sumber/laporan/perhitungan |
@@ -113,11 +116,11 @@ DomainModel menyediakan scope active, current, source, search. Scope current dip
 
 ImportBatch menyimpan tipe/mode/periode, pemilik, hash SHA-256, original headers, mapping posisi kolom, revision saat preview, summary, dan status/counts. ImportBatchRow menyimpan raw_values sebagai array posisi kolom agar header duplikat/kosong tidak menghilangkan data. normalized_values menyimpan fields yang dipetakan dan months yang terpilih; errors/warnings/differences tersimpan per baris.
 
-SO memisahkan identitas transaksi dan kuantitas bulanan. BOM memisahkan atribut baris dan dua nilai bulanan. Forecast Marketing mandiri, berversi melalui batch. Revisi hanya men-supersede detail pada periode terpilih; identitas/versi terdahulu tidak dihapus.
+SO memisahkan identitas transaksi dan kuantitas bulanan. BOM adalah master global; baris aktif memakai is_current dan is_active, tanpa kewajiban cycle atau nilai bulanan. bom_period_values hanya mempertahankan arsip lama. Forecast Marketing mandiri dan berversi. Revisi SO/Forecast hanya men-supersede periode terpilih; revisi BOM membuat versi relasi master baru tanpa menghapus versi sebelumnya.
 
-Controller memastikan periode dipilih sebelum upload dan Form Request memvalidasinya lagi di backend. Commit mengunci cycle, memeriksa revision dan mode lagi, lalu menulis seluruh data dalam satu transaksi. Named lock master lintas siklus melindungi pembentukan kode unik. Jika satu baris gagal, semua insert/update/supersession transaksi itu kembali.
+SO/Forecast memerlukan periode sebelum upload. SO memilih bulan forecast terlebih dahulu dan memakai bulan yang sama sebagai akhir jika hanya satu bulan dipilih. Template SO berisi 7 identitas dan kolom qty bulan terpilih. Identitas SO tidak lagi bergantung pada kolom status/IMPORT lama; kuantitas identitas lama yang sama dijumlahkan pada preview revisi. BOM memakai form dan template identitas tanpa periode. Commit mengunci cycle, memeriksa revision dan mode lagi, lalu menulis seluruh data dalam satu transaksi. Named lock master lintas siklus melindungi pembentukan kode unik. Jika satu baris gagal, semua insert/update/supersession transaksi itu kembali.
 
-SO–BOM memakai master FG unik yang dibentuk dari ERP sumber dengan pencocokan persis. Penggantian kode master yang sudah berelasi diblokir agar ID relasional tidak menyembunyikan perubahan kunci sumber.
+SO–BOM memakai master FG unik yang dibentuk dari BOM dengan pencocokan persis SO.Erp No = BOM.PART NO FG ERP. SO dilarang membuat FG baru dan ditolak bila tidak memiliki relasi BOM aktif. Revision dalam bom_master_state melindungi preview lintas siklus, termasuk SO untuk siklus baru. Penggantian kode master yang sudah berelasi diblokir agar ID relasional tidak menyembunyikan perubahan kunci sumber.
 
 ## Input dan hasil
 
@@ -125,7 +128,7 @@ Input PO, ADD, supplier, dan initial_po_before dipisah dari warehouse_stocks dan
 
 PO BEFORE otomatis diturunkan dari input PO/ADD sebelumnya setiap kali horizon dihitung; tidak disalin sebagai angka manual ke setiap bulan. Asal MANUAL/AUTO dan FK periode sumber ditampilkan pada hasil berjalan dan dipersistenkan dalam calculation_run_items ketika snapshot dibuat. Dengan ini hasil historis tetap bisa direproduksi tanpa nilai otomatis mutable yang mudah kedaluwarsa.
 
-Setiap perubahan data cycle/input menambah revision. Snapshot menyimpan revision dan versi formula; jika revision terkini berbeda, tampilan menandai snapshot sebagai historis. Perubahan input tidak menimpa snapshot lama.
+Setiap perubahan data cycle/input menambah revision. Perubahan master BOM menambah revision master dan seluruh siklus. Snapshot menyimpan revision dan versi formula; jika revision terkini berbeda, tampilan menandai snapshot sebagai historis. Perubahan input tidak menimpa snapshot lama.
 
 ## Hak akses dan keamanan
 

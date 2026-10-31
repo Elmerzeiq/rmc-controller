@@ -4,7 +4,7 @@ Daftar berikut mencakup seluruh source/config/view/documentation dan workbook ya
 
 Tidak mencantumkan vendor, node_modules, cache, log, .env, database SQLite bawaan yang tidak dipakai, atau file pemeriksaan privat. ZIP menyertakan vendor dan public/build tetapi mengecualikan semua rahasia/runtime. Tidak ada folder aplikasi tests atau test suite.
 
-Jumlah file pada daftar: **275**.
+Jumlah file pada daftar: **283**.
 
 ## (root aplikasi)
 
@@ -29,6 +29,7 @@ Jumlah file pada daftar: **275**.
 - [app/Http/Controllers/AuditLogController.php](../app/Http/Controllers/AuditLogController.php)
 - [app/Http/Controllers/AuthController.php](../app/Http/Controllers/AuthController.php)
 - [app/Http/Controllers/BomController.php](../app/Http/Controllers/BomController.php)
+- [app/Http/Controllers/BomConversionController.php](../app/Http/Controllers/BomConversionController.php)
 - [app/Http/Controllers/BomImportController.php](../app/Http/Controllers/BomImportController.php)
 - [app/Http/Controllers/CalculationController.php](../app/Http/Controllers/CalculationController.php)
 - [app/Http/Controllers/CalculationImportController.php](../app/Http/Controllers/CalculationImportController.php)
@@ -105,6 +106,7 @@ Jumlah file pada daftar: **275**.
 - [app/Providers/AppServiceProvider.php](../app/Providers/AppServiceProvider.php)
 - [app/Services/AuditLogService.php](../app/Services/AuditLogService.php)
 - [app/Services/BomImportService.php](../app/Services/BomImportService.php)
+- [app/Services/BomConversionService.php](../app/Services/BomConversionService.php)
 - [app/Services/BomManagementService.php](../app/Services/BomManagementService.php)
 - [app/Services/CalculationService.php](../app/Services/CalculationService.php)
 - [app/Services/CycleLockService.php](../app/Services/CycleLockService.php)
@@ -211,6 +213,7 @@ Jumlah file pada daftar: **275**.
 - [resources/js/app.js](../resources/js/app.js)
 - [resources/js/bootstrap.js](../resources/js/bootstrap.js)
 - [resources/views/auth/login.blade.php](../resources/views/auth/login.blade.php)
+- [resources/views/bom-conversion/index.blade.php](../resources/views/bom-conversion/index.blade.php)
 - [resources/views/calculation/import/index.blade.php](../resources/views/calculation/import/index.blade.php)
 - [resources/views/calculation/input.blade.php](../resources/views/calculation/input.blade.php)
 - [resources/views/calculation/local/index.blade.php](../resources/views/calculation/local/index.blade.php)
@@ -322,3 +325,11 @@ Jumlah file pada daftar: **275**.
 
 Public/build berisi manifest Vite, satu CSS aplikasi, satu JS aplikasi, dan font Bootstrap Icons. Nama file aset memiliki hash dan dapat berubah saat build ulang.
 
+
+## Tambahan master BOM tetap (31 Oktober 2026)
+
+- [BomMasterService.php](../app/Services/BomMasterService.php)
+- [BomMasterImportService.php](../app/Services/BomMasterImportService.php)
+- [2026_10_31_000027_make_bom_a_reusable_master.php](../database/migrations/2026_10_31_000027_make_bom_a_reusable_master.php)
+- [bom-master.md](bom-master.md)
+- [check-bom-master.php](../scripts/check-bom-master.php)

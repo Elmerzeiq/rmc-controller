@@ -1,7 +1,18 @@
-@if(!$cycle)<x-empty-state title="Buat siklus terlebih dahulu" message="Planning cycle diperlukan untuk menentukan periode bulanan BOM." />@else
-<input type="hidden" name="planning_cycle_id" value="{{ $cycle->id }}">@if($bom->exists)<input type="hidden" name="bom_id" value="{{ $bom->id }}">@endif
-<div class="row g-4"><div class="col-xl-8"><x-card title="Identitas FG & material"><div class="row"><div class="col-md-6"><x-form.select name="part_fg_id" label="PART NO FG ERP" :options="$fgs->mapWithKeys(fn($f)=>[$f->id=>$f->part_no_fg_erp.' · '.($f->model_name??$f->part_name)])->all()" :value="$bom->part_fg_id" required /></div><div class="col-md-6"><x-form.select name="material_id" label="PART NO ERP" :options="$materials->pluck('part_no_erp','id')->all()" :value="$bom->material_id" required /></div><div class="col-md-6"><x-form.select name="source" label="SOURCE" :options="['LOCAL'=>'LOCAL','IMPORT'=>'IMPORT']" :value="$bom->source??'LOCAL'" required :placeholder="null" /></div><div class="col-md-6"><x-form.select name="supplier_id" label="SUPPLIER" :options="$suppliers->pluck('supplier_name','id')->all()" :value="$bom->supplier_id" /></div><div class="col-md-6"><x-form.select name="unit_id" label="UNIT" :options="$units->pluck('unit_code','id')->all()" :value="$bom->unit_id" required /></div><div class="col-md-6"><x-form.input name="use" label="USE" type="number" min="0" step="0.000001" :value="$bom->use" required /></div><div class="col-md-6"><x-form.input name="snp" label="SNP" type="number" min="0" step="0.000001" :value="$bom->snp" /></div><div class="col-md-6"><x-form.input name="rasio_ng" label="RASIO NG" type="number" min="0" step="0.000001" :value="$bom->rasio_ng" help="Disimpan tanpa dikalikan ke kebutuhan material." /></div></div>
-<details class="mt-2"><summary>Atribut sumber lainnya</summary><div class="row mt-3">@foreach(['no'=>'NO sumber','div'=>'Div','customer'=>'CUSTOMER','model_name'=>'MODEL NAME','model_code'=>'MODEL CODE','part_no_fg'=>'PART NO FG','validasi_so'=>'VALIDASI SO sumber','status'=>'STATUS sumber','category'=>'CATEGORY','part_no_old'=>'PART NO OLD'] as $field=>$label)<div class="col-md-6"><x-form.input :name="$field" :label="$label" :value="$bom->$field" maxlength="255" /></div>@endforeach</div></details></x-card>
-<div class="card mt-4"><div class="card-header">Data bulanan · {{ $cycle->name }}</div><x-table><thead><tr><th>Bulan</th><th>FORECAST kuantitas FG</th><th>Kebutuhan material sumber</th></tr></thead><tbody>@php $monthly=$bom->exists?$bom->periodValues->keyBy('planning_period_id'):collect(); @endphp @foreach($periods as $p)<tr><td>{{ $p->month->format('M Y') }}</td><td><x-form.input :name="'months['.$p->id.'][forecast]'" :label="'FORECAST '.$p->month->format('M-y')" type="number" min="0" step="0.000001" :value="$monthly->get($p->id)?->forecast_fg" required /></td><td><x-form.input :name="'months['.$p->id.'][quantity]'" :label="$p->month->format('M-y')" type="number" min="0" step="0.000001" :value="$monthly->get($p->id)?->material_requirement" required /></td></tr>@endforeach</tbody></x-table></div>
-<div class="d-flex gap-2 mt-4"><button class="btn btn-primary" type="submit"><i class="bi bi-search"></i>Preview BOM</button><a class="btn btn-light" href="{{ route('bom.index',['cycle'=>$cycle->id]) }}">Batal</a></div></div><div class="col-xl-4"><div class="panel-note">Semua periode yang terlihat wajib diisi secara eksplisit. Sel kosong tidak dianggap nol. Edit manual membuat versi baru seluruh baris; untuk revisi sebagian bulan, gunakan import BOM mode revisi.<br><br>Data tambahan di baris BOM tetap terpisah dari atribut global material.</div></div></div>@endif
-
+@if($bom->exists)<input type="hidden" name="bom_id" value="{{ $bom->id }}">@endif
+<x-card title="Data master BOM">
+<div class="row g-3">
+@foreach(\App\Services\ExcelHeaderMapper::BOM as $label=>$field)
+<div class="col-md-6 col-xl-3">
+@if($field==='source')
+<x-form.select :name="$field" :label="$label" :options="['LOCAL'=>'LOCAL','IMPORT'=>'IMPORT']" :value="$bom->$field??'LOCAL'" required :placeholder="null" />
+@elseif(in_array($field,['snp','use','rasio_ng'],true))
+<x-form.input :name="$field" :label="$label" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,6})?" :value="$bom->$field" :required="$field==='use'" />
+@else
+<x-form.input :name="$field" :label="$label" :value="$bom->$field" maxlength="255" :required="in_array($field,['part_no_fg_erp','part_no_erp'],true)" />
+@endif
+</div>
+@endforeach
+</div>
+</x-card>
+<div class="panel-note mt-4">Satu baris menghubungkan satu FG dengan satu material. Tambahkan baris lain untuk material berikutnya pada FG yang sama. FG, material, dan supplier yang belum ada akan dibuat saat disimpan. Gunakan koma atau titik untuk desimal, tanpa pemisah ribuan; contoh USE 2,344 berarti 2.344. Master BOM ini dipakai ulang oleh SO pada seluruh bulan dan siklus.</div>
+<div class="d-flex gap-2 mt-4"><button class="btn btn-primary" type="submit">Preview BOM</button><a class="btn btn-light" href="{{ route('bom.index') }}">Batal</a></div>

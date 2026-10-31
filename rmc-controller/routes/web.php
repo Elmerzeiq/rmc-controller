@@ -44,10 +44,12 @@ Route::middleware('auth')->group(function () {
  });
  Route::get('bom',[C\BomController::class,'index'])->middleware('permission:master.view')->name('bom.index');
  Route::get('bom/{bom}',[C\BomController::class,'show'])->middleware('permission:master.view')->name('bom.show');
+ Route::get('bom-conversion',[C\BomConversionController::class,'index'])->middleware('permission:import.view')->name('bom-conversion.index');
  Route::prefix('imports/so')->name('imports.so.')->group(function () {
   Route::middleware('permission:import.manage')->group(function () {
    Route::get('/',[C\SoImportController::class,'index'])->name('index');
    Route::get('/template',[C\SoImportController::class,'template'])->name('template');
+   Route::get('/example',[C\SoImportController::class,'example'])->name('example');
    Route::post('/preview',[C\SoImportController::class,'preview'])->name('preview');
    Route::post('/{batch}/commit',[C\SoImportController::class,'commit'])->name('commit');
    Route::post('/{batch}/reprocess',[C\SoImportController::class,'reprocess'])->name('reprocess');

@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 class ReportController extends Controller {
  public function index(Request $request,MaterialRequirementService $requirements,CalculationService $calculation,ReportExportService $exports) {
-  $request->validate(['cycle'=>'nullable|integer|exists:planning_cycles,id','source'=>'nullable|in:LOCAL,IMPORT','basis'=>'nullable|in:SO,BOM,MARKETING','type'=>'nullable|in:requirements,mismatch,stock','q'=>'nullable|string|max:255']);
+  $request->validate(['cycle'=>'nullable|integer|exists:planning_cycles,id','source'=>'nullable|in:LOCAL,IMPORT','basis'=>'nullable|in:SO,MARKETING','type'=>'nullable|in:requirements,mismatch,stock','q'=>'nullable|string|max:255']);
   $cycles=PlanningCycle::latest()->get();$cycle=$request->filled('cycle')?$cycles->firstWhere('id',$request->integer('cycle')):$cycles->firstWhere('is_active',true);
   $source=$request->source??'LOCAL';$basis=$request->basis??'SO';$type=$request->type??'requirements';$result=$cycle?$requirements->calculate($cycle,$source,$basis):null;$stock=null;
   if($cycle&&$type==='stock')$stock=$calculation->build($cycle,$source,$basis);
