@@ -1,23 +1,50 @@
 <?php
+
 namespace App\Http\Requests;
+
+use App\Services\ExcelHeaderMapper;
+use App\Services\ImportValidationService;
 use Illuminate\Validation\Rule;
-use App\Services\{ExcelHeaderMapper,ImportValidationService};
-class BomRequest extends BaseRequest {
- public function authorize(): bool { return (bool)$this->user()?->hasPermission('master.manage'); }
- public function rules(): array {
-  $rules=['bom_id'=>['nullable','integer','exists:bom_items,id']];
-  foreach(ExcelHeaderMapper::BOM as $field) {
-   $required=in_array($field,['part_no_fg_erp','part_no_erp','source','use'],true);
-   $rules[$field]=in_array($field,['snp','use','rasio_ng'],true)
-    ?[$required?'required':'nullable','numeric','min:0','max:999999999999','decimal:0,6']
-    :[$required?'required':'nullable','string','max:255'];
-  }
-  $rules['source'][]=Rule::in(['LOCAL','IMPORT']);
-  return $rules;
- }
- public function attributes(): array { return array_flip(ExcelHeaderMapper::BOM); }
- protected function prepareForValidation(): void {
-  foreach($this->all() as $field=>$value)if(is_string($value))$this->merge([$field=>$field==='source'?strtoupper(trim($value)):trim($value)]);
-  foreach(['snp','use','rasio_ng'] as $field)if($this->has($field))$this->merge([$field=>app(ImportValidationService::class)->normalizeDecimal($this->input($field),true)]);
- }
+
+class BomRequest extends BaseRequest
+{
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->hasPermission('master.manage');
+    }
+
+    public function rules(): array
+    {
+        $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
+        foreach (ExcelHeaderMapper::BOM as $field) {
+            $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
+            $rules[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
+                ? [$required ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6']
+                : [$required ? 'required' : 'nullable', 'string', 'max:255'];
+        }
+        $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
+
+        return $rules;
+    }
+
+    public function attributes(): array
+    {
+        return array_flip(ExcelHeaderMapper::BOM);
+    }
+
+    protected function prepareForValidation(): void
+    {
+        foreach ($this->all() as $field => $value) {
+            if (is_string($value)) {
+                $this->merge([$field => $field === 'source' ? strtoupper(trim($value)) : trim($value)]);
+            }
+        }
+        foreach (['snp', 'use', 'rasio_ng'] as $field) {
+            if ($this->has($field)) {
+                $this->merge([
+                    $field => app(ImportValidationService::class)->normalizeDecimal($this->input($field), true),
+                ]);
+            }
+        }
+    }
 }

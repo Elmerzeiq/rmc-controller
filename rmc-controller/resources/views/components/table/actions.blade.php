@@ -1,3 +1,0 @@
-@props(['record','routeKey'])
-<div class="d-flex gap-1"><a class="btn btn-light btn-sm" href="{{ route($routeKey.'.show',$record) }}" aria-label="Detail"><i class="bi bi-eye"></i></a>@can('master.manage')<a class="btn btn-light btn-sm" href="{{ route($routeKey.'.edit',$record) }}" aria-label="Edit"><i class="bi bi-pencil"></i></a>@if($record->is_active)<form method="POST" action="{{ route($routeKey.'.destroy',$record) }}" data-confirm="Nonaktifkan data ini? Riwayat dan referensinya tetap disimpan.">@csrf @method('DELETE')<button class="btn btn-light btn-sm text-danger" type="submit" aria-label="Nonaktifkan"><i class="bi bi-slash-circle"></i></button></form>@endif @endcan</div>
-

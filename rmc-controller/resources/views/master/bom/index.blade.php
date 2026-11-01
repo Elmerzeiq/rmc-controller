@@ -1,19 +1,102 @@
 @extends('layouts.app')
-@section('title','Master BOM')
+@section('title', 'Master BOM')
 @section('content')
-<x-page-header title="Master BOM" section="Master data" subtitle="Satu FG memiliki banyak material. Komposisi dan USE berlaku untuk seluruh bulan dan siklus.">
-<a class="btn btn-light" href="{{ route('bom.index',[...request()->except('page'),'export'=>1]) }}">Export Excel</a>
-@can('import.manage')<a class="btn btn-light" href="{{ route('imports.bom.index') }}">Import BOM</a>@endcan
-@can('master.manage')<a class="btn btn-primary" href="{{ route('bom.create') }}">Tambah BOM</a>@endcan
-</x-page-header>
-<div class="card"><form method="GET" class="filter-bar">
-<div><label class="form-label" for="source">SOURCE</label><select class="form-select" id="source" name="source"><option value="">Semua sumber</option>@foreach(['LOCAL','IMPORT'] as $s)<option value="{{ $s }}" @selected(request('source')===$s)>{{ $s }}</option>@endforeach</select></div>
-<div><label class="form-label" for="active">Versi</label><select class="form-select" id="active" name="active"><option value="1">Master aktif</option><option value="0" @selected(request('active')==='0')>Nonaktif / historis</option></select></div>
-<div class="filter-grow"><label class="form-label" for="q">FG / material / supplier</label><input class="form-control" name="q" id="q" value="{{ request('q') }}" placeholder="Cari kode atau nama"></div><button class="btn btn-primary" type="submit">Terapkan</button>
-</form>
-@if($records->count())<x-table><thead><tr>@foreach(array_keys(\App\Services\ExcelHeaderMapper::BOM) as $header)<th>{{ $header }}</th>@endforeach<th>Aksi</th></tr></thead>
-<tbody>@foreach($records as $bom)<tr>@foreach(\App\Services\ExcelHeaderMapper::BOM as $header=>$field)<td class="{{ in_array($field,['part_no_fg_erp','part_no_erp'])?'code fw-semibold':'' }}">@if($field==='source')<x-status-badge :status="$bom->$field" />@else{{ $bom->$field??'—' }}@endif</td>@endforeach
-<td><div class="d-flex gap-1"><a class="btn btn-light btn-sm" href="{{ route('bom.show',$bom) }}">Detail</a>@can('master.manage')@if($bom->is_current&&$bom->is_active)<a class="btn btn-light btn-sm" href="{{ route('bom.edit',$bom) }}">Edit</a>@endif @endcan</div></td></tr>@endforeach</tbody></x-table><x-pagination :records="$records" />
-@else<x-empty-state icon="diagram-3" title="Belum ada master BOM pada filter ini" message="Import BOM untuk membentuk master FG dan seluruh material penyusunnya." />@endif</div>
-<div class="panel-note mt-3">Kebutuhan material dihitung dari qty SO × USE, lalu dijumlahkan per material dan SOURCE. BOM tidak perlu diimpor ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua siklus; snapshot lama tetap tersimpan.</div>
+    <x-page-header
+        title="Master BOM"
+        section="Master data"
+        subtitle="Satu FG memiliki banyak material. Komposisi dan USE berlaku untuk seluruh bulan dan siklus."
+    >
+        <a class="btn btn-light" href="{{ route('bom.index', [...request()->except('page'), 'export' => 1]) }}">
+            Export Excel
+        </a>
+        @can('import.manage')
+            <a class="btn btn-light" href="{{ route('imports.bom.index') }}">Import BOM</a>
+        @endcan
+        @can('master.manage')
+            <a class="btn btn-primary" href="{{ route('bom.create') }}">Tambah BOM</a>
+        @endcan
+    </x-page-header>
+    <div class="card">
+        <form method="GET" class="filter-bar">
+            <div>
+                <label class="form-label" for="source">SOURCE</label>
+                <select class="form-select" id="source" name="source">
+                    <option value="">Semua sumber</option>
+                    @foreach (['LOCAL', 'IMPORT'] as $s)
+                        <option value="{{ $s }}" @selected(request('source') === $s)>{{ $s }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="active">Versi</label>
+                <select class="form-select" id="active" name="active">
+                    <option value="1">Master aktif</option>
+                    <option value="0" @selected(request('active') === '0')>Nonaktif / historis</option>
+                </select>
+            </div>
+            <div class="filter-grow">
+                <label class="form-label" for="q">FG / material / supplier</label>
+                <input
+                    class="form-control"
+                    name="q"
+                    id="q"
+                    value="{{ request('q') }}"
+                    placeholder="Cari kode atau nama"
+                />
+            </div>
+            <button class="btn btn-primary" type="submit">Terapkan</button>
+        </form>
+        @if ($records->count())
+            <x-table>
+                <thead>
+                    <tr>
+                        @foreach (array_keys(\App\Services\ExcelHeaderMapper::BOM) as $header)
+                            <th>{{ $header }}</th>
+                        @endforeach
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($records as $bom)
+                        <tr>
+                            @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
+                                <td
+                                    class="{{ in_array($field, ['part_no_fg_erp', 'part_no_erp']) ? 'code fw-semibold' : '' }}"
+                                >
+                                    @if ($field === 'source')
+                                        <x-status-badge :status="$bom->$field" />
+                                    @else
+                                        {{ $bom->$field ?? '—' }}
+                                    @endif
+                                </td>
+                            @endforeach
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <a class="btn btn-light btn-sm" href="{{ route('bom.show', $bom) }}">Detail</a>
+                                    @can('master.manage')
+                                        @if ($bom->is_current && $bom->is_active)
+                                            <a class="btn btn-light btn-sm" href="{{ route('bom.edit', $bom) }}">
+                                                Edit
+                                            </a>
+                                        @endif
+                                    @endcan
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-table>
+            <x-pagination :records="$records" />
+        @else
+            <x-empty-state
+                icon="diagram-3"
+                title="Belum ada master BOM pada filter ini"
+                message="Import atau input 16 kolom BOM untuk menyiapkan kebutuhan material."
+            />
+        @endif
+    </div>
+    <div class="panel-note mt-3">
+        Kebutuhan material dihitung dari qty SO × USE, lalu dijumlahkan per material dan SOURCE. BOM tidak perlu diimpor
+        ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua siklus.
+    </div>
 @endsection

@@ -1,47 +1,139 @@
 <?php
+
 namespace App\Http\Controllers;
-use App\Models\{PlanningCycle,ImportBatch};
-use App\Services\{ImportService,ReportExportService,PlanningPeriodService,ExcelHeaderMapper};
-use App\Http\Requests\{ImportPreviewRequest,ImportCommitRequest};
+
+use App\Http\Requests\ImportCommitRequest;
+use App\Http\Requests\ImportPreviewRequest;
+use App\Models\ImportBatch;
+use App\Models\PlanningCycle;
+use App\Services\ExcelHeaderMapper;
+use App\Services\ImportService;
+use App\Services\PlanningPeriodService;
+use App\Services\ReportExportService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-abstract class ImportController extends Controller {
- protected string $type;
- protected function routeKey(): string { return 'imports.'.strtolower($this->type); }
- protected function check(ImportBatch $batch): void { abort_unless($batch->type===$this->type,404); }
- public function index() {
-  return view('imports.'.strtolower($this->type).'.index',['type'=>$this->type,'routeKey'=>$this->routeKey(),'cycles'=>PlanningCycle::active()->with('periods')->latest()->get()]);
- }
- public function preview(ImportPreviewRequest $request,ImportService $service) {
-  $batch=$service->preview($this->type,$request->validated(),$request->file('file'));
-  return redirect()->route($this->routeKey().'.show',$batch);
- }
- public function show(ImportBatch $batch) {
-  $this->check($batch);$batch->load(['cycle','user']);
-  $rows=$batch->rows()->when(request('status'),fn($q)=>$q->where('status',request('status')))->orderBy('line_number')->paginate(25)->withQueryString();
-  return view('imports.'.strtolower($this->type).'.preview',['batch'=>$batch,'rows'=>$rows,'type'=>$this->type,'routeKey'=>$this->routeKey()]);
- }
- public function commit(ImportCommitRequest $request,ImportBatch $batch,ImportService $service) {
-  $this->check($batch);$batch=$service->commit($batch);
-  return redirect()->route($this->routeKey().'.show',$batch)->with('success',$this->type==='BOM'?'Master BOM diperbarui untuk seluruh siklus. Riwayat tetap tersimpan.':'Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.');
- }
- public function history(Request $request) {
-  $batches=ImportBatch::with(['cycle','user'])->where('type',$this->type)->when($request->filled('q'),fn($q)=>$q->where('filename','like','%'.$request->q.'%'))->when($request->filled('status'),fn($q)=>$q->where('status',$request->status))->latest()->paginate(20)->withQueryString();
-  return view('imports.history',['batches'=>$batches,'type'=>$this->type,'routeKey'=>$this->routeKey()]);
- }
- public function reprocess(ImportBatch $batch,ImportService $service) {
-  $this->check($batch);$new=$service->reprocess($batch);
-  return redirect()->route($this->routeKey().'.show',$new)->with('info','Preview baru dibuat. Tinjau kembali sebelum commit.');
- }
- public function export(ImportBatch $batch,ReportExportService $exports) { $this->check($batch);return $exports->batch($batch); }
- public function source(ImportBatch $batch) { $this->check($batch);abort_unless($batch->stored_path&&Storage::disk('local')->exists($batch->stored_path),404);return Storage::disk('local')->download($batch->stored_path,basename($batch->filename)); }
- public function template(Request $request,PlanningPeriodService $periods,ReportExportService $exports) {
-  if($this->type==='BOM')return $exports->download('template-master-BOM',array_keys(ExcelHeaderMapper::BOM),[]);
-  if($this->type==='SO'&&!$request->filled('end_month'))$request->merge(['end_month'=>$request->input('base_month')]);
-  $data=$request->validate(['base_month'=>'required|date_format:Y-m','end_month'=>'required|date_format:Y-m|after_or_equal:base_month']);
-  $months=$periods->range($data['base_month'],$data['end_month']);$headers=array_keys(constant(ExcelHeaderMapper::class.'::'.$this->type));
-  foreach($months as $m)$headers[]=\Carbon\CarbonImmutable::parse($m)->format('M-y');
-  return $exports->download('template-'.$this->type,$headers,[]);
- }
-}
 
+abstract class ImportController extends Controller
+{
+    protected string $type;
+
+    protected function routeKey(): string
+    {
+        return 'imports.'.strtolower($this->type);
+    }
+
+    protected function check(ImportBatch $batch): void
+    {
+        abort_unless($batch->type === $this->type, 404);
+    }
+
+    public function index()
+    {
+        return view('imports.'.strtolower($this->type).'.index', [
+            'type' => $this->type,
+            'routeKey' => $this->routeKey(),
+            'cycles' => PlanningCycle::active()->with('periods')->latest()->get(),
+        ]);
+    }
+
+    public function preview(ImportPreviewRequest $request, ImportService $service)
+    {
+        $batch = $service->preview($this->type, $request->validated(), $request->file('file'));
+
+        return redirect()->route($this->routeKey().'.show', $batch);
+    }
+
+    public function show(ImportBatch $batch)
+    {
+        $this->check($batch);
+        $batch->load(['cycle', 'user']);
+        $rows = $batch
+            ->rows()
+            ->when(request('status'), fn ($q) => $q->where('status', request('status')))
+            ->orderBy('line_number')
+            ->paginate(25)
+            ->withQueryString();
+
+        return view('imports.'.strtolower($this->type).'.preview', [
+            'batch' => $batch,
+            'rows' => $rows,
+            'type' => $this->type,
+            'routeKey' => $this->routeKey(),
+        ]);
+    }
+
+    public function commit(ImportCommitRequest $request, ImportBatch $batch, ImportService $service)
+    {
+        $this->check($batch);
+        $batch = $service->commit($batch);
+
+        return redirect()
+            ->route($this->routeKey().'.show', $batch)
+            ->with(
+                'success',
+                $this->type === 'BOM'
+                    ? 'Master BOM diperbarui untuk seluruh siklus. Riwayat tetap tersimpan.'
+                    : 'Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.',
+            );
+    }
+
+    public function history(Request $request)
+    {
+        $batches = ImportBatch::with(['cycle', 'user'])
+            ->where('type', $this->type)
+            ->when($request->filled('q'), fn ($q) => $q->where('filename', 'like', '%'.$request->q.'%'))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->latest()
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('imports.history', ['batches' => $batches, 'type' => $this->type, 'routeKey' => $this->routeKey()]);
+    }
+
+    public function reprocess(ImportBatch $batch, ImportService $service)
+    {
+        $this->check($batch);
+        $new = $service->reprocess($batch);
+
+        return redirect()
+            ->route($this->routeKey().'.show', $new)
+            ->with('info', 'Preview baru dibuat. Tinjau kembali sebelum commit.');
+    }
+
+    public function export(ImportBatch $batch, ReportExportService $exports)
+    {
+        $this->check($batch);
+
+        return $exports->batch($batch);
+    }
+
+    public function source(ImportBatch $batch)
+    {
+        $this->check($batch);
+        abort_unless($batch->stored_path && Storage::disk('local')->exists($batch->stored_path), 404);
+
+        return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
+    }
+
+    public function template(Request $request, PlanningPeriodService $periods, ReportExportService $exports)
+    {
+        if ($this->type === 'BOM') {
+            return $exports->download('template-master-BOM', array_keys(ExcelHeaderMapper::BOM), []);
+        }
+        if ($this->type === 'SO' && ! $request->filled('end_month')) {
+            $request->merge(['end_month' => $request->input('base_month')]);
+        }
+        $data = $request->validate([
+            'base_month' => 'required|date_format:Y-m',
+            'end_month' => 'required|date_format:Y-m|after_or_equal:base_month',
+        ]);
+        $months = $periods->range($data['base_month'], $data['end_month']);
+        $headers = array_keys(constant(ExcelHeaderMapper::class.'::'.$this->type));
+        foreach ($months as $m) {
+            $headers[] = CarbonImmutable::parse($m)->format('M-y');
+        }
+
+        return $exports->download('template-'.$this->type, $headers, []);
+    }
+}

@@ -3,7 +3,10 @@
     "name": "internal/rmc-control",
     "type": "project",
     "description": "RMC Control - Raw Material Control System with versioned Excel imports and monthly planning.",
-    "keywords": ["laravel", "framework"],
+    "keywords": [
+        "laravel",
+        "framework"
+    ],
     "license": "MIT",
     "require": {
         "ext-bcmath": "*",

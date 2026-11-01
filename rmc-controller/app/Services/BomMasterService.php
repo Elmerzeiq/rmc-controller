@@ -1,44 +1,108 @@
 <?php
+
 namespace App\Services;
 
-use App\Models\{BomItem,ImportBatch,PartFg,Material,Supplier};
-use Illuminate\Support\Facades\DB;
+use App\Models\AuditLog;
+use App\Models\BomMaster;
+use App\Models\ImportBatch;
 use Illuminate\Validation\ValidationException;
 
-class BomMasterService {
- public function revision(): int { return (int)DB::table('bom_master_state')->where('id',1)->value('revision'); }
+class BomMasterService
+{
+    public function revision(): int
+    {
+        return (int) AuditLog::where('action', 'bom.master_changed')->max('id');
+    }
 
- public function assertRevision(?int $revision): void {
-  $current=DB::table('bom_master_state')->where('id',1)->lockForUpdate()->value('revision');
-  if($revision===null || (int)$current!==$revision)throw ValidationException::withMessages(['bom'=>'Master BOM berubah sejak preview. Buat preview baru atau reprocess.']);
- }
+    public function assertRevision(?int $revision): void
+    {
+        // Callers hold the shared master write lock throughout the transaction.
+        if ($revision === null || $revision !== $this->revision()) {
+            throw ValidationException::withMessages([
+                'bom' => 'Master BOM berubah sejak preview. Buat preview baru atau reprocess.',
+            ]);
+        }
+    }
 
- public function changed(): void {
-  DB::table('bom_master_state')->where('id',1)->increment('revision');
-  app(CycleLockService::class)->invalidateAll();
- }
+    public function changed(): void
+    {
+        app(AuditLogService::class)->record('bom.master_changed', BomMaster::class);
+        app(CycleLockService::class)->invalidateAll();
+    }
 
- public function reference(string $model,string $field,string $code,array $defaults,bool $allow) {
-  $record=$model::where($field,$code)->first();
-  if($record && $record->$field!==$code)throw ValidationException::withMessages(['bom'=>"Kode '$code' berbeda kapitalisasi dari master."]);
-  if(!$record && $allow) {
-   $record=$model::create([$field=>$code,...$defaults,'is_active'=>true]);
-   app(AuditLogService::class)->record('master.import.create',$record,null,$record->toArray());
-  }
-  if(!$record || !$record->is_active)throw ValidationException::withMessages(['bom'=>"Master '$code' tidak tersedia/aktif. Ulangi preview."]);
-  return $record;
- }
+    public function caseReferences(): array
+    {
+        $references = [];
+        foreach (['part_no_fg_erp', 'part_no_erp', 'supplier_raw'] as $field) {
+            foreach (BomMaster::where('is_current', true)->whereNotNull($field)->distinct()->pluck($field) as $code) {
+                $references[$field][mb_strtolower((string) $code)] = (string) $code;
+            }
+        }
 
- public function saveImported(ImportBatch $batch,array $values,array $raw,bool $allow): BomItem {
-  $values=collect($values)->only(array_values(ExcelHeaderMapper::BOM))->all();
-  $fg=$this->reference(PartFg::class,'part_no_fg_erp',$values['part_no_fg_erp'],collect($values)->only(['div','model_name','model_code','part_no_fg'])->all()+['raw_values'=>$raw],$allow);
-  $material=$this->reference(Material::class,'part_no_erp',$values['part_no_erp'],collect($values)->only(['part_no_old','category','status','snp'])->all(),$allow);
-  $supplier=($values['supplier_raw']??null)===null?null:$this->reference(Supplier::class,'supplier_name',$values['supplier_raw'],[],$allow);
-  $old=BomItem::where('is_current',true)->where('part_fg_id',$fg->id)->where('material_id',$material->id)->where('source',$values['source'])->where('supplier_id',$supplier?->id)->get();
-  $previous=$old->first();
-  $unitId=$material->unit_id??$previous?->unit_id;
-  $unitRaw=$material->unit_raw??$material->unit?->unit_code??$previous?->unit_raw;
-  foreach($old as $item)$item->update(['is_current'=>false,'is_active'=>false]);
-  return BomItem::create([...$values,'planning_cycle_id'=>null,'import_batch_id'=>$batch->id,'part_fg_id'=>$fg->id,'material_id'=>$material->id,'supplier_id'=>$supplier?->id,'unit_id'=>$unitId,'unit_raw'=>$unitRaw,'raw_values'=>$raw,'is_current'=>true,'is_active'=>true]);
- }
+        return $references;
+    }
+
+    public function caseErrors(array $values, array &$references): array
+    {
+        $errors = [];
+        foreach (['part_no_fg_erp', 'part_no_erp', 'supplier_raw'] as $field) {
+            $code = $values[$field] ?? null;
+            if ($code === null || $code === '') {
+                continue;
+            }
+            $folded = mb_strtolower($code);
+            if (isset($references[$field][$folded]) && $references[$field][$folded] !== $code) {
+                $errors[] = "Kode '$code' berbeda kapitalisasi dari BOM '".$references[$field][$folded]."'.";
+            } else {
+                $references[$field][$folded] = $code;
+            }
+        }
+
+        return $errors;
+    }
+
+    public function values(array $data): array
+    {
+        $fields = [];
+        $errors = [];
+        $validator = app(ImportValidationService::class);
+        foreach (ExcelHeaderMapper::BOM as $label => $field) {
+            $fields[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
+                ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
+                : $validator->text(
+                    $data[$field] ?? null,
+                    $label,
+                    $errors,
+                    in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                );
+        }
+        $fields['source'] = strtoupper($fields['source'] ?? '');
+        if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {
+            $errors[] = 'SOURCE harus LOCAL atau IMPORT.';
+        }
+        $references = $this->caseReferences();
+        $errors = [...$errors, ...$this->caseErrors($fields, $references)];
+        if ($errors) {
+            throw ValidationException::withMessages(['bom' => $errors]);
+        }
+
+        return $fields;
+    }
+
+    public function saveImported(ImportBatch $batch, array $values): BomMaster
+    {
+        $values = $this->values($values);
+        $old = BomMaster::where('is_current', true);
+        foreach (['part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw'] as $field) {
+            $old->where($field, $values[$field]);
+        }
+        $old->update(['is_current' => false, 'is_active' => false]);
+
+        return BomMaster::create([
+            ...$values,
+            'import_batch_id' => $batch->id,
+            'is_current' => true,
+            'is_active' => true,
+        ]);
+    }
 }

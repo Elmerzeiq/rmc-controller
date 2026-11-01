@@ -1,3 +1,86 @@
+# Verifikasi perapian kode — 1 November 2026
+
+- Seluruh **12 controller**, **12 model**, dan **44 view Blade** dirapikan. Request, service, provider, command, migration, seeder, route, script, JavaScript, CSS, dan konfigurasi juga memakai format yang konsisten.
+- PHP menggunakan Prettier PHP lalu Laravel Pint; Blade menggunakan Chisel. Indentasi empat spasi dan pemenggalan baris membuat blok logika, daftar field, serta markup lebih mudah dibaca. Nama variabel preview BOM dan query pencarian diperjelas; helper private BOM ditempatkan setelah aksi publik.
+- `npm.cmd run format` dan `npm.cmd run format:check` tersedia. Menjalankan formatter kembali menghasilkan hash yang sama pada **145 file sumber/konfigurasi**. Dependency lama tidak berubah versi; delapan paket baru hanya mendukung formatter development.
+- `php scripts/check-bom-master.php`: **231 pemeriksaan lulus** pada SQLite `:memory:`. Pemeriksaan link sidebar memakai teks DOM yang dinormalisasi agar indentasi HTML tidak memengaruhi assertion.
+- Syntax **90 file PHP serta artisan** valid. Seluruh view berhasil dikompilasi; syntax **104 file PHP hasil kompilasi** valid dan cache view pengujian kemudian dibersihkan.
+- `npm.cmd run build` berhasil dengan **60 module**. `composer validate --no-check-publish` valid, **49 route** aplikasi berhasil dimuat, dan `git diff --check` bersih.
+
+---
+
+# Verifikasi middleware bawaan Laravel 12 — 1 November 2026
+
+- `AdminMiddleware` dan `PermissionMiddleware` custom beserta aliasnya dihapus. Seluruh pemeriksaan permission memakai middleware bawaan `can` dan Gate pada `AppServiceProvider`.
+- Gate `admin` membatasi halaman pengguna/role ke akun aktif dengan role Admin. Middleware bawaan `auth`, `guest`, dan proteksi web Laravel tetap dipakai.
+- `php scripts/check-bom-master.php`: **231 pemeriksaan lulus** pada SQLite `:memory:`, termasuk akses baca Viewer, penolakan aksi kelola untuk Viewer, akses kelola Staff RMC, pembatasan halaman Admin, dan penolakan akun Admin nonaktif.
+- Daftar **49 route** berhasil dimuat dengan middleware bawaan. Syntax **88 file PHP** pada app, bootstrap, config, routes, database, dan scripts valid; `git diff --check` bersih.
+
+---
+
+# Verifikasi controller/model aktif — 1 November 2026
+
+- Seluruh **12 controller** dan **12 model** yang tersisa mempunyai referensi aktif. Dua controller merupakan kelas dasar; satu model merupakan kelas dasar DomainModel. Controller/model modul Customer, Supplier, FG, Material, Warehouse, Forecast, dan Calculation lama tidak lagi tersedia.
+- File tanpa pemanggil dihapus: `SoImportService`, `BomImportService`, serta enum `ImportMode`, `ImportType`, dan `Source`.
+- `composer dump-autoload --optimize` berhasil, termasuk package discovery. Kelima kelas yang dihapus tidak dapat dimuat oleh autoload.
+- **49 aksi controller** dapat di-resolve; seluruh **11 model konkret** menunjuk tabel yang tersedia. Syntax **88 file PHP** valid dan `git diff --check` bersih.
+- `php scripts/check-bom-master.php`: **209 pemeriksaan lulus** pada SQLite di memori setelah pembersihan.
+
+---
+
+# Verifikasi tanpa tabel Customer — 1 November 2026
+
+- `php scripts/check-bom-master.php`: **209 pemeriksaan lulus** pada SQLite `:memory:`. Termasuk tidak adanya customers/customer_id, import SO dengan kode customer baru dan leading zero tanpa opsi pembentukan master, nilai customer SO/BOM yang tetap terpisah sesuai sumber, reprocess, export asli, serta regresi conversion.
+- Seluruh **15 migration** berhasil migrate–rollback–migrate pada MySQL terpisah. Skema akhir berisi **16 tabel termasuk migrations**. Database pengujian telah dihapus.
+- Tabel `customers`, foreign key/kolom `sales_order_rows.customer_id`, migration customer, menu, controller/model/request, dan scaffold CRUD customer telah dihapus. Kolom `bom_master.customer` dan `sales_order_rows.customer_code/customer_name` tetap tersedia.
+- Fingerprint seluruh **15 tabel yang dipertahankan** cocok sebelum/sesudah penghapusan relasi. Data BOM, data sumber SO, dan hasil conversion seluruh siklus tetap sama.
+- Backup SQL dibuat sebelum perubahan di `storage/app/private/backups`.
+- **17 halaman MySQL lokal merespons HTTP 200** tanpa menu/opsi master customer. Export conversion seluruh siklus valid. `migrate:status` menunjukkan **15 migration Ran**, dan `migrate` menghasilkan **Nothing to migrate**.
+- Syntax **93 file PHP** valid; daftar route aplikasi berisi **49 route** tanpa route customer.
+
+Catatan berikut merupakan riwayat sebelum penghapusan master Customer. Skema/jumlah migration lama tidak berlaku untuk versi saat ini.
+
+---
+
+# Verifikasi satu tabel BOM Master — 1 November 2026
+
+- `php scripts/check-bom-master.php`: **202 pemeriksaan lulus** menggunakan SQLite `:memory:`. Termasuk skema 16 kolom BOM beserta metadata, tidak ada master terpisah, matching ERP tanpa ID FG, migrate/rollback/seed, import/revisi/reprocess, source/supplier, stale preview, rollback transaksi, conversion/export, dan permission.
+- MySQL terpisah: seluruh **16 migration** berhasil migrate–rollback–migrate. Skema akhir memiliki **17 tabel** dengan kolom, index, dan foreign key yang cocok dengan hasil migration.
+- Semua **11 baris BOM** mempertahankan 16 nilai sumber, ID, batch, versi/status aktif, dan timestamps ketika dipindahkan ke `bom_master`.
+- Fingerprint **15 tabel yang dipertahankan** sama sebelum penanda perubahan ditulis; SO hanya kehilangan kolom relasi `part_fg_id`. Hasil conversion pada setiap siklus tetap sama. Revision siklus dinaikkan dan satu penanda audit ditulis untuk mengakhiri preview lama.
+- **18 halaman lokal merespons HTTP 200**, termasuk master/detail/edit, import SO/BOM, conversion per siklus, customer, planning, audit, dan role. Export conversion seluruh siklus menghasilkan workbook XLSX valid.
+- `php artisan migrate --force`: **Nothing to migrate**. Seluruh **16 migration berstatus Ran**. Backup tersedia pada `storage/app/private/backups`.
+
+Catatan di bawah merupakan riwayat sebelum konsolidasi BOM. Skema dan jumlah tabel/migration pada catatan lama tidak berlaku untuk versi saat ini.
+
+---
+
+# Verifikasi migration baru — 1 November 2026
+
+- Seluruh **29 migration lama dihapus**, termasuk migration pengubahan BOM dan penghapusan tabel. Folder migration kini hanya memuat **21 migration baru** bertanggal `2026_11_01`.
+- `php scripts/check-bom-master.php`: **190 pemeriksaan lulus** pada SQLite `:memory:`. Meliputi migrate–rollback–migrate baseline, seed dari kosong, import/revisi SO/BOM, conversion, export, permission, dan render halaman.
+- Uji MySQL pada database terpisah: semua **22 tabel** cocok dengan skema lokal, termasuk kolom, index, dan foreign key. Seluruh 21 migration berhasil di-rollback dan dijalankan ulang. Database pengujian telah dihapus.
+- Catatan `migrations` lokal diselaraskan menjadi **21 migration baru pada batch 1**. Fingerprint baris seluruh **21 tabel aplikasi tetap sama**. Backup SQL dibuat sebelum penyelarasan.
+- `php artisan migrate --force`: **Nothing to migrate**. `migrate:status`: seluruh 21 migration baru **Ran**.
+- Syntax seluruh 21 migration baru dan script pemeriksaan valid; `git diff --check` bersih.
+
+Catatan berikut merupakan riwayat sebelum penggantian migration. Nama/jumlah migration dan uji upgrade lama di bawah tidak berlaku untuk baseline saat ini.
+
+---
+
+# Verifikasi lingkup SO, BOM, dan BOM Conversion — 1 November 2026
+
+- `php scripts/check-bom-master.php`: **213 pemeriksaan lulus** pada SQLite `:memory:`. Termasuk upgrade BOM, drop/rollback tujuh tabel, penjagaan data tabel lain, instalasi/migration/seed dari kosong, import/revisi SO, perubahan master, rollback transaksi, conversion, export, autentikasi, dan render halaman.
+- Migration `2026_11_01_000028_remove_unused_planning_tables` berhasil diterapkan ke MySQL lokal. Skema akhir memiliki **22 tabel**, termasuk `migrations`.
+- Seluruh baris pada **21 tabel yang dipertahankan** cocok dengan backup SQL sebelum penghapusan; hanya tabel teknis `migrations` yang mendapat record migration baru.
+- **20 halaman lokal dengan MySQL merespons HTTP 200**, mencakup dashboard, BOM/detail, SO/BOM import dan riwayat, conversion setiap siklus, master pendukung, audit, dan role.
+- Syntax **130 file PHP** valid, Blade berhasil dikompilasi melalui `view:cache`, dan `git diff --check` bersih. Daftar route memiliki **84 route aplikasi** dan tidak menyertakan route modul yang dihapus.
+- Backup SQL terkompresi berada di `storage/app/private/backups`. Ketujuh tabel yang dihapus kosong dari transaksi; `warehouses` memiliki dua master WH1/WH2.
+
+Catatan di bawah merupakan riwayat pemeriksaan versi sebelumnya. Modul Forecast Marketing, calculation, dan warehouse/stok pada catatan tersebut sudah dihapus dari lingkup saat ini.
+
+---
+
 # Catatan pemeriksaan manual
 
 ## Pemeriksaan master BOM tetap — 31 Oktober 2026

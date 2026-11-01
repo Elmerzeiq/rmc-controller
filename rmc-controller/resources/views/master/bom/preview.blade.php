@@ -1,9 +1,56 @@
 @extends('layouts.app')
-@section('title','Preview perubahan BOM')
+@section('title', 'Preview perubahan BOM')
 @section('content')
-<x-page-header :title="$data?'Preview master BOM':'Preview nonaktifkan BOM'" section="Master BOM" subtitle="Berlaku untuk perhitungan aktif di seluruh siklus" />
-<x-alert :type="$data?'info':'warning'">{{ $data?'Periksa atribut sebelum menyimpan versi master baru.':'Relasi material ini akan dinonaktifkan di seluruh siklus. Tinjau dampaknya terhadap kelengkapan BOM FG.' }} Snapshot lama tetap tersimpan.</x-alert>
-@if($data)<div class="card mb-4"><x-table><thead><tr><th>Atribut</th><th>Nilai lama</th><th>Nilai baru</th></tr></thead><tbody>@foreach(\App\Services\ExcelHeaderMapper::BOM as $header=>$field)<tr><td>{{ $header }}</td><td>{{ $old?->$field??'—' }}</td><td>{{ $fields[$field]??'—' }}</td></tr>@endforeach</tbody></x-table></div>
-@else<x-card class="mb-4" title="Relasi BOM terdampak">{{ $old->part_no_fg_erp }} → {{ $old->part_no_erp }} / {{ $old->source }}</x-card>@endif
-<form method="POST" action="{{ route('bom.commit') }}" data-confirm="Simpan perubahan master BOM untuk seluruh siklus?">@csrf<input type="hidden" name="token" value="{{ $token }}"><div class="form-check mb-3"><input class="form-check-input" type="checkbox" name="confirmed" id="confirmed" value="1" required><label class="form-check-label" for="confirmed">Saya telah meninjau perubahan BOM dan dampaknya.</label></div><button class="btn btn-primary" type="submit">Konfirmasi & simpan</button><a class="btn btn-light" href="{{ route('bom.index') }}">Batal</a></form>
+    <x-page-header
+        :title="$data ? 'Preview master BOM' : 'Preview nonaktifkan BOM'"
+        section="Master BOM"
+        subtitle="Berlaku untuk perhitungan aktif di seluruh siklus"
+    />
+    <x-alert :type="$data ? 'info' : 'warning'">
+        {{
+            $data
+                ? 'Periksa atribut sebelum menyimpan versi master baru.'
+                : 'Relasi material ini akan dinonaktifkan di seluruh siklus. Tinjau dampaknya terhadap kelengkapan BOM FG.'
+        }}
+    </x-alert>
+    @if ($data)
+        <div class="card mb-4">
+            <x-table>
+                <thead>
+                    <tr>
+                        <th>Atribut</th>
+                        <th>Nilai lama</th>
+                        <th>Nilai baru</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
+                        <tr>
+                            <td>{{ $header }}</td>
+                            <td>{{ $old?->$field ?? '—' }}</td>
+                            <td>{{ $fields[$field] ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-table>
+        </div>
+    @else
+        <x-card class="mb-4" title="Relasi BOM terdampak">
+            {{ $old->part_no_fg_erp }} → {{ $old->part_no_erp }} / {{ $old->source }}
+        </x-card>
+    @endif
+    <form
+        method="POST"
+        action="{{ route('bom.commit') }}"
+        data-confirm="Simpan perubahan master BOM untuk seluruh siklus?"
+    >
+        @csrf
+        <input type="hidden" name="token" value="{{ $token }}" />
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="confirmed" id="confirmed" value="1" required />
+            <label class="form-check-label" for="confirmed">Saya telah meninjau perubahan BOM dan dampaknya.</label>
+        </div>
+        <button class="btn btn-primary" type="submit">Konfirmasi & simpan</button>
+        <a class="btn btn-light" href="{{ route('bom.index') }}">Batal</a>
+    </form>
 @endsection

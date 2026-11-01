@@ -2,6 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Permission;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,10 +23,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        \Illuminate\Pagination\Paginator::useBootstrapFive();
-        foreach (['dashboard.view','master.view','master.manage','import.view','import.manage','planning.view','planning.manage','calculation.view','calculation.manage','forecast.view','forecast.manage','report.view','audit.view'] as $permission) {
-            \Illuminate\Support\Facades\Gate::define($permission, fn ($user) => $user->hasPermission($permission));
+        Paginator::useBootstrapFive();
+        foreach (array_keys(Permission::LABELS) as $permission) {
+            Gate::define($permission, fn ($user) => $user->hasPermission($permission));
         }
-        \Illuminate\Support\Facades\Blade::directive('number', fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 2, ',', '.'); ?>");
+        Gate::define('admin', fn ($user) => $user->is_active && $user->hasRole('Admin'));
+        Blade::directive(
+            'number',
+            fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 2, ',', '.'); ?>",
+        );
     }
 }

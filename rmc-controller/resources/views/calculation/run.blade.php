@@ -1,8 +1,0 @@
-@extends('layouts.app')
-@section('title','Snapshot #'.$run->id)
-@section('content')
-<x-page-header :title="'Snapshot kalkulasi #'.$run->id" :subtitle="$run->cycle->name.' / '.$run->source.' / '.$run->demand_basis.' / '.$run->created_at->format('d M Y H:i')" section="Calculation"><a class="btn btn-light" href="{{ route('calculations.'.strtolower($run->source).'.index',['cycle'=>$run->planning_cycle_id,'basis'=>$run->demand_basis]) }}">Calculation terkini</a></x-page-header>
-@if($run->cycle_revision!==$run->cycle->revision)<x-alert type="warning">Data siklus telah berubah sejak snapshot ini. Angka di bawah adalah hasil historis saat proses dijalankan.</x-alert>@endif
-<div class="card"><x-table><thead><tr><th>Material</th><th>Bulan</th><th>Supplier</th><th>PO BEFORE</th><th>Asal / periode</th><th>SO PLAN</th><th>WH 1</th><th>WH 2</th><th>TOTAL STOCK END</th><th>BALANCE</th><th>PO</th><th>ADD</th><th>TOTAL</th><th>ESTIMASI STOCK END</th><th>USE/DAY</th><th>LEVEL STOCK DAY</th><th>PRESENTASE %</th></tr></thead><tbody>@foreach($items as $item)<tr><td class="code">{{ $item->material->part_no_erp }}</td><td>{{ $item->period->month->format('M Y') }}</td><td>{{ $item->supplier?->supplier_name??'—' }}</td><td class="numeric">@number($item->values['po_before'])</td><td><x-status-badge :status="$item->po_before_origin" /> {{ $item->poBeforePeriod?->month->format('M Y')??'Base Month' }}</td>@foreach(['so_plan','wh1','wh2','total_stock_end','balance','po','add','total','estimasi_stock_end','use_day','level_stock_day','presentase'] as $field)<td class="numeric">@number($item->values[$field])</td>@endforeach</tr>@endforeach</tbody></x-table><x-pagination :records="$items" /></div>
-@endsection
-

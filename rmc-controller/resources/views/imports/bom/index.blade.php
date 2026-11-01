@@ -1,17 +1,48 @@
 @extends('layouts.app')
-@section('title','Import master BOM')
+@section('title', 'Import master BOM')
 @section('content')
-<x-page-header title="Import master BOM" section="Master data" subtitle="Komposisi material per FG yang dipakai ulang oleh SO di seluruh bulan dan siklus.">
-<a class="btn btn-light" href="{{ route('bom.index') }}">Master BOM</a><a class="btn btn-light" href="{{ route($routeKey.'.history') }}">Riwayat import</a>
-</x-page-header>
-<div class="row g-4"><div class="col-xl-8"><x-card title="Upload master BOM">
-<p>Import menambah atau memperbarui relasi <strong>FG, material, SOURCE, dan supplier</strong>. Relasi yang tidak ada di file tetap tersimpan; gunakan nonaktifkan pada master BOM untuk menghentikan pemakaiannya.</p>
-<form method="POST" enctype="multipart/form-data" action="{{ route($routeKey.'.preview') }}">@csrf
-<div class="mb-3"><label class="form-label" for="file">Workbook BOM</label><input class="form-control" type="file" name="file" id="file" accept=".xlsx,.xls" required><div class="form-text">.xlsx / .xls, maksimal {{ config('rmc.upload_max_kb')/1024 }} MB.</div></div>
-<div class="form-check mb-4"><input class="form-check-input" type="checkbox" name="create_masters" id="create_masters" value="1" @checked(old('create_masters',true))><label class="form-check-label" for="create_masters">Bentuk FG, material, dan supplier baru dari BOM</label><div class="form-text">Daftar master baru ditampilkan saat preview. Master yang sudah ada tidak ditimpa.</div></div>
-<button class="btn btn-primary" type="submit">Periksa & preview</button><a class="btn btn-light" href="{{ route($routeKey.'.template') }}">Unduh template master BOM</a>
-</form></x-card></div>
-<div class="col-xl-4"><x-card title="Panduan BOM"><ul class="small ps-3 mb-0">
-<li>Gunakan worksheet pertama, header pada baris 1.</li><li>Gunakan 16 kolom sesuai urutan template, dari Div sampai RASIO NG.</li><li>Satu FG boleh memiliki banyak baris material dengan USE masing-masing.</li><li>SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh: 2,344 berarti 2.344.</li><li>SOURCE wajib LOCAL atau IMPORT.</li><li>Tidak perlu siklus, periode, forecast, atau kebutuhan material bulanan.</li><li>Kolom tambahan dari file lama tetap diarsipkan sebagai sumber.</li><li>SO.Erp No dicocokkan dengan BOM.PART NO FG ERP.</li>
-</ul></x-card></div></div>
+    <x-page-header
+        title="Import master BOM"
+        section="Master data"
+        subtitle="Komposisi material per FG yang dipakai ulang oleh SO di seluruh bulan dan siklus."
+    >
+        <a class="btn btn-light" href="{{ route('bom.index') }}">Master BOM</a>
+        <a class="btn btn-light" href="{{ route($routeKey . '.history') }}">Riwayat import</a>
+    </x-page-header>
+    <div class="row g-4">
+        <div class="col-xl-8">
+            <x-card title="Upload master BOM">
+                <p>Import menambah atau memperbarui relasi
+                <strong>FG, material, SOURCE, dan supplier</strong>
+                . Relasi yang tidak ada di file tetap tersimpan; gunakan nonaktifkan pada master BOM untuk menghentikan pemakaiannya.</p>
+                <form method="POST" enctype="multipart/form-data" action="{{ route($routeKey . '.preview') }}">
+                    @csrf
+                    <div class="mb-3">
+                        <label class="form-label" for="file">Workbook BOM</label>
+                        <input class="form-control" type="file" name="file" id="file" accept=".xlsx,.xls" required />
+                        <div class="form-text">.xlsx / .xls, maksimal {{ config('rmc.upload_max_kb') / 1024 }} MB.</div>
+                    </div>
+                    <button class="btn btn-primary" type="submit">Periksa & preview</button>
+                    <a class="btn btn-light" href="{{ route($routeKey . '.template') }}">Unduh template master BOM</a>
+                </form>
+            </x-card>
+        </div>
+        <div class="col-xl-4">
+            <x-card title="Panduan BOM">
+                <ul class="small ps-3 mb-0">
+                    <li>Gunakan worksheet pertama, header pada baris 1.</li>
+                    <li>Gunakan 16 kolom sesuai urutan template, dari Div sampai RASIO NG.</li>
+                    <li>Satu FG boleh memiliki banyak baris material dengan USE masing-masing.</li>
+                    <li>
+                        SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh: 2,344
+                        berarti 2.344.
+                    </li>
+                    <li>SOURCE wajib LOCAL atau IMPORT.</li>
+                    <li>Tidak perlu siklus, periode, forecast, atau kebutuhan material bulanan.</li>
+                    <li>Kolom tambahan dari file lama tetap diarsipkan sebagai sumber.</li>
+                    <li>SO.Erp No dicocokkan dengan BOM.PART NO FG ERP.</li>
+                </ul>
+            </x-card>
+        </div>
+    </div>
 @endsection
