@@ -1181,20 +1181,112 @@ try {
     );
     $book->disconnectWorksheets();
     $horizonLabels = ['Oct-26', 'Nov-26', 'Dec-26', 'Jan-27', 'Feb-27'];
-    $horizon = $imports->commit(
-        $imports->preview(
+    $horizonMonths = ['2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'];
+    $horizonData = [
+        'mode' => 'new',
+        'cycle_name' => 'Conversion horizon',
+        'base_month' => '2026-10',
+        'end_month' => '2027-02',
+    ];
+    $horizonFile = $workbook(
+        [...$expectedSoHeaders, 'Sep-26', ...$horizonLabels, 'Mar-27', 'Apr-27', 'Apr-27'],
+        [$soRow('FG-A', 'A', ['ignored text', 1000, 1100, 1200, 1000, 1150, '=1/0', null, -9])],
+    );
+    $horizon = $imports->preview('SO', $horizonData, $horizonFile);
+    $check(
+        $horizon->status === 'preview' && $horizon->summary['months'] === $horizonMonths,
+        'SO through February must accept a file through April and ignore invalid quantities, formulas and duplicate headers outside the selected range.',
+    );
+    $check(
+        $horizon->summary['ignored_headers'] === ['Sep-26', 'Mar-27', 'Apr-27', 'Apr-27'] &&
+            array_keys($horizon->rows()->first()->normalized_values['months']) === $horizonMonths,
+        'SO normalization must contain only the selected inclusive forecast months and identify every ignored source column.',
+    );
+    $app->instance('request', Request::create('/imports/so/'.$horizon->id));
+    $horizonPreview = $soController->show($horizon)->render();
+    $horizonPreviewDom = new DOMDocument;
+    @$horizonPreviewDom->loadHTML($horizonPreview);
+    $horizonPreviewXpath = new DOMXPath($horizonPreviewDom);
+    $previewHeaderLabels = [];
+    foreach ($horizonPreviewXpath->query('//th[contains(@class, "validation-cell")]/../th') as $cell) {
+        $previewHeaderLabels[] = trim($cell->textContent);
+    }
+    $check(
+        $previewHeaderLabels === ['Validasi', ...$expectedSoHeaders, ...$horizonLabels],
+        'SO preview must display only identity and selected forecast columns, omitting months before October and after February.',
+    );
+    $previewValues = [];
+    foreach ($horizonPreviewXpath->query('//table[thead/tr/th[contains(@class, "validation-cell")]]/tbody/tr[1]/td') as $cell) {
+        $previewValues[] = trim($cell->textContent);
+    }
+    $check(
+        array_slice($previewValues, 8) === ['1000', '1100', '1200', '1000', '1150'],
+        'Filtering source month headers must keep each preview quantity aligned with its original column.',
+    );
+    foreach ([null, -1, '=1/0'] as $case => $invalidQuantity) {
+        $invalidSelectedMonth = $imports->preview(
             'SO',
-            [
-                'mode' => 'new',
-                'cycle_name' => 'Conversion horizon',
-                'base_month' => '2026-10',
-                'end_month' => '2027-02',
-            ],
+            [...$horizonData, 'cycle_name' => 'Invalid selected month '.$case],
             $workbook(
                 [...$expectedSoHeaders, ...$horizonLabels],
-                [$soRow('FG-A', 'A', [1000, 1100, 1200, 1000, 1150])],
+                [$soRow('FG-A', 'A', [1000, 1100, 1200, 1000, $invalidQuantity])],
             ),
+        );
+        $check(
+            $invalidSelectedMonth->status === 'invalid' &&
+                str_contains(implode(' ', $invalidSelectedMonth->rows()->first()->errors), 'Feb-27'),
+            'A blank, negative or erroneous formula in selected February must still block SO import.',
+        );
+    }
+    $missingSelectedMonth = $imports->preview(
+        'SO',
+        [...$horizonData, 'cycle_name' => 'Missing final forecast month'],
+        $workbook(
+            [...$expectedSoHeaders, 'Oct-26', 'Nov-26', 'Dec-26', 'Jan-27', 'Mar-27', 'Apr-27'],
+            [$soRow('FG-A', 'A', [1000, 1100, 1200, 1000, 2000, 3000])],
         ),
+    );
+    $check(
+        $missingSelectedMonth->status === 'invalid' &&
+            str_contains(implode(' ', $missingSelectedMonth->summary['errors']), 'Feb-27'),
+        'A later Excel month must never substitute for the required final forecast month.',
+    );
+    $duplicateSelectedMonth = $imports->preview(
+        'SO',
+        [...$horizonData, 'cycle_name' => 'Duplicate selected forecast month'],
+        $workbook(
+            [...$expectedSoHeaders, ...$horizonLabels, 'Feb-27'],
+            [$soRow('FG-A', 'A', [1000, 1100, 1200, 1000, 1150, 1200])],
+        ),
+    );
+    $check(
+        $duplicateSelectedMonth->status === 'invalid',
+        'Duplicate headers inside the selected forecast range must still block import.',
+    );
+    $singleMonthHorizon = $imports->preview(
+        'SO',
+        ['mode' => 'new', 'cycle_name' => 'February only from full workbook', 'base_month' => '2027-02'],
+        $horizonFile,
+    );
+    $check(
+        $singleMonthHorizon->status === 'preview' &&
+            array_keys($singleMonthHorizon->rows()->first()->normalized_values['months']) === ['2027-02-01'],
+        'Defaulting the end forecast month must process only February even when the workbook spans September through April.',
+    );
+    $horizon = $imports->commit($horizon);
+    $check(
+        $horizon->cycle->end_month->format('Y-m-d') === '2027-02-01' &&
+            $horizon->cycle->periods()->orderBy('month')->get()->map(fn ($period) => $period->month->format('Y-m-d'))->all() === $horizonMonths &&
+            SalesOrderQuantity::whereHas('row', fn ($query) => $query->where('import_batch_id', $horizon->id))->count() === 5,
+        'SO commit must create exactly the selected five monthly quantities and must not extend the cycle through April.',
+    );
+    $reprocessedHorizon = $imports->reprocess($horizon);
+    $check(
+        $reprocessedHorizon->status === 'preview' &&
+            $reprocessedHorizon->mode === 'revise' &&
+            $reprocessedHorizon->summary['months'] === $horizonMonths &&
+            array_keys($reprocessedHorizon->rows()->first()->normalized_values['months']) === $horizonMonths,
+        'Reprocessing a committed SO must preserve its forecast cutoff and continue ignoring extra workbook months.',
     );
     $horizonRequest = Request::create('/bom-conversion', 'GET', ['cycle' => $horizon->planning_cycle_id]);
     $app->instance('request', $horizonRequest);

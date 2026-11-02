@@ -68,7 +68,7 @@ class WorkbookService
                 if ($cell->isFormula()) {
                     $cached = $cell->getOldCalculatedValue();
                     if (! is_numeric($cached)) {
-                        $errors[] =
+                        $errors[$c - 1] =
                             'Formula pada '.
                             ($headers[$c - 1] ?: 'kolom '.$c).
                             ' tidak mempunyai hasil numerik tersimpan. Hitung dan simpan ulang di Excel.';
@@ -81,7 +81,13 @@ class WorkbookService
             if (! count(array_filter($raw, fn ($v) => $v !== null && $v !== ''))) {
                 continue;
             }
-            $rows[] = ['line' => $r, 'raw' => $raw, 'formatted' => $formatted, 'errors' => $errors];
+            $rows[] = [
+                'line' => $r,
+                'raw' => $raw,
+                'formatted' => $formatted,
+                'errors' => array_values($errors),
+                'errors_by_column' => $errors,
+            ];
         }
         $book->disconnectWorksheets();
         if (! $rows) {

@@ -108,9 +108,23 @@ class ExcelHeaderMapper
         $months = [];
         $errors = [];
         $seen = [];
+        $ignored = [];
         foreach ($headers as $i => $original) {
             $header = $this->normalize((string) $original);
             if ($header === '') {
+                continue;
+            }
+            $forecast = preg_match('/^FORECAST\\s+(.+)$/i', trim((string) $original), $match);
+            $month = $this->month($forecast ? $match[1] : (string) $original);
+            if ($type === 'SO' && $month && ! in_array($month, $selected, true)) {
+                $mapping[$i] = [
+                    'header' => $original,
+                    'month' => $month,
+                    'group' => $forecast ? 'forecast' : 'quantity',
+                    'ignored' => true,
+                ];
+                $ignored[] = $original;
+
                 continue;
             }
             if (isset($seen[$header])) {
@@ -123,8 +137,6 @@ class ExcelHeaderMapper
 
                 continue;
             }
-            $forecast = preg_match('/^FORECAST\\s+(.+)$/i', trim((string) $original), $match);
-            $month = $this->month($forecast ? $match[1] : (string) $original);
             if ($month) {
                 $group = $forecast ? 'forecast' : 'quantity';
                 if (isset($months[$group][$month])) {
@@ -150,7 +162,6 @@ class ExcelHeaderMapper
                 $errors[] = "Header bulan terpilih tidak ditemukan: FORECAST $label.";
             }
         }
-        $ignored = [];
         foreach ($months as $group => $list) {
             foreach ($list as $month => $header) {
                 if (! in_array($month, $selected, true)) {

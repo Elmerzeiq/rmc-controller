@@ -40,7 +40,7 @@
             <x-table>
                 <thead>
                     <tr>
-                        <th>Batch / file</th>
+                        <th>File sumber</th>
                         <th>Siklus</th>
                         <th>Periode</th>
                         <th>Mode</th>
@@ -53,9 +53,8 @@
                 <tbody>
                     @foreach ($batches as $batch)
                         <tr>
-                            <td>
-                                <strong>#{{ $batch->id }}</strong>
-                                {{ $batch->filename }}
+                            <td class="wrap">
+                                <div class="fw-semibold text-break">{{ $batch->filename }}</div>
                                 <div class="small text-secondary mt-1">
                                     {{ $batch->created_at->format('d M Y H:i') }}
                                 </div>

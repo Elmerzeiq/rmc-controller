@@ -1,8 +1,8 @@
 @extends('layouts.app')
-@section('title', 'Batch #' . $batch->id . ' · ' . $type)
+@section('title', 'Detail impor ' . $type)
 @section('content')
     <x-page-header
-        :title="'Batch #' . $batch->id . ' · Import ' . $type"
+        :title="'Detail impor ' . $type"
         section="Preview & riwayat"
         :subtitle="$batch->filename"
     >
@@ -30,7 +30,7 @@
         </div>
         <div class="col-sm-6 col-xl-3">
             <x-card>
-                <div class="text-secondary small mb-2">Status batch</div>
+                <div class="text-secondary small mb-2">Status impor</div>
                 <x-status-badge :status="$batch->status" />
                 <div class="small text-secondary mt-3">
                     {{
@@ -190,8 +190,10 @@
     @endif
     <div class="card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
-            <span>Preview baris & validasi</span>
-            <span class="small text-secondary">Header sumber asli dipertahankan</span>
+            <span>Data impor</span>
+            <span class="small text-secondary">
+                {{ $type === 'SO' ? 'Kolom sesuai periode forecast' : 'Kolom sesuai file sumber' }}
+            </span>
         </div>
         <form class="filter-bar" method="GET">
             <div>
@@ -208,8 +210,8 @@
             <x-table>
                 <thead>
                     <tr>
-                        <th class="sticky-cell">Baris / validasi</th>
-                        @foreach ($batch->headers as $header)
+                        <th class="sticky-cell validation-cell">Validasi</th>
+                        @foreach ($previewHeaders as $header)
                             <th>{{ $header ?: '(Header kosong)' }}</th>
                         @endforeach
                     </tr>
@@ -217,16 +219,13 @@
                 <tbody>
                     @foreach ($rows as $row)
                         <tr>
-                            <td class="sticky-cell wrap">
-                                <div class="d-flex gap-2 align-items-center mb-2">
-                                    <strong>#{{ $row->line_number }}</strong>
-                                    <x-status-badge :status="$row->status" />
-                                </div>
+                            <td class="sticky-cell validation-cell">
+                                <x-status-badge :status="$row->status" />
                                 @foreach ($row->errors as $error)
-                                    <div class="text-danger small mb-1">{{ $error }}</div>
+                                    <div class="text-danger small mt-2">{{ $error }}</div>
                                 @endforeach
                                 @if ($row->warnings)
-                                    <details>
+                                    <details class="mt-2">
                                         <summary>{{ count($row->warnings) }} catatan</summary>
                                         <ul class="small text-secondary ps-3 mt-2">
                                             @foreach ($row->warnings as $warning)
@@ -235,19 +234,8 @@
                                         </ul>
                                     </details>
                                 @endif
-                                @if ($row->differences)
-                                    <details class="mt-2">
-                                        <summary>Nilai lama / baru</summary>
-                                        <pre class="json-details mt-2">{{
-                                            json_encode(
-                                                $row->differences,
-                                                JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE,
-                                            )
-                                        }}</pre>
-                                    </details>
-                                @endif
                             </td>
-                            @foreach ($batch->headers as $i => $header)
+                            @foreach ($previewHeaders as $i => $header)
                                 @php $value = $row->raw_values[$i] ?? null; @endphp
                                 <td>
                                     @if (is_array($value))

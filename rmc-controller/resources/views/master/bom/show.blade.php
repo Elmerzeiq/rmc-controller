@@ -1,10 +1,10 @@
 @extends('layouts.app')
-@section('title', 'Detail BOM #' . $bom->id)
+@section('title', 'Detail BOM')
 @section('content')
     <x-page-header
         :title="$bom->part_no_fg_erp . ' → ' . $bom->part_no_erp"
         section="Master BOM"
-        :subtitle="'BOM #' . $bom->id . ' / ' . $bom->source"
+        :subtitle="'Sumber ' . $bom->source"
     >
         <a class="btn btn-light" href="{{ route('bom.index') }}">Kembali</a>
         @can('master.manage')
@@ -27,7 +27,7 @@
         <div class="border-top mt-3 pt-3">
             <x-status-badge :status="$bom->is_current && $bom->is_active ? 'active' : 'inactive'" />
             <a class="small ms-3" href="{{ route('imports.bom.show', $bom->batch) }}">
-                Batch #{{ $bom->import_batch_id }}
+                Lihat impor sumber
             </a>
         </div>
     </x-card>

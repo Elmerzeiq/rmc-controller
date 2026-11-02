@@ -84,9 +84,16 @@ class ImportService
         $incomingKeys = [];
         foreach ($book['rows'] as $row) {
             $values = [];
-            $rowErrors = $row['errors'];
+            $rowErrors = array_values(array_filter(
+                $row['errors_by_column'],
+                fn ($column) => ! ($header['mapping'][$column]['ignored'] ?? false),
+                ARRAY_FILTER_USE_KEY,
+            ));
             $warnings = [];
             foreach ($header['mapping'] as $i => $map) {
+                if ($map['ignored'] ?? false) {
+                    continue;
+                }
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
                 $label = $map['header'];
                 if (isset($map['field'])) {

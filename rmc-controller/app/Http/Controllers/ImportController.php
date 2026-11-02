@@ -55,8 +55,21 @@ abstract class ImportController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        $previewHeaders = $batch->headers;
+        if ($this->type === 'SO') {
+            $firstMonth = $batch->base_month->format('Y-m-d');
+            $lastMonth = $batch->end_month->format('Y-m-d');
+            $mapping = $batch->header_mapping;
+            $previewHeaders = array_filter($previewHeaders, function ($column) use ($mapping, $firstMonth, $lastMonth) {
+                $month = $mapping[$column]['month'] ?? null;
+
+                return $month === null || ($month >= $firstMonth && $month <= $lastMonth);
+            }, ARRAY_FILTER_USE_KEY);
+        }
+
         return view('imports.'.strtolower($this->type).'.preview', [
             'batch' => $batch,
+            'previewHeaders' => $previewHeaders,
             'rows' => $rows,
             'type' => $this->type,
             'routeKey' => $this->routeKey(),

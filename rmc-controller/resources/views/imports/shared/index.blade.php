@@ -59,8 +59,8 @@
                             />
                             @if ($type === 'SO')
                                 <div class="form-text mb-3">
-                                    Untuk satu bulan, gunakan bulan yang sama. Pilih bulan akhir lain untuk forecast
-                                    beberapa bulan.
+                                    Untuk satu bulan, gunakan bulan yang sama. Hanya bulan dalam rentang forecast yang
+                                    diimpor; kolom bulan di luar rentang otomatis diabaikan.
                                 </div>
                             @endif
                         </div>

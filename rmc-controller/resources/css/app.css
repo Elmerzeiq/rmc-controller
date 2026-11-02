@@ -287,6 +287,13 @@ body {
     background: #f8fafc;
     z-index: 2;
 }
+.table .validation-cell {
+    width: 160px;
+    min-width: 140px;
+    max-width: 240px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
 .numeric {
     font-variant-numeric: tabular-nums;
     text-align: right;
