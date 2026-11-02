@@ -6,6 +6,7 @@ Mulai dari [README instalasi](rmc-controller/README.md), [arsitektur](rmc-contro
 
 ```powershell
 cd rmc-controller
+php scripts/publish-assets.php
 php artisan serve --host=127.0.0.1 --port=8000 --no-reload
 ```
 

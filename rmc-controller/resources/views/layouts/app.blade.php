@@ -8,7 +8,7 @@
         @yield('title', 'Dashboard')
         · RMC Control
     </title>
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('layouts.assets')
 </head>
 <body>
     <div class="sidebar-overlay"></div>

@@ -5,9 +5,7 @@ if (PHP_SAPI !== 'cli') {
 }
 $root = dirname(__DIR__);
 $output = dirname($root).'/RMC-Control-Laravel12.zip';
-if (! is_file($root.'/public/build/manifest.json')) {
-    throw new RuntimeException('Jalankan npm run build sebelum packaging.');
-}
+require __DIR__.'/publish-assets.php';
 $zip = new ZipArchive;
 if ($zip->open($output, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
     throw new RuntimeException('ZIP tidak dapat dibuat.');

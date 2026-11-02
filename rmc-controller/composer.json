@@ -48,7 +48,8 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#22b3b8,#93c5fd\" \"php artisan serve --no-reload\" \"npm run dev\" --names=server,vite"
+            "@php scripts/publish-assets.php",
+            "@php artisan serve --no-reload"
         ]
     },
     "extra": {

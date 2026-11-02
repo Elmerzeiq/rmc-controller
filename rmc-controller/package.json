@@ -2,8 +2,8 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "vite build",
-        "dev": "vite",
+        "build": "php scripts/publish-assets.php",
+        "dev": "php scripts/publish-assets.php && php artisan serve --no-reload",
         "format": "npm run format:php && npm run format:views && npm run format:assets",
         "format:php": "prettier --write \"{app,config,database,lang,routes,scripts}/**/*.php\" \"bootstrap/*.php\" \"public/index.php\" && php vendor/bin/pint",
         "format:views": "prettier --write \"resources/views/**/*.blade.php\"",
