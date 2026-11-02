@@ -10,6 +10,14 @@
         : 'Pilih horizon perencanaan, unggah Excel, lalu periksa preview sebelum menyimpan.'
         "
     >
+        @if ($type === 'SO')
+            @can('import.view')
+                <a class="btn btn-light" href="{{ route('sales-orders.index') }}">
+                    <i class="bi bi-table"></i>
+                    Data SO
+                </a>
+            @endcan
+        @endif
         @if ($type === 'SO' && ($hasSoExample ?? false))
             <a class="btn btn-primary" href="{{ route('imports.so.example') }}">
                 <i class="bi bi-download"></i>

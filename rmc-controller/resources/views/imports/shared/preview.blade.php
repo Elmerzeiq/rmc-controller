@@ -47,16 +47,24 @@
             <x-alert type="info">
                 <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
                     <span>
-                        Gabungan SO dan BOM beserta kebutuhan material per bulan tersedia di BOM Conversion untuk siklus
-                        ini.
+                        Lihat data SO yang sudah dikonfirmasi atau kebutuhan material dari BOM Conversion untuk siklus ini.
                     </span>
-                    <a
-                        class="btn btn-primary btn-sm"
-                        href="{{ route('bom-conversion.index', ['cycle' => $batch->planning_cycle_id]) }}"
-                    >
-                        <i class="bi bi-diagram-3"></i>
-                        Lihat BOM Conversion
-                    </a>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <a
+                            class="btn btn-light btn-sm"
+                            href="{{ route('sales-orders.index', ['cycle' => $batch->planning_cycle_id]) }}"
+                        >
+                            <i class="bi bi-table"></i>
+                            Lihat Data SO
+                        </a>
+                        <a
+                            class="btn btn-primary btn-sm"
+                            href="{{ route('bom-conversion.index', ['cycle' => $batch->planning_cycle_id]) }}"
+                        >
+                            <i class="bi bi-diagram-3"></i>
+                            Lihat BOM Conversion
+                        </a>
+                    </div>
                 </div>
             </x-alert>
         @endcan

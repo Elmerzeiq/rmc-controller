@@ -7,10 +7,12 @@ use Illuminate\Validation\ValidationException;
 
 class ImportDiffService
 {
+    public const SO_IDENTITY = ['customer_code', 'destination', 'erp_no', 'part_no', 'model_code'];
+
     public function identity(string $type, array $values): string
     {
         $keys = match ($type) {
-            'SO' => ['customer_code', 'destination', 'erp_no', 'part_no', 'model_code'],
+            'SO' => self::SO_IDENTITY,
             'BOM' => ['part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw'],
             default => throw ValidationException::withMessages([
                 'import' => 'Jenis import yang tersedia hanya SO dan BOM.',

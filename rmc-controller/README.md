@@ -13,6 +13,8 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 
 Dokumentasi lengkap: [arsitektur dan diagram](docs/architecture.md), [seluruh migration](docs/migrations.md), [daftar file](docs/FILES.md), dan [hasil pemeriksaan manual](docs/manual-checks.md). Lihat juga [screenshot dashboard](docs/screenshots/dashboard-desktop.png) dan [tampilan tablet](docs/screenshots/dashboard-tablet.png).
 
+Panduan lokasi form, komponen, dan proses data: [struktur Blade](docs/struktur-blade.md).
+
 ## Kebutuhan lingkungan
 
 - PHP >= 8.3 dengan bcmath, PDO MySQL, mbstring, intl, ctype, curl, dom, fileinfo, gd, iconv, libxml, SimpleXML, xml, xmlreader, xmlwriter, zip, zlib.
@@ -85,6 +87,14 @@ Pada checkout lokal yang dikerjakan, admin `admin@rmc.local` telah dibuat dengan
 
 Helper opsional `php scripts/configure-local.php` mengatur lingkungan Laragon lokal dan membuat password acak jika belum tersedia. Helper ini untuk development lokal; konfigurasi server lain dilakukan lewat .env.example.
 
+## Tampilan Data SO
+
+Buka **Sales order → Data SO** untuk melihat SO yang sudah dikonfirmasi. Tabel berisi 7 kolom identitas sumber diikuti qty setiap bulan forecast, dengan filter siklus, bulan, pencarian, pagination, dan export Excel seluruh hasil. Admin, Staff RMC, dan Viewer dapat membukanya sesuai izin `import.view`.
+
+Satu identitas SO (customer code, destination, ERP FG, part no, dan model code) tampil satu kali; bulan dari beberapa impor digabungkan dan hanya kuantitas aktif yang digunakan. Revisi sebagian bulan langsung tercermin tanpa menghitung ulang versi lama. Nama customer/model mengikuti baris aktif terbaru pada periode yang ditampilkan. Nilai 0 tetap nol, sedangkan tanda — berarti bulan tersebut belum memiliki data.
+
+Blade halaman berada di `resources/views/sales-orders/index.blade.php`, controller di `app/Http/Controllers/SalesOrderController.php`, dan query/penyusunan data di `app/Services/SalesOrderDataService.php`.
+
 ## Penggunaan master BOM dan SO
 
 1. Import **master BOM terlebih dahulu** melalui Master data → Import BOM. Tidak perlu planning cycle, bulan, forecast, atau kebutuhan material bulanan.
@@ -142,7 +152,7 @@ Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai s
 
 ## Pengamanan dan batas operasional
 
-Semua route bisnis memerlukan auth dan permission; halaman pengguna/role juga mewajibkan role Admin di backend. CSRF aktif, session diregenerasi saat login, dan password Laravel-hashed. Nonaktifkan master menggantikan hard delete; perubahan kode kunci yang sudah terhubung diblokir. Audit tidak memiliki route hapus.
+Semua route bisnis memerlukan auth dan permission; halaman pengguna/role juga mewajibkan role Admin di backend. CSRF aktif, session diregenerasi saat login, dan password Laravel-hashed. Tombol Hapus pada daftar/detail BOM menghapus satu baris secara permanen dan hanya dapat digunakan Admin aktif, dengan konfirmasi dan pemeriksaan revision. Penghapusan memengaruhi BOM Conversion aktif; snapshot sebelum hapus dicatat pada audit, sedangkan sumber dan riwayat impor tetap tersimpan. Opsi nonaktifkan tetap tersedia untuk menghentikan pemakaian master. Audit tidak memiliki route hapus.
 
 Input .xlsx/.xls dibatasi MIME, ekstensi, workbook type, ukuran upload (default 10 MB), baris (default 5000), kolom (200), serta ukuran XML terkompresi (100 MB setelah ekstraksi). Rentang siklus maksimal 120 bulan; jumlah kolom file tetap mengikuti batas 200. Import sinkron dengan batas tersebut; tidak ada tombol/progress queue yang belum terhubung.
 

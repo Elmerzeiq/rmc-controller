@@ -16,6 +16,22 @@
                 </form>
             @endif
         @endcan
+        @can('admin')
+            <form
+                method="POST"
+                action="{{ route('bom.destroy', $bom) }}"
+                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh siklus."
+            >
+                @csrf
+                @method('DELETE')
+                <input type="hidden" name="revision" value="{{ $masterRevision }}" />
+                <input type="hidden" name="confirmed" value="1" />
+                <button class="btn btn-outline-danger" type="submit">
+                    <i class="bi bi-trash"></i>
+                    Hapus BOM
+                </button>
+            </form>
+        @endcan
     </x-page-header>
     <x-card title="Atribut sumber">
         <dl class="row mb-0">

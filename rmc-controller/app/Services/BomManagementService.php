@@ -95,6 +95,20 @@ class BomManagementService
         );
     }
 
+    public function delete(BomMaster $item, int $revision): void
+    {
+        app(CycleLockService::class)->masters(
+            fn () => DB::transaction(function () use ($item, $revision) {
+                $this->master->assertRevision($revision);
+                $item = BomMaster::lockForUpdate()->findOrFail($item->id);
+                $before = $item->toArray();
+                $item->delete();
+                $this->master->changed();
+                $this->audit->record('bom.delete', $item, $before, null);
+            }, 3),
+        );
+    }
+
     public function deactivate(BomMaster $item, int $revision): void
     {
         app(CycleLockService::class)->masters(

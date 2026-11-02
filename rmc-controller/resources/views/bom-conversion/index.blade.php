@@ -13,6 +13,10 @@
             </a>
         @endcan
         @if ($cycle)
+            <a class="btn btn-light" href="{{ route('sales-orders.index', ['cycle' => $cycle->id]) }}">
+                <i class="bi bi-table"></i>
+                Data SO
+            </a>
             <a
                 class="btn btn-primary"
                 href="{{ route('bom-conversion.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"

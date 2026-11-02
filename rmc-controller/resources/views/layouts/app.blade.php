@@ -33,6 +33,7 @@
                     [
                         'Sales order',
                         [
+                            ['sales-orders.index', 'import.view', 'table', 'Data SO'],
                             ['imports.so.index', 'import.manage', 'file-earmark-plus', 'Input SO'],
                             ['bom-conversion.index', 'import.view', 'diagram-3', 'BOM Conversion'],
                             ['imports.so.history', 'import.view', 'clock-history', 'Riwayat SO'],

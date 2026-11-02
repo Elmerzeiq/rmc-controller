@@ -8,6 +8,154 @@
     />
     <form method="POST" action="{{ route('bom.preview') }}">
         @csrf
-        @include('master.bom._form')
+        <x-card title="Data master BOM">
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="div"
+                        label="Div"
+                        :value="$bom->div"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="customer"
+                        label="CUSTOMER"
+                        :value="$bom->customer"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="model_name"
+                        label="MODEL NAME"
+                        :value="$bom->model_name"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="model_code"
+                        label="MODEL CODE"
+                        :value="$bom->model_code"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="part_no_fg"
+                        label="PART NO FG"
+                        :value="$bom->part_no_fg"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="part_no_fg_erp"
+                        label="PART NO FG ERP"
+                        :value="$bom->part_no_fg_erp"
+                        maxlength="255"
+                        required
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="validasi_so"
+                        label="VALIDASI SO"
+                        :value="$bom->validasi_so"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.select
+                        name="source"
+                        label="SOURCE"
+                        :options="['LOCAL' => 'LOCAL', 'IMPORT' => 'IMPORT']"
+                        :value="$bom->source ?? 'LOCAL'"
+                        required
+                        :placeholder="null"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="supplier_raw"
+                        label="SUPPLIER"
+                        :value="$bom->supplier_raw"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="status"
+                        label="STATUS"
+                        :value="$bom->status"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="category"
+                        label="CATEGORY"
+                        :value="$bom->category"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="part_no_erp"
+                        label="PART NO ERP"
+                        :value="$bom->part_no_erp"
+                        maxlength="255"
+                        required
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="part_no_old"
+                        label="PART NO OLD"
+                        :value="$bom->part_no_old"
+                        maxlength="255"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="snp"
+                        label="SNP"
+                        inputmode="decimal"
+                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        :value="$bom->snp"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="use"
+                        label="USE"
+                        inputmode="decimal"
+                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        :value="$bom->use"
+                        required
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="rasio_ng"
+                        label="RASIO NG"
+                        inputmode="decimal"
+                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        :value="$bom->rasio_ng"
+                    />
+                </div>
+            </div>
+        </x-card>
+        <div class="panel-note mt-4">
+            Satu baris menghubungkan satu FG dengan satu material. Tambahkan baris lain untuk material berikutnya pada FG yang
+            sama. Seluruh 16 kolom disimpan langsung pada satu tabel BOM Master. Gunakan koma atau titik untuk desimal, tanpa
+            pemisah ribuan; contoh USE 2,344 berarti 2.344. Master BOM ini dipakai ulang oleh SO pada seluruh bulan dan siklus.
+        </div>
+        <div class="d-flex gap-2 mt-4">
+            <button class="btn btn-primary" type="submit">Preview BOM</button>
+            <a class="btn btn-light" href="{{ route('bom.index') }}">Batal</a>
+        </div>
     </form>
 @endsection

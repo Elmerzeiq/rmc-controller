@@ -14,6 +14,12 @@ SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. C
 
 Supplier/FG/material pada satu baris dapat direvisi melalui form BOM. Perubahan nama/kode hanya berlaku pada versi baris tersebut; baris lain mempertahankan nilai sumbernya. Perubahan supplier/SOURCE melalui file membentuk identitas lain, sehingga nonaktifkan identitas lama bila perubahan itu merupakan penggantian.
 
+## Hapus BOM khusus Admin
+
+Tombol **Hapus** tersedia per baris pada daftar dan detail BOM hanya untuk pengguna aktif dengan role **Admin**. Route `DELETE /bom/{bom}` memakai middleware `auth` dan `can:admin`; Staff RMC, Viewer, akun tanpa role Admin, dan Admin nonaktif ditolak meskipun mengirim request langsung.
+
+Dialog konfirmasi menyebut FG, material, dan SOURCE yang dipilih. Backend memeriksa konfirmasi dan revision master, lalu menghapus tepat satu baris di dalam transaksi dengan lock master. Data sebelum penghapusan dicatat pada audit `bom.delete`. Sumber/riwayat impor tetap tersimpan. Penghapusan baris aktif langsung memengaruhi perhitungan seluruh siklus dan membatalkan preview lama. Tidak ada versi historis yang diaktifkan ulang otomatis.
+
 ## SO dan BOM Conversion
 
 SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum upload. `SO.Erp No` harus persis cocok dengan `bom_master.part_no_fg_erp` pada baris aktif; tidak ada ID FG tambahan. ERP tanpa BOM aktif ditolak pada preview dan commit SO. Customer Code dan Customer Name SO langsung disimpan pada baris SO, tanpa tabel/opsi pembentukan master customer. CUSTOMER pada BOM tetap mengikuti nilai sumber BOM dan tidak ditimpa oleh import SO.

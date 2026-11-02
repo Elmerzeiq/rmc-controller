@@ -2,7 +2,7 @@
 
 Lingkup SO, satu tabel BOM Master, dan BOM Conversion. Controller/model aktif dipertahankan sesuai route dan relasinya; service pembungkus serta enum tanpa pemanggil dihapus. Vendor, node_modules, build, runtime, dan rahasia tidak dicantumkan.
 
-Jumlah file: **169**.
+Jumlah file: **171**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -147,7 +147,6 @@ Jumlah file: **169**.
 - [resources/views/imports/so/preview.blade.php](../resources/views/imports/so/preview.blade.php)
 - [resources/views/layouts/app.blade.php](../resources/views/layouts/app.blade.php)
 - [resources/views/layouts/guest.blade.php](../resources/views/layouts/guest.blade.php)
-- [resources/views/master/bom/_form.blade.php](../resources/views/master/bom/_form.blade.php)
 - [resources/views/master/bom/create.blade.php](../resources/views/master/bom/create.blade.php)
 - [resources/views/master/bom/edit.blade.php](../resources/views/master/bom/edit.blade.php)
 - [resources/views/master/bom/index.blade.php](../resources/views/master/bom/index.blade.php)
@@ -157,7 +156,6 @@ Jumlah file: **169**.
 - [resources/views/planning/index.blade.php](../resources/views/planning/index.blade.php)
 - [resources/views/planning/show.blade.php](../resources/views/planning/show.blade.php)
 - [resources/views/reports/audit.blade.php](../resources/views/reports/audit.blade.php)
-- [resources/views/users/_form.blade.php](../resources/views/users/_form.blade.php)
 - [resources/views/users/create.blade.php](../resources/views/users/create.blade.php)
 - [resources/views/users/edit.blade.php](../resources/views/users/edit.blade.php)
 - [resources/views/users/index.blade.php](../resources/views/users/index.blade.php)
@@ -173,3 +171,9 @@ Jumlah file: **169**.
 - [scripts/create-dummy-workbooks.php](../scripts/create-dummy-workbooks.php)
 - [scripts/package.php](../scripts/package.php)
 - [vite.config.js](../vite.config.js)
+
+- [docs/struktur-blade.md](struktur-blade.md)
+
+- [app/Services/SalesOrderDataService.php](../app/Services/SalesOrderDataService.php)
+- [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php)
+- [resources/views/sales-orders/index.blade.php](../resources/views/sales-orders/index.blade.php)

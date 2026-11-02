@@ -33,12 +33,18 @@ Route::middleware('auth')->group(function () {
             'bom.deactivate-preview',
         );
     });
+    Route::delete('bom/{bom}', [C\BomController::class, 'destroy'])
+        ->middleware('can:admin')
+        ->name('bom.destroy');
     Route::get('bom', [C\BomController::class, 'index'])
         ->middleware('can:master.view')
         ->name('bom.index');
     Route::get('bom/{bom}', [C\BomController::class, 'show'])
         ->middleware('can:master.view')
         ->name('bom.show');
+    Route::get('sales-orders', [C\SalesOrderController::class, 'index'])
+        ->middleware('can:import.view')
+        ->name('sales-orders.index');
     Route::get('bom-conversion', [C\BomConversionController::class, 'index'])
         ->middleware('can:import.view')
         ->name('bom-conversion.index');

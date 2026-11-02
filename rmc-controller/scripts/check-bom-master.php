@@ -5,9 +5,11 @@ use App\Http\Controllers\BomConversionController;
 use App\Http\Controllers\BomImportController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PlanningCycleController;
+use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\SoImportController;
 use App\Http\Requests\BomRequest;
 use App\Http\Requests\ImportPreviewRequest;
+use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
 use App\Models\Permission;
@@ -16,6 +18,7 @@ use App\Models\Role;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
 use App\Models\User;
+use App\Services\AuditLogService;
 use App\Services\BomConversionService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
@@ -26,6 +29,7 @@ use App\Services\ImportService;
 use App\Services\ImportValidationService;
 use App\Services\PlanningPeriodService;
 use App\Services\ReportExportService;
+use App\Services\SalesOrderDataService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
@@ -1328,6 +1332,173 @@ try {
         'Each forecast column must contain the material quantity calculated with that BOM row USE.',
     );
     $book->disconnectWorksheets();
+    // Data SO must combine active monthly versions without duplicating source identities.
+    $salesOrders = app(SalesOrderDataService::class);
+    $salesOrderController = app(SalesOrderController::class);
+    $dataSoRequest = Request::create('/sales-orders', 'GET', ['cycle' => $cycle->id]);
+    $app->instance('request', $dataSoRequest);
+    $dataSoView = $salesOrderController->index($dataSoRequest, $salesOrders, $exports);
+    $dataSoRows = $dataSoView->getData()['rows'];
+    $check(
+        $dataSoRows->total() === 3 &&
+            $dataSoView->getData()['summary'] === ['customers' => 1, 'fgs' => 2],
+        'Data SO must show three source identities with two ERP FGs and retain separate destinations.',
+    );
+    $destinationB = $dataSoRows->first(fn ($row) => $row['order']->erp_no === 'FG-A' && $row['order']->destination === 'B');
+    $check(
+        $destinationB['months'][$nov->id] === '20.000000' &&
+            $destinationB['months'][$dec->id] === '0.000000' &&
+            $dataSoRows->contains(fn ($row) => $row['order']->erp_no === 'FG-B'),
+        'Data SO must preserve explicit zero quantities and remain visible when a BOM has become inactive.',
+    );
+    $dataSoDom = new DOMDocument;
+    @$dataSoDom->loadHTML($dataSoView->render());
+    $dataSoXpath = new DOMXPath($dataSoDom);
+    $dataSoHeaders = [];
+    foreach ($dataSoXpath->query('//*[@data-sales-orders-table]//thead//th') as $cell) {
+        $dataSoHeaders[] = trim($cell->textContent);
+    }
+    $check(
+        $dataSoHeaders === [...$expectedSoHeaders, 'Nov-26', 'Dec-26'] &&
+            $dataSoXpath->query('//select[@name="cycle" and @data-cycle-reload]')->length === 1,
+        'Data SO must show the seven source columns and forecast quantities with the existing cycle reload behavior.',
+    );
+    $futureSoPeriods = $future->cycle->periods()->orderBy('month')->pluck('id')->all();
+    $futureSoRows = $salesOrders->present(
+        $salesOrders->items($future->cycle, $futureSoPeriods)->get(), $future->cycle, $futureSoPeriods,
+    );
+    $check(
+        $futureSoRows->count() === 1 &&
+            $futureSoRows->first()['months'][$futurePeriod->id] === '4.000000' &&
+            $futureSoRows->first()['months'][$futureFebruary->id] === '3.000000',
+        'Data SO must combine continuation months into one identity and exclude superseded quantities after a partial revision.',
+    );
+    $check(
+        $salesOrders->items($cycle, $periodIds, 'FG-A')->count() === 2 &&
+            $salesOrders->items($cycle, $periodIds, 'Check customer')->count() === 3 &&
+            $salesOrders->items($cycle, $periodIds, 'NO-MATCH')->count() === 0 &&
+            $salesOrders->items($legacyCycle, $legacyCycle->periods()->pluck('id')->all())->count() === 0,
+        'Data SO must search source fields, isolate cycles and return empty results for missing data.',
+    );
+    $dataSoMonthRequest = Request::create('/sales-orders', 'GET', ['cycle' => $cycle->id, 'period' => $dec->id, 'q' => 'FG-A']);
+    $app->instance('request', $dataSoMonthRequest);
+    $dataSoMonthView = $salesOrderController->index($dataSoMonthRequest, $salesOrders, $exports);
+    $check(
+        $dataSoMonthView->getData()['selectedPeriods']->pluck('id')->all() === [$dec->id] &&
+            $dataSoMonthView->getData()['rows']->total() === 2,
+        'Data SO must apply month and text filters together.',
+    );
+    try {
+        $salesOrderController->index(
+            Request::create('/sales-orders', 'GET', ['cycle' => $cycle->id, 'period' => $futurePeriod->id]),
+            $salesOrders, $exports,
+        );
+        throw new RuntimeException('An SO month from another cycle must be rejected.');
+    } catch (HttpException $error) {
+        $check($error->getStatusCode() === 422, 'Data SO must reject forecast months outside the selected cycle.');
+    }
+    $horizonSoRequest = Request::create('/sales-orders', 'GET', ['cycle' => $horizon->planning_cycle_id]);
+    $app->instance('request', $horizonSoRequest);
+    $horizonSoView = $salesOrderController->index($horizonSoRequest, $salesOrders, $exports);
+    $check(
+        $horizonSoView->getData()['selectedPeriods']->map(fn ($period) => $period->month->format('M-y'))->all() === $horizonLabels &&
+            array_values($horizonSoView->getData()['rows']->first()['months']) === [
+                '1000.000000', '1100.000000', '1200.000000', '1000.000000', '1150.000000',
+            ],
+        'Data SO must obey the February forecast cutoff even when the imported workbook extends through April.',
+    );
+    DB::beginTransaction();
+    try {
+        $activeSource = SalesOrderRow::where('import_batch_id', $so->id)->where('erp_no', 'FG-A')->where('destination', 'A')->firstOrFail();
+        $previewSource = $activeSource->replicate();
+        $previewSource->import_batch_id = $missingQuantity->id;
+        $previewSource->save();
+        $previewSource->quantities()->create(['planning_period_id' => $nov->id, 'quantity' => '999']);
+        $legacySource = $activeSource->replicate();
+        $legacySource->status_1 = 'LEGACY';
+        $legacySource->save();
+        $legacySource->quantities()->create(['planning_period_id' => $nov->id, 'quantity' => '7']);
+        $combinedSo = $salesOrders->present($salesOrders->items($cycle, $periodIds)->get(), $cycle, $periodIds);
+        $combinedSource = $combinedSo->first(fn ($row) => $row['order']->erp_no === 'FG-A' && $row['order']->destination === 'A');
+        $check(
+            $combinedSo->count() === 3 && $combinedSource['months'][$nov->id] === '107.000000',
+            'Data SO must combine legacy duplicate identities and exclude quantities from uncommitted imports.',
+        );
+        $legacySource->update(['erp_no' => 'fg-a']);
+        $check(
+            $salesOrders->items($cycle, $periodIds)->count() === 4,
+            'Data SO identity grouping must preserve ERP capitalization.',
+        );
+        $legacySource->update(['erp_no' => 'FG-A']);
+        $legacySource->quantities()->update(['quantity' => '0.000001']);
+        $activeSource->quantities()->where('planning_period_id', $nov->id)->update(['quantity' => '0.000001']);
+        $preciseSo = $salesOrders->present($salesOrders->items($cycle, [$nov->id])->get(), $cycle, [$nov->id]);
+        $check(
+            $preciseSo->first(fn ($row) => $row['order']->erp_no === 'FG-A' && $row['order']->destination === 'A')['months'][$nov->id] === '0.000002',
+            'Data SO must retain six-decimal precision when combining quantities.',
+        );
+        $missingSoPeriod = $cycle->periods()->create(['month' => '2027-06-01']);
+        $missingSo = $salesOrders->present(
+            $salesOrders->items($cycle, [...$periodIds, $missingSoPeriod->id])->get(),
+            $cycle, [...$periodIds, $missingSoPeriod->id],
+        );
+        $check(
+            $missingSo->every(fn ($row) => $row['months'][$missingSoPeriod->id] === null) &&
+                $salesOrders->items($cycle, [$missingSoPeriod->id])->count() === 0,
+            'A month without SO must remain missing rather than becoming an explicit zero.',
+        );
+    } finally {
+        DB::rollBack();
+    }
+    DB::beginTransaction();
+    try {
+        $paginationSource = SalesOrderRow::where('import_batch_id', $so->id)->where('erp_no', 'FG-A')->where('destination', 'A')->firstOrFail();
+        for ($extra = 0; $extra < 21; $extra++) {
+            $extraSo = $paginationSource->replicate();
+            $extraSo->customer_code = '0007';
+            $extraSo->destination = 'PAGINATION-'.str_pad((string) $extra, 2, '0', STR_PAD_LEFT);
+            $extraSo->save();
+            $extraSo->quantities()->create(['planning_period_id' => $nov->id, 'quantity' => '1']);
+        }
+        $paginationSoRequest = Request::create('/sales-orders', 'GET', ['cycle' => $cycle->id, 'q' => 'FG-A', 'page' => 2]);
+        $app->instance('request', $paginationSoRequest);
+        $paginationSoView = $salesOrderController->index($paginationSoRequest, $salesOrders, $exports);
+        $check(
+            $paginationSoView->getData()['rows']->total() === 23 &&
+                $paginationSoView->getData()['rows']->currentPage() === 2 &&
+                $paginationSoView->getData()['rows']->count() === 3,
+            'Data SO must paginate filtered identities in a stable order.',
+        );
+        $soExportRequest = Request::create('/sales-orders', 'GET', [
+            'cycle' => $cycle->id, 'period' => $nov->id, 'q' => 'FG-A', 'page' => 2, 'export' => 1,
+        ]);
+        $app->instance('request', $soExportRequest);
+        $soExport = $salesOrderController->index($soExportRequest, $salesOrders, $exports);
+        ob_start();
+        $soExport->sendContent();
+        $soBinary = ob_get_clean();
+        $soExportPath = $temp.'/data-so.xlsx';
+        file_put_contents($soExportPath, $soBinary);
+        $soExportBook = IOFactory::load($soExportPath);
+        $soExportSheet = $soExportBook->getActiveSheet();
+        $check(
+            $soExportSheet->rangeToArray('A1:H1', null, false, false)[0] === [...$expectedSoHeaders, 'Nov-26'] &&
+                $soExportSheet->getHighestDataColumn() === 'H' &&
+                $soExportSheet->getHighestDataRow() === 24,
+            'Data SO export must match the selected month and search while including every page of results.',
+        );
+        $check(
+            $soExportSheet->getCell('A2')->getValue() === '0007' &&
+                $soExportSheet->getCell('A2')->getDataType() === 's' &&
+                $soExportSheet->getCell('H2')->getDataType() === 'n' &&
+                (float) $soExportSheet->getCell('H2')->getValue() === 1.0,
+            'Data SO export must preserve leading-zero customer codes and numeric month quantities.',
+        );
+        $soExportBook->disconnectWorksheets();
+    } finally {
+        DB::rollBack();
+    }
+
     $app->instance('request', $conversionRequest);
     $check(
         str_contains($soController->show($so->fresh())->render(), 'Lihat BOM Conversion'),
@@ -1344,8 +1515,25 @@ try {
             str_contains($httpExport->headers->get('Content-Disposition'), 'bom-conversion'),
         'An import viewer must be able to download conversion Excel through the HTTP route.',
     );
+    $dataSoHttpPage = $httpKernel->handle(Request::create('/sales-orders', 'GET', ['cycle' => $cycle->id]));
+    $check(
+        $dataSoHttpPage->getStatusCode() === 200 && str_contains($dataSoHttpPage->getContent(), 'data-sales-orders-table'),
+        'Data SO must load through its authenticated HTTP route.',
+    );
+    $dataSoHttpDom = new DOMDocument;
+    @$dataSoHttpDom->loadHTML($dataSoHttpPage->getContent());
+    $dataSoHttpXpath = new DOMXPath($dataSoHttpDom);
+    $check(
+        $dataSoHttpXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Data SO"]')->length === 1,
+        'Data SO must have one active link in the Sales order sidebar.',
+    );
     auth()->logout();
     auth()->forgetGuards();
+    $guestDataSo = $httpKernel->handle(Request::create('/sales-orders'));
+    $check(
+        $guestDataSo->getStatusCode() === 302 && str_contains($guestDataSo->headers->get('Location'), 'login'),
+        'Data SO must require authentication.',
+    );
     $guest = $httpKernel->handle(Request::create('/bom-conversion'));
     $check(
         $guest->getStatusCode() === 302 && str_contains($guest->headers->get('Location'), 'login'),
@@ -1359,12 +1547,16 @@ try {
             $httpKernel->handle(Request::create('/bom-conversion', 'GET', $query))->getStatusCode() === 403,
             'Conversion and export must require import.view permission.',
         );
+        $check(
+            $httpKernel->handle(Request::create('/sales-orders', 'GET', $query))->getStatusCode() === 403,
+            'Data SO and its export must require import.view permission.',
+        );
     }
     // Verify permission and Admin boundaries through Laravel's native authorization middleware.
     $viewer = new User(['name' => 'Viewer check', 'is_active' => true]);
     $viewer->setRelation('roles', Role::where('name', 'Viewer')->get());
     auth()->guard('web')->setUser($viewer);
-    foreach (['/bom', '/bom-conversion?cycle='.$cycle->id, '/imports/so/history', '/imports/bom/history'] as $uri) {
+    foreach (['/bom', '/sales-orders?cycle='.$cycle->id, '/bom-conversion?cycle='.$cycle->id, '/imports/so/history', '/imports/bom/history'] as $uri) {
         $check(
             $httpKernel->handle(Request::create($uri))->getStatusCode() === 200,
             'Viewer must retain read access: '.$uri.'.',
@@ -1381,7 +1573,7 @@ try {
     $staff = new User(['name' => 'Staff check', 'is_active' => true]);
     $staff->setRelation('roles', Role::where('name', 'Staff RMC')->get());
     auth()->guard('web')->setUser($staff);
-    foreach (['/bom/create', '/imports/so', '/imports/bom', '/cycles/create'] as $uri) {
+    foreach (['/bom/create', '/sales-orders', '/imports/so', '/imports/bom', '/cycles/create'] as $uri) {
         $check(
             $httpKernel->handle(Request::create($uri))->getStatusCode() === 200,
             'Staff RMC must retain management access: '.$uri.'.',
@@ -1396,12 +1588,183 @@ try {
     $inactive = $user->fresh();
     $inactive->is_active = false;
     auth()->guard('web')->setUser($inactive);
-    foreach (['/', '/bom', '/bom-conversion?cycle='.$cycle->id, '/users', '/roles'] as $uri) {
+    foreach (['/', '/bom', '/sales-orders', '/bom-conversion?cycle='.$cycle->id, '/users', '/roles'] as $uri) {
         $check(
             $httpKernel->handle(Request::create($uri))->getStatusCode() === 403,
             'Inactive Admin must not access protected pages: '.$uri.'.',
         );
     }
+    // Test deletion only in an isolated transaction; production data is never touched.
+    $previousEnvironment = $app->environment();
+    $app->instance('env', 'testing');
+    DB::beginTransaction();
+    try {
+        auth()->guard('web')->setUser($user->fresh());
+        $deleteTarget = $manual->save(
+            [...$manualData, 'part_no_fg_erp' => 'DELETE-FG', 'part_no_erp' => 'DELETE-MAT'],
+            $master->revision(),
+        );
+        $deleteUrl = route('bom.destroy', $deleteTarget);
+        $deleteRevision = $master->revision();
+        $unchangedMaster = BomMaster::currentMaster()->whereKeyNot($deleteTarget->id)->firstOrFail();
+        $sourceBatchId = $deleteTarget->import_batch_id;
+        $bomCountBeforeDelete = BomMaster::count();
+        $quantityCountBeforeDelete = SalesOrderQuantity::count();
+        $cycleRevisionBeforeDelete = $cycle->fresh()->revision;
+        $pendingDeleteSo = $imports->preview(
+            'SO',
+            ['mode' => 'new', 'cycle_name' => 'Deletion stale SO', 'base_month' => '2027-03'],
+            $workbook([...$expectedSoHeaders, 'Mar-27'], [$soRow('DELETE-FG', 'A', [7])]),
+        );
+        $pendingDeleteBom = $imports->preview(
+            'BOM',
+            [],
+            $workbook($expectedHeaders, [$bomRow('PENDING-FG', 'PENDING-MAT', 'LOCAL', '1')]),
+        );
+        $check(
+            $pendingDeleteSo->status === 'preview' && $pendingDeleteBom->status === 'preview',
+            'Deletion checks must start with valid SO and BOM previews.',
+        );
+        $adminList = $httpKernel->handle(Request::create('/bom', 'GET', ['q' => 'DELETE-MAT']));
+        $adminDetail = $httpKernel->handle(Request::create('/bom/'.$deleteTarget->id));
+        $check(
+            $adminList->getStatusCode() === 200 &&
+                str_contains($adminList->getContent(), 'action="'.$deleteUrl.'"') &&
+                $adminDetail->getStatusCode() === 200 &&
+                str_contains($adminDetail->getContent(), 'action="'.$deleteUrl.'"'),
+            'Active Admin must see the delete action on both BOM list and detail pages.',
+        );
+        foreach ([$staff, $viewer, $denied, $inactive] as $forbiddenUser) {
+            auth()->guard('web')->setUser($forbiddenUser);
+            $deniedDelete = $httpKernel->handle(Request::create(
+                $deleteUrl,
+                'DELETE',
+                ['revision' => $deleteRevision, 'confirmed' => '1'],
+            ));
+            $check(
+                $deniedDelete->getStatusCode() === 403 && BomMaster::whereKey($deleteTarget->id)->exists(),
+                'Staff, Viewer, a user without roles and inactive Admin must be unable to delete BOM through a direct request.',
+            );
+            if ($forbiddenUser === $staff || $forbiddenUser === $viewer) {
+                $nonAdminList = $httpKernel->handle(Request::create('/bom', 'GET', ['q' => 'DELETE-MAT']));
+                $nonAdminDetail = $httpKernel->handle(Request::create('/bom/'.$deleteTarget->id));
+                $check(
+                    $nonAdminList->getStatusCode() === 200 &&
+                        ! str_contains($nonAdminList->getContent(), 'action="'.$deleteUrl.'"') &&
+                        $nonAdminDetail->getStatusCode() === 200 &&
+                        ! str_contains($nonAdminDetail->getContent(), 'action="'.$deleteUrl.'"'),
+                    'Staff and Viewer must not see delete buttons in BOM list or detail.',
+                );
+            }
+        }
+        auth()->logout();
+        auth()->forgetGuards();
+        $guestDelete = $httpKernel->handle(Request::create(
+            $deleteUrl,
+            'DELETE',
+            ['revision' => $deleteRevision, 'confirmed' => '1'],
+        ));
+        $check(
+            $guestDelete->getStatusCode() === 302 &&
+                str_contains($guestDelete->headers->get('Location'), 'login') &&
+                BomMaster::whereKey($deleteTarget->id)->exists(),
+            'Unauthenticated BOM deletion must redirect to login without deleting data.',
+        );
+        auth()->guard('web')->setUser($user->fresh());
+        foreach ([['revision' => $deleteRevision], ['confirmed' => '1'], ['revision' => $deleteRevision, 'confirmed' => '0']] as $invalidDelete) {
+            $rejectedDelete = $httpKernel->handle(Request::create(
+                $deleteUrl, 'DELETE', $invalidDelete, [], [], ['HTTP_ACCEPT' => 'application/json'],
+            ));
+            $check(
+                $rejectedDelete->getStatusCode() === 422 && BomMaster::whereKey($deleteTarget->id)->exists(),
+                'BOM deletion must require accepted confirmation and a valid master revision.',
+            );
+        }
+        $staleDelete = $httpKernel->handle(Request::create(
+            $deleteUrl, 'DELETE', ['revision' => $deleteRevision - 1, 'confirmed' => '1'],
+            [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        $check(
+            $staleDelete->getStatusCode() === 422 &&
+                BomMaster::whereKey($deleteTarget->id)->exists() &&
+                $master->revision() === $deleteRevision,
+            'A stale BOM delete request must be rejected without changing the master.',
+        );
+        $deleted = $httpKernel->handle(Request::create(
+            $deleteUrl, 'DELETE', ['revision' => $deleteRevision, 'confirmed' => '1'],
+            [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        $check(
+            $deleted->getStatusCode() === 302 &&
+                $deleted->headers->get('Location') === route('bom.index') &&
+                ! BomMaster::whereKey($deleteTarget->id)->exists() &&
+                BomMaster::count() === $bomCountBeforeDelete - 1 &&
+                BomMaster::whereKey($unchangedMaster->id)->exists(),
+            'Admin deletion must remove exactly the selected BOM row and redirect to its list.',
+        );
+        $deleteAudit = AuditLog::where('action', 'bom.delete')
+            ->where('entity_id', $deleteTarget->id)
+            ->first();
+        $check(
+            $deleteAudit !== null &&
+                $deleteAudit->user_id === $user->id &&
+                $deleteAudit->before['part_no_fg_erp'] === 'DELETE-FG' &&
+                $deleteAudit->before['part_no_erp'] === 'DELETE-MAT' &&
+                $deleteAudit->after === null,
+            'BOM deletion must record the responsible Admin and the original row in its audit log.',
+        );
+        $check(
+            ImportBatch::whereKey($sourceBatchId)->exists() &&
+                ImportBatch::findOrFail($sourceBatchId)->rows()->exists() &&
+                SalesOrderQuantity::count() === $quantityCountBeforeDelete,
+            'Deleting a BOM row must preserve original import records and sales order quantities.',
+        );
+        $check(
+            $master->revision() > $deleteRevision && $cycle->fresh()->revision > $cycleRevisionBeforeDelete,
+            'Deleting BOM must update master and cycle revisions so active calculations follow the remaining master.',
+        );
+        $reject(fn () => $imports->commit($pendingDeleteSo), 'Deleting BOM must invalidate pending SO previews.');
+        $reject(fn () => $imports->commit($pendingDeleteBom), 'Deleting BOM must invalidate pending BOM previews.');
+        $repeatDelete = $httpKernel->handle(Request::create(
+            $deleteUrl, 'DELETE', ['revision' => $master->revision(), 'confirmed' => '1'],
+            [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        $check($repeatDelete->getStatusCode() === 404, 'An already deleted BOM must not be deleted twice.');
+
+        $rollbackDeleteTarget = $manual->save(
+            [...$manualData, 'part_no_fg_erp' => 'DELETE-ROLLBACK-FG', 'part_no_erp' => 'DELETE-ROLLBACK-MAT'],
+            $master->revision(),
+        );
+        $rollbackDeleteRevision = $master->revision();
+        $rollbackDeleteCycleRevision = $cycle->fresh()->revision;
+        $failingDeleteService = new BomManagementService(
+            new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    throw new RuntimeException('Simulated deletion audit failure.');
+                }
+            },
+            $master,
+        );
+        try {
+            $failingDeleteService->delete($rollbackDeleteTarget, $rollbackDeleteRevision);
+            throw new RuntimeException('Expected deletion audit failure was not raised.');
+        } catch (RuntimeException $error) {
+            $check(
+                $error->getMessage() === 'Simulated deletion audit failure.' &&
+                    BomMaster::whereKey($rollbackDeleteTarget->id)->exists() &&
+                    $master->revision() === $rollbackDeleteRevision &&
+                    $cycle->fresh()->revision === $rollbackDeleteCycleRevision,
+                'An audit failure must roll back the deleted BOM and master/cycle revision changes.',
+            );
+        }
+    } finally {
+        DB::rollBack();
+        $app->instance('env', $previousEnvironment);
+        auth()->guard('web')->setUser($user->fresh());
+    }
+
     // Exercise all supported pages against the reduced schema, including an empty cycle.
     auth()->guard('web')->setUser($user->fresh());
     $check(
@@ -1416,6 +1779,7 @@ try {
             '/cycles/'.$cycle->id,
             '/bom',
             '/bom/'.$manualUpdated->id,
+            '/sales-orders',
             '/imports/so',
             '/imports/bom',
             '/imports/so/history',

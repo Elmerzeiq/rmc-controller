@@ -22,6 +22,7 @@ class BomController extends Controller
             'q' => 'nullable|string|max:255',
             'active' => 'nullable|in:0,1',
         ]);
+        $masterRevision = app(BomMasterService::class)->revision();
         $query = BomMaster::query()->search($request->q, ['part_no_fg_erp', 'part_no_erp', 'customer', 'supplier_raw']);
         if ($request->active === '0') {
             $query->where(fn ($q) => $q->where('is_current', false)->orWhere('is_active', false));
@@ -44,7 +45,7 @@ class BomController extends Controller
         }
         $records = $query->orderBy('part_no_fg_erp')->orderBy('part_no_erp')->paginate(15)->withQueryString();
 
-        return view('master.bom.index', compact('records'));
+        return view('master.bom.index', compact('records', 'masterRevision'));
     }
 
     public function create()
@@ -61,9 +62,21 @@ class BomController extends Controller
 
     public function show(BomMaster $bom)
     {
+        $masterRevision = app(BomMasterService::class)->revision();
         $bom->load('batch');
 
-        return view('master.bom.show', compact('bom'));
+        return view('master.bom.show', compact('bom', 'masterRevision'));
+    }
+
+    public function destroy(Request $request, BomMaster $bom, BomManagementService $service)
+    {
+        $data = $request->validate([
+            'revision' => ['required', 'integer', 'min:0'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $service->delete($bom, (int) $data['revision']);
+
+        return redirect()->route('bom.index')->with('success', 'Data BOM berhasil dihapus.');
     }
 
     public function preview(BomRequest $request, BomManagementService $service, BomMasterService $master)
