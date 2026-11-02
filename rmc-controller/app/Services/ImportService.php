@@ -261,8 +261,11 @@ class ImportService
                 fn () => DB::transaction(function () use ($batch) {
                     // Lock the cycle before the batch: all writes share this ordering.
                     $cycle = $batch->planning_cycle_id
-                        ? PlanningCycle::lockForUpdate()->findOrFail($batch->planning_cycle_id)
+                        ? PlanningCycle::lockForUpdate()->find($batch->planning_cycle_id)
                         : null;
+                    if ($batch->planning_cycle_id && ! $cycle) {
+                        throw ValidationException::withMessages(['import' => 'Planning cycle telah dihapus. Unggah ulang SO ke siklus lain.']);
+                    }
                     $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
                     if ($batch->status !== 'preview') {
                         throw ValidationException::withMessages([
@@ -390,6 +393,12 @@ class ImportService
 
     public function reprocess(ImportBatch $batch): ImportBatch
     {
+        $batch = $batch->fresh() ?? $batch;
+        if ($batch->type === 'SO' && isset($batch->summary['deleted_cycle'])) {
+            throw ValidationException::withMessages([
+                'import' => 'Planning cycle telah dihapus. Unduh file sumber lalu unggah ulang SO ke siklus lain.',
+            ]);
+        }
         if (! $batch->stored_path || ! Storage::disk('local')->exists($batch->stored_path)) {
             throw ValidationException::withMessages(['import' => 'Berkas sumber tidak tersedia. Upload ulang.']);
         }

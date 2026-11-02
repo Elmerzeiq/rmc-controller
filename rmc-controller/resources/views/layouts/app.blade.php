@@ -34,7 +34,8 @@
                         'Sales order',
                         [
                             ['sales-orders.index', 'import.view', 'table', 'Data SO'],
-                            ['imports.so.index', 'import.manage', 'file-earmark-plus', 'Input SO'],
+                            ['sales-orders.create', 'import.manage', 'file-earmark-plus', 'Input SO'],
+                            ['imports.so.index', 'import.manage', 'file-earmark-excel', 'Import SO'],
                             ['bom-conversion.index', 'import.view', 'diagram-3', 'BOM Conversion'],
                             ['imports.so.history', 'import.view', 'clock-history', 'Riwayat SO'],
                         ],
@@ -56,6 +57,8 @@
                         @php
                             $pattern = $name === 'dashboard' ? 'dashboard' : substr($name, 0, strrpos($name, '.')) . '.*';
                             $active = match ($name) {
+                                'sales-orders.index' => request()->routeIs('sales-orders.index', 'sales-orders.edit'),
+                                'sales-orders.create' => request()->routeIs('sales-orders.create', 'sales-orders.preview', 'sales-orders.commit'),
                                 'imports.so.index' => request()->routeIs('imports.so.index', 'imports.so.template', 'imports.so.preview'),
                                 'imports.so.history' => request()->routeIs(
                                     'imports.so.history',

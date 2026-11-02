@@ -2,7 +2,7 @@
 
 Lingkup SO, satu tabel BOM Master, dan BOM Conversion. Controller/model aktif dipertahankan sesuai route dan relasinya; service pembungkus serta enum tanpa pemanggil dihapus. Vendor, node_modules, build, runtime, dan rahasia tidak dicantumkan.
 
-Jumlah file: **171**.
+Jumlah file: **177**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -141,7 +141,6 @@ Jumlah file: **171**.
 - [resources/views/imports/bom/index.blade.php](../resources/views/imports/bom/index.blade.php)
 - [resources/views/imports/bom/preview.blade.php](../resources/views/imports/bom/preview.blade.php)
 - [resources/views/imports/history.blade.php](../resources/views/imports/history.blade.php)
-- [resources/views/imports/shared/index.blade.php](../resources/views/imports/shared/index.blade.php)
 - [resources/views/imports/shared/preview.blade.php](../resources/views/imports/shared/preview.blade.php)
 - [resources/views/imports/so/index.blade.php](../resources/views/imports/so/index.blade.php)
 - [resources/views/imports/so/preview.blade.php](../resources/views/imports/so/preview.blade.php)
@@ -177,3 +176,13 @@ Jumlah file: **171**.
 - [app/Services/SalesOrderDataService.php](../app/Services/SalesOrderDataService.php)
 - [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php)
 - [resources/views/sales-orders/index.blade.php](../resources/views/sales-orders/index.blade.php)
+
+- [app/Services/SalesOrderManagementService.php](../app/Services/SalesOrderManagementService.php)
+
+- [app/Services/PlanningCycleManagementService.php](../app/Services/PlanningCycleManagementService.php)
+
+- [app/Http/Requests/SalesOrderRequest.php](../app/Http/Requests/SalesOrderRequest.php)
+- [app/Services/SalesOrderManualService.php](../app/Services/SalesOrderManualService.php)
+- [resources/views/sales-orders/create.blade.php](../resources/views/sales-orders/create.blade.php)
+- [resources/views/sales-orders/edit.blade.php](../resources/views/sales-orders/edit.blade.php)
+- [resources/views/sales-orders/preview.blade.php](../resources/views/sales-orders/preview.blade.php)

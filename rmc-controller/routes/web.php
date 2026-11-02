@@ -9,6 +9,7 @@ Route::model('bom', M\BomMaster::class);
 Route::model('batch', M\ImportBatch::class);
 Route::model('user', M\User::class);
 Route::model('role', M\Role::class);
+Route::model('salesOrder', M\SalesOrderRow::class);
 Route::middleware('guest')->group(function () {
     Route::get('/login', [C\AuthController::class, 'create'])->name('login');
     Route::post('/login', [C\AuthController::class, 'store'])->name('login.store');
@@ -16,6 +17,9 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [C\AuthController::class, 'destroy'])->name('logout');
     Route::get('/', C\DashboardController::class)->middleware('can:dashboard.view')->name('dashboard');
+    Route::delete('cycles/{cycle}', [C\PlanningCycleController::class, 'destroy'])
+        ->middleware('can:admin')
+        ->name('cycles.destroy');
     Route::resource('cycles', C\PlanningCycleController::class)
         ->parameters(['cycles' => 'cycle'])
         ->only(['create', 'store', 'edit', 'update'])
@@ -42,6 +46,15 @@ Route::middleware('auth')->group(function () {
     Route::get('bom/{bom}', [C\BomController::class, 'show'])
         ->middleware('can:master.view')
         ->name('bom.show');
+    Route::middleware('can:import.manage')->group(function () {
+        Route::get('sales-orders/create', [C\SalesOrderController::class, 'create'])->name('sales-orders.create');
+        Route::get('sales-orders/{salesOrder}/edit', [C\SalesOrderController::class, 'edit'])->name('sales-orders.edit');
+        Route::post('sales-orders/preview', [C\SalesOrderController::class, 'preview'])->name('sales-orders.preview');
+        Route::post('sales-orders/commit', [C\SalesOrderController::class, 'commit'])->name('sales-orders.commit');
+    });
+    Route::delete('sales-orders/{salesOrder}', [C\SalesOrderController::class, 'destroy'])
+        ->middleware('can:admin')
+        ->name('sales-orders.destroy');
     Route::get('sales-orders', [C\SalesOrderController::class, 'index'])
         ->middleware('can:import.view')
         ->name('sales-orders.index');

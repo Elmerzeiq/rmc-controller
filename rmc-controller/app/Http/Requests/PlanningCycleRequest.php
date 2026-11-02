@@ -17,9 +17,10 @@ class PlanningCycleRequest extends BaseRequest
 
         return [
             'name' => ['required', 'string', 'max:255', Rule::unique('planning_cycles', 'name')->ignore($cycle?->id)],
-            'base_month' => $cycle ? ['prohibited'] : ['required', 'date_format:Y-m'],
-            'end_month' => $cycle ? ['prohibited'] : ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
+            'base_month' => ['required', 'date_format:Y-m'],
+            'end_month' => ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
             'is_active' => ['required', 'boolean'],
+            'revision' => $cycle ? ['required', 'integer', 'min:0'] : ['prohibited'],
         ];
     }
 }

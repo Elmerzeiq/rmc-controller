@@ -3,12 +3,13 @@
 @section('content')
     <x-page-header
         :title="$cycle->exists ? 'Edit planning cycle' : 'Buat planning cycle'"
-        subtitle="Daftar periode dibuat dari rentang yang Anda pilih, termasuk saat melewati pergantian tahun."
+        subtitle="Daftar periode mengikuti rentang bulan awal sampai bulan akhir yang Anda pilih."
     />
     <form method="POST" action="{{ $cycle->exists ? route('cycles.update', $cycle) : route('cycles.store') }}">
         @csrf
         @if ($cycle->exists)
             @method('PUT')
+            <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
         @endif
         <div class="row g-4">
             <div class="col-lg-7">
@@ -20,17 +21,26 @@
                         required
                         maxlength="255"
                     />
-                    @if (!$cycle->exists)
-                        <div class="row">
-                            <div class="col-md-6">
-                                <x-form.month-picker name="base_month" label="Base Month / bulan awal" />
-                            </div>
-                            <div class="col-md-6"><x-form.month-picker name="end_month" label="Bulan akhir" /></div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <x-form.month-picker
+                                name="base_month"
+                                label="Base Month / bulan awal"
+                                :value="$cycle->base_month?->format('Y-m')"
+                            />
                         </div>
-                    @else
+                        <div class="col-md-6">
+                            <x-form.month-picker
+                                name="end_month"
+                                label="Bulan akhir"
+                                :value="$cycle->end_month?->format('Y-m')"
+                            />
+                        </div>
+                    </div>
+                    @if ($cycle->exists)
                         <div class="panel-note mb-3">
-                            {{ $cycle->base_month->format('M Y') }} — {{ $cycle->end_month->format('M Y') }}. Periode
-                            diperpanjang melalui import lanjut secara berurutan.
+                            Bulan yang menyimpan data SO atau riwayat revisi harus tetap berada dalam rentang.
+                            Bulan kosong dapat ditambah atau dikurangi. Maksimal 120 bulan.
                         </div>
                     @endif
                     <x-form.select
@@ -47,8 +57,9 @@
             </div>
             <div class="col-lg-5">
                 <div class="panel-note">
-                    Siklus mengelompokkan SO dan periode forecast. Master BOM yang sama digunakan untuk menghitung
-                    kebutuhan material di seluruh siklus.
+                    Siklus mengelompokkan SO dan periode forecast. Jumlah bulan forecast mengikuti periode
+                    planning cycle, termasuk bulan yang belum memiliki SO. Master BOM yang sama digunakan
+                    untuk menghitung kebutuhan material di seluruh siklus.
                 </div>
             </div>
         </div>

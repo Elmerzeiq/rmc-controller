@@ -58,6 +58,27 @@ class SalesOrderDataService
             ->orderBy('so.id');
     }
 
+    private function matchIdentity(Builder $query, SalesOrderRow $order): void
+    {
+        foreach (ImportDiffService::SO_IDENTITY as $field) {
+            if ($order->$field === null) {
+                $query->whereNull('so.'.$field);
+            } elseif ($query->getConnection()->getDriverName() === 'mysql') {
+                $query->whereRaw('CAST(so.'.$field.' AS BINARY) = CAST(? AS BINARY)', [$order->$field]);
+            } else {
+                $query->where('so.'.$field, $order->$field);
+            }
+        }
+    }
+
+    public function identityRows(PlanningCycle $cycle, SalesOrderRow $order, array $periodIds): Builder
+    {
+        return $this->orders($cycle, $periodIds)
+            ->where(function (Builder $query) use ($order) {
+                $this->matchIdentity($query, $order);
+            })->select('so.id');
+    }
+
     public function present(iterable $items, PlanningCycle $cycle, array $periodIds): Collection
     {
         $items = collect($items);
@@ -69,15 +90,7 @@ class SalesOrderDataService
             ->where(function (Builder $matches) use ($orders) {
                 foreach ($orders as $order) {
                     $matches->orWhere(function (Builder $identity) use ($order) {
-                        foreach (ImportDiffService::SO_IDENTITY as $field) {
-                            if ($order->$field === null) {
-                                $identity->whereNull('so.'.$field);
-                            } elseif ($identity->getConnection()->getDriverName() === 'mysql') {
-                                $identity->whereRaw('CAST(so.'.$field.' AS BINARY) = CAST(? AS BINARY)', [$order->$field]);
-                            } else {
-                                $identity->where('so.'.$field, $order->$field);
-                            }
-                        }
+                        $this->matchIdentity($identity, $order);
                     });
                 }
             })

@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Http\Requests\PlanningCycleRequest;
 use App\Models\PlanningCycle;
 use App\Services\AuditLogService;
+use App\Services\PlanningCycleManagementService;
 use App\Services\PlanningPeriodService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class PlanningCycleController extends Controller
@@ -62,16 +64,21 @@ class PlanningCycleController extends Controller
         return view('planning.form', compact('cycle'));
     }
 
-    public function update(PlanningCycleRequest $request, PlanningCycle $cycle, AuditLogService $audit)
+    public function update(PlanningCycleRequest $request, PlanningCycle $cycle, PlanningCycleManagementService $service)
     {
-        DB::transaction(function () use ($request, $cycle, $audit) {
-            $cycle = PlanningCycle::lockForUpdate()->findOrFail($cycle->id);
-            $before = $cycle->toArray();
-            $cycle->update($request->validated());
-            $cycle->increment('revision');
-            $audit->record('cycle.update', $cycle, $before, $cycle->toArray());
-        });
+        $service->update($cycle, $request->validated());
 
-        return redirect()->route('cycles.show', $cycle)->with('success', 'Siklus diperbarui.');
+        return redirect()->route('cycles.show', $cycle)->with('success', 'Siklus dan periode forecast diperbarui.');
+    }
+
+    public function destroy(Request $request, PlanningCycle $cycle, PlanningCycleManagementService $service)
+    {
+        $data = $request->validate([
+            'revision' => ['required', 'integer', 'min:0'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $service->delete($cycle, (int) $data['revision']);
+
+        return redirect()->route('cycles.index')->with('success', 'Planning cycle dihapus. Riwayat impor tetap tersedia.');
     }
 }

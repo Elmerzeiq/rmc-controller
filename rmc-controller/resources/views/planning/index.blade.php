@@ -20,7 +20,7 @@
                         <th>Periode</th>
                         <th>Status</th>
                         <th>Pembuat</th>
-                        <th></th>
+                        <th>Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -33,10 +33,34 @@
                             <td><x-status-badge :status="$cycle->is_active ? 'active' : 'inactive'" /></td>
                             <td>{{ $cycle->creator->name }}</td>
                             <td>
-                                <a class="btn btn-light btn-sm" href="{{ route('cycles.show', $cycle) }}">
-                                    Detail
-                                    <i class="bi bi-arrow-up-right"></i>
-                                </a>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <a class="btn btn-light btn-sm" href="{{ route('cycles.show', $cycle) }}">
+                                        Detail
+                                        <i class="bi bi-arrow-up-right"></i>
+                                    </a>
+                                    @can('planning.manage')
+                                        <a class="btn btn-outline-primary btn-sm" href="{{ route('cycles.edit', $cycle) }}">
+                                            <i class="bi bi-pencil"></i>
+                                            Edit
+                                        </a>
+                                    @endcan
+                                    @can('admin')
+                                        <form
+                                            method="POST"
+                                            action="{{ route('cycles.destroy', $cycle) }}"
+                                            data-confirm="{{ 'Hapus planning cycle ' . $cycle->name . ' beserta seluruh periode dan arsip SO-nya? Siklus hanya bisa dihapus jika tidak ada SO aktif. Riwayat impor dan file sumber tetap tersedia.' }}"
+                                        >
+                                            @csrf
+                                            @method('DELETE')
+                                            <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
+                                            <input type="hidden" name="confirmed" value="1" />
+                                            <button class="btn btn-outline-danger btn-sm" type="submit">
+                                                <i class="bi bi-trash"></i>
+                                                Hapus
+                                            </button>
+                                        </form>
+                                    @endcan
+                                </div>
                             </td>
                         </tr>
                     @endforeach

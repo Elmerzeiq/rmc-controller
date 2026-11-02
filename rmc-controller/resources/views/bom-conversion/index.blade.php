@@ -7,7 +7,7 @@
         subtitle="Gabungan SO dan master BOM berdasarkan Erp No = PART NO FG ERP, dihitung per bulan forecast."
     >
         @can('import.manage')
-            <a class="btn btn-light" href="{{ route('imports.so.index') }}">
+            <a class="btn btn-light" href="{{ route('sales-orders.create', $cycle ? ['cycle' => $cycle->id] : []) }}">
                 <i class="bi bi-file-earmark-plus"></i>
                 Input SO
             </a>

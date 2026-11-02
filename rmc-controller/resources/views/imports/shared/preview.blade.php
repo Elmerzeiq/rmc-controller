@@ -114,6 +114,7 @@
                     {{
                         [
                             'master' => 'Tambah / perbarui master',
+                            'manual' => 'Input manual SO',
                             'new' => 'Siklus baru',
                             'continue' => 'Lanjut periode',
                             'revise' => 'Revisi',
@@ -267,7 +268,7 @@
     </div>
     @can('import.manage')
         <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
-            @if ($batch->stored_path)
+            @if ($batch->stored_path && ($type !== 'SO' || ! isset($batch->summary['deleted_cycle'])))
                 <form method="POST" action="{{ route($routeKey . '.reprocess', $batch) }}">
                     @csrf
                     <button class="btn btn-light" type="submit">

@@ -11,7 +11,7 @@
                 <i class="bi bi-cloud-arrow-up"></i>
                 Import BOM
             </a>
-            <a class="btn btn-primary" href="{{ route('imports.so.index') }}">
+            <a class="btn btn-primary" href="{{ route('sales-orders.create', $cycle ? ['cycle' => $cycle->id] : []) }}">
                 <i class="bi bi-plus-lg"></i>
                 Input SO
             </a>

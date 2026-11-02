@@ -13,6 +13,22 @@
                 Edit siklus
             </a>
         @endcan
+        @can('admin')
+            <form
+                method="POST"
+                action="{{ route('cycles.destroy', $cycle) }}"
+                data-confirm="{{ 'Hapus planning cycle ' . $cycle->name . ' beserta seluruh periode dan arsip SO-nya? Siklus hanya bisa dihapus jika tidak ada SO aktif. Riwayat impor dan file sumber tetap tersedia.' }}"
+            >
+                @csrf
+                @method('DELETE')
+                <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
+                <input type="hidden" name="confirmed" value="1" />
+                <button class="btn btn-outline-danger" type="submit">
+                    <i class="bi bi-trash"></i>
+                    Hapus siklus
+                </button>
+            </form>
+        @endcan
     </x-page-header>
     <x-card title="Periode bulanan" class="mb-4">
         <div class="period-strip">
@@ -31,6 +47,9 @@
                 <a class="btn btn-light" href="{{ route('imports.bom.index') }}">Import BOM</a>
             @endcan
             @can('import.view')
+                <a class="btn btn-outline-primary" href="{{ route('sales-orders.index', ['cycle' => $cycle->id]) }}">
+                    Data SO
+                </a>
                 <a class="btn btn-outline-primary" href="{{ route('bom-conversion.index', ['cycle' => $cycle->id]) }}">
                     BOM Conversion
                 </a>

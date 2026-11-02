@@ -7,9 +7,13 @@
         subtitle="Data sales order yang sudah dikonfirmasi, dengan qty per bulan forecast."
     >
         @can('import.manage')
-            <a class="btn btn-light" href="{{ route('imports.so.index') }}">
-                <i class="bi bi-file-earmark-plus"></i>
-                Input SO
+            <a class="btn btn-primary" href="{{ route('sales-orders.create', $cycle ? ['cycle' => $cycle->id] : []) }}">
+                <i class="bi bi-plus-lg"></i>
+                Tambah SO
+            </a>
+            <a class="btn btn-light" href="{{ route('imports.so.index', $cycle ? ['cycle' => $cycle->id] : []) }}">
+                <i class="bi bi-file-earmark-excel"></i>
+                Import Excel
             </a>
         @endcan
         @if ($cycle)
@@ -61,7 +65,7 @@
             <x-empty-state
                 icon="table"
                 title="Belum ada planning cycle"
-                message="Import dan konfirmasi SO untuk mulai menampilkan data sales order."
+                message="Buat planning cycle, lalu tambah SO manual atau import Excel untuk mulai menampilkan data."
             />
         </div>
     @else
@@ -85,6 +89,11 @@
                 <span class="small text-secondary">Qty per bulan forecast</span>
             </div>
             @if ($rows->count())
+                @php
+                    $deleteScope = $selectedPeriods->count() === 1
+                        ? $selectedPeriods->first()->month->translatedFormat('F Y')
+                        : $selectedPeriods->first()->month->format('M Y') . ' — ' . $selectedPeriods->last()->month->format('M Y');
+                @endphp
                 <x-table data-sales-orders-table>
                     <thead>
                         <tr>
@@ -94,6 +103,9 @@
                             @foreach ($selectedPeriods as $period)
                                 <th class="numeric">{{ $period->month->format('M-y') }}</th>
                             @endforeach
+                            @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
+                                <th>Aksi</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
@@ -114,6 +126,42 @@
                                 @foreach ($selectedPeriods as $period)
                                     <td class="numeric fw-semibold">@number($row['months'][$period->id])</td>
                                 @endforeach
+                                @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
+                                    <td>
+                                        <div class="d-flex gap-2 flex-wrap">
+                                            @can('import.manage')
+                                                <a class="btn btn-outline-primary btn-sm" href="{{ route('sales-orders.edit', $order) }}">
+                                                    <i class="bi bi-pencil"></i>
+                                                    Edit
+                                                </a>
+                                            @endcan
+                                            @can('admin')
+                                                <form
+                                                    method="POST"
+                                                    action="{{ route('sales-orders.destroy', $order) }}"
+                                                    data-confirm="Hapus SO customer {{ $order->customer_code }}, ERP {{ $order->erp_no }}, part {{ $order->part_no ?? '—' }}, destination {{ $order->destination ?? '—' }} pada {{ $deleteScope }} di siklus {{ $cycle->name }}? Qty pada periode tersebut akan dihapus."
+                                                >
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
+                                                    <input type="hidden" name="confirmed" value="1" />
+                                                    <input type="hidden" name="q" value="{{ request('q') }}" />
+                                                    @if (request()->filled('period'))
+                                                        <input type="hidden" name="period" value="{{ $selectedPeriods->first()->id }}" />
+                                                    @endif
+                                                    <button
+                                                        class="btn btn-outline-danger btn-sm"
+                                                        type="submit"
+                                                        aria-label="Hapus SO {{ $order->customer_code }} untuk {{ $order->erp_no }}"
+                                                    >
+                                                        <i class="bi bi-trash"></i>
+                                                        Hapus
+                                                    </button>
+                                                </form>
+                                            @endcan
+                                        </div>
+                                    </td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>
@@ -131,6 +179,10 @@
             Data mengikuti revisi SO terbaru. Customer, destination, model, dan part yang berbeda ditampilkan terpisah.
             Qty nol tetap ditampilkan sebagai 0, sedangkan tanda — berarti belum ada data untuk bulan tersebut.
             Export Excel mengikuti filter dan mencakup seluruh hasil.
+            @can('admin')
+                Hapus mengikuti bulan yang ditampilkan: pilih satu bulan untuk menghapus qty bulan tersebut,
+                atau semua bulan untuk menghapus baris SO pada seluruh periode dalam siklus ini.
+            @endcan
         </div>
     @endif
 @endsection

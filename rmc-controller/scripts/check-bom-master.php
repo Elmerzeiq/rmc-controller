@@ -14,6 +14,7 @@ use App\Models\BomMaster;
 use App\Models\ImportBatch;
 use App\Models\Permission;
 use App\Models\PlanningCycle;
+use App\Models\PlanningPeriod;
 use App\Models\Role;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
@@ -27,13 +28,17 @@ use App\Services\ExcelHeaderMapper;
 use App\Services\ImportDiffService;
 use App\Services\ImportService;
 use App\Services\ImportValidationService;
+use App\Services\PlanningCycleManagementService;
 use App\Services\PlanningPeriodService;
 use App\Services\ReportExportService;
 use App\Services\SalesOrderDataService;
+use App\Services\SalesOrderManagementService;
+use App\Services\SalesOrderManualService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -1359,7 +1364,7 @@ try {
         $dataSoHeaders[] = trim($cell->textContent);
     }
     $check(
-        $dataSoHeaders === [...$expectedSoHeaders, 'Nov-26', 'Dec-26'] &&
+        $dataSoHeaders === [...$expectedSoHeaders, 'Nov-26', 'Dec-26', 'Aksi'] &&
             $dataSoXpath->query('//select[@name="cycle" and @data-cycle-reload]')->length === 1,
         'Data SO must show the seven source columns and forecast quantities with the existing cycle reload behavior.',
     );
@@ -1762,6 +1767,835 @@ try {
     } finally {
         DB::rollBack();
         $app->instance('env', $previousEnvironment);
+        auth()->guard('web')->setUser($user->fresh());
+    }
+
+    // SO deletion follows the visible month scope and one logical source identity.
+    $previousSoDeleteEnvironment = $app->environment();
+    $app->instance('env', 'testing');
+    DB::beginTransaction();
+    try {
+        auth()->guard('web')->setUser($user->fresh());
+        $soDeleteBase = $imports->commit($imports->preview(
+            'SO',
+            ['mode' => 'new', 'cycle_name' => 'SO delete scope', 'base_month' => '2027-05', 'end_month' => '2027-06'],
+            $workbook([...$expectedSoHeaders, 'May-27', 'Jun-27'], [
+                $soRow('FG-A', 'DELETE-A', [10, 20]),
+                $soRow('FG-A', 'DELETE-B', [30, 40]),
+            ]),
+        ));
+        $soDeleteCycle = $soDeleteBase->cycle;
+        $soDeletePeriods = $soDeleteCycle->periods()->orderBy('month')->get();
+        $soDeleteMay = $soDeletePeriods[0];
+        $soDeleteJune = $soDeletePeriods[1];
+        $soDeletePeriodIds = $soDeletePeriods->pluck('id')->all();
+        $soDeleteRevised = $imports->commit($imports->preview(
+            'SO',
+            ['mode' => 'revise', 'planning_cycle_id' => $soDeleteCycle->id, 'base_month' => '2027-05', 'end_month' => '2027-05'],
+            $workbook([...$expectedSoHeaders, 'May-27'], [
+                $soRow('FG-A', 'DELETE-A', [15]),
+                $soRow('FG-A', 'DELETE-B', [35]),
+            ]),
+        ));
+        $soDeleteOther = $imports->commit($imports->preview(
+            'SO',
+            ['mode' => 'new', 'cycle_name' => 'Other SO delete cycle', 'base_month' => '2027-05', 'end_month' => '2027-06'],
+            $workbook([...$expectedSoHeaders, 'May-27', 'Jun-27'], [$soRow('FG-A', 'DELETE-A', [200, 300])]),
+        ));
+        $soDeleteTarget = SalesOrderRow::where('import_batch_id', $soDeleteRevised->id)->where('destination', 'DELETE-A')->firstOrFail();
+        $soDeleteUrl = route('sales-orders.destroy', $soDeleteTarget);
+        $soDeleteRevision = (int) $soDeleteCycle->fresh()->revision;
+        $soDeleteMasterRevision = $master->revision();
+        $soDeleteOtherRevision = $soDeleteOther->cycle->revision;
+        $historicalSoQuantity = SalesOrderQuantity::where('planning_period_id', $soDeleteMay->id)
+            ->whereHas('row', fn ($query) => $query->where('import_batch_id', $soDeleteBase->id)->where('destination', 'DELETE-A'))
+            ->firstOrFail();
+        $pendingSoDeletePreview = $imports->preview(
+            'SO',
+            ['mode' => 'revise', 'planning_cycle_id' => $soDeleteCycle->id, 'base_month' => '2027-06', 'end_month' => '2027-06'],
+            $workbook([...$expectedSoHeaders, 'Jun-27'], [$soRow('FG-A', 'DELETE-A', [99]), $soRow('FG-A', 'DELETE-B', [50])]),
+        );
+        $soDeleteRequest = fn ($url, $payload) => $httpKernel->handle(Request::create(
+            $url, 'DELETE', $payload, [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        $adminSoDeletePage = $httpKernel->handle(Request::create('/sales-orders', 'GET', [
+            'cycle' => $soDeleteCycle->id, 'period' => $soDeleteMay->id, 'q' => 'DELETE-A',
+        ]));
+        $check(
+            $adminSoDeletePage->getStatusCode() === 200 &&
+                str_contains($adminSoDeletePage->getContent(), 'action="'.$soDeleteUrl.'"') &&
+                str_contains($adminSoDeletePage->getContent(), 'name="period" value="'.$soDeleteMay->id.'"'),
+            'Admin Data SO must show a delete action carrying the visible forecast month.',
+        );
+        foreach ([$staff, $viewer, $denied, $inactive] as $forbiddenSoDeleteUser) {
+            auth()->guard('web')->setUser($forbiddenSoDeleteUser);
+            $deniedSoDelete = $soDeleteRequest($soDeleteUrl, ['revision' => $soDeleteRevision, 'confirmed' => '1']);
+            $check(
+                $deniedSoDelete->getStatusCode() === 403 && SalesOrderRow::whereKey($soDeleteTarget->id)->exists(),
+                'Staff, Viewer, a user without roles and inactive Admin must be denied direct SO deletion.',
+            );
+            if ($forbiddenSoDeleteUser === $staff || $forbiddenSoDeleteUser === $viewer) {
+                $nonAdminSoDeletePage = $httpKernel->handle(Request::create('/sales-orders', 'GET', ['cycle' => $soDeleteCycle->id]));
+                $check(
+                    $nonAdminSoDeletePage->getStatusCode() === 200 &&
+                        ! str_contains($nonAdminSoDeletePage->getContent(), 'action="'.$soDeleteUrl.'"') &&
+                        ($forbiddenSoDeleteUser === $staff || ! str_contains($nonAdminSoDeletePage->getContent(), '<th>Aksi</th>')),
+                    'Staff and Viewer must not see SO delete actions; Viewer must not have an action column.',
+                );
+            }
+        }
+        auth()->logout();
+        auth()->forgetGuards();
+        $guestSoDelete = $httpKernel->handle(Request::create($soDeleteUrl, 'DELETE', ['revision' => $soDeleteRevision, 'confirmed' => '1']));
+        $check(
+            $guestSoDelete->getStatusCode() === 302 && str_contains($guestSoDelete->headers->get('Location'), 'login') &&
+                SalesOrderRow::whereKey($soDeleteTarget->id)->exists(),
+            'Unauthenticated SO deletion must redirect to login without changing data.',
+        );
+        auth()->guard('web')->setUser($user->fresh());
+        foreach ([['revision' => $soDeleteRevision], ['confirmed' => '1'], ['revision' => $soDeleteRevision, 'confirmed' => '0']] as $invalidSoDelete) {
+            $check(
+                $soDeleteRequest($soDeleteUrl, $invalidSoDelete)->getStatusCode() === 422 &&
+                    SalesOrderRow::whereKey($soDeleteTarget->id)->exists(),
+                'SO deletion must require confirmation and the cycle revision.',
+            );
+        }
+        $wrongCyclePeriod = $soDeleteOther->cycle->periods()->firstOrFail();
+        $check(
+            $soDeleteRequest($soDeleteUrl, ['revision' => $soDeleteRevision, 'confirmed' => '1', 'period' => $wrongCyclePeriod->id])->getStatusCode() === 422,
+            'SO deletion must reject a month belonging to another cycle.',
+        );
+        $check(
+            $soDeleteRequest($soDeleteUrl, ['revision' => $soDeleteRevision - 1, 'confirmed' => '1'])->getStatusCode() === 422 &&
+                (int) $soDeleteCycle->fresh()->revision === $soDeleteRevision,
+            'SO deletion must reject stale pages without changing the cycle.',
+        );
+        $deletedSoMonth = $soDeleteRequest($soDeleteUrl, [
+            'revision' => $soDeleteRevision, 'confirmed' => '1', 'period' => $soDeleteMay->id, 'q' => 'DELETE-A',
+        ]);
+        parse_str(parse_url($deletedSoMonth->headers->get('Location'), PHP_URL_QUERY), $soDeleteRedirect);
+        $check(
+            $deletedSoMonth->getStatusCode() === 302 &&
+                (int) $soDeleteRedirect['cycle'] === $soDeleteCycle->id &&
+                (int) $soDeleteRedirect['period'] === $soDeleteMay->id &&
+                $soDeleteRedirect['q'] === 'DELETE-A',
+            'SO deletion must return to the same cycle, month and search.',
+        );
+        $soAfterMonthDelete = $salesOrders->present(
+            $salesOrders->items($soDeleteCycle, $soDeletePeriodIds)->get(), $soDeleteCycle, $soDeletePeriodIds,
+        );
+        $remainingSoA = $soAfterMonthDelete->first(fn ($row) => $row['order']->destination === 'DELETE-A');
+        $remainingSoB = $soAfterMonthDelete->first(fn ($row) => $row['order']->destination === 'DELETE-B');
+        $check(
+            $remainingSoA['months'][$soDeleteMay->id] === null &&
+                $remainingSoA['months'][$soDeleteJune->id] === '20.000000' &&
+                $remainingSoB['months'][$soDeleteMay->id] === '35.000000' &&
+                $remainingSoB['months'][$soDeleteJune->id] === '40.000000' &&
+                $salesOrders->items($soDeleteCycle, [$soDeleteMay->id], 'DELETE-A')->count() === 0,
+            'Deleting one SO month must preserve its other months and all other destinations.',
+        );
+        $check(
+            $historicalSoQuantity->fresh()->superseded_at !== null &&
+                ImportBatch::findOrFail($soDeleteBase->id)->rows()->count() === 2 &&
+                ImportBatch::findOrFail($soDeleteRevised->id)->rows()->count() === 2,
+            'SO deletion must retain source import history without restoring superseded quantities.',
+        );
+        $soDeleteAudit = AuditLog::where('action', 'so.delete')->where('entity_id', $soDeleteTarget->id)->firstOrFail();
+        $check(
+            $soDeleteAudit->user_id === $user->id &&
+                $soDeleteAudit->before['cycle_id'] === $soDeleteCycle->id &&
+                $soDeleteAudit->before['months'] === ['2027-05-01'] &&
+                $soDeleteAudit->before['quantities'][0]['quantity'] === '15.000000' &&
+                $soDeleteAudit->after === null,
+            'SO deletion audit must retain the Admin, cycle, month and removed quantity.',
+        );
+        $check(
+            (int) $soDeleteCycle->fresh()->revision > $soDeleteRevision &&
+                $soDeleteOther->cycle->fresh()->revision === $soDeleteOtherRevision &&
+                $master->revision() === $soDeleteMasterRevision,
+            'SO deletion must invalidate only the affected cycle and must not change BOM master revision.',
+        );
+        $reject(fn () => $imports->commit($pendingSoDeletePreview), 'SO deletion must invalidate older previews for the affected cycle.');
+        $afterSoDeleteConversion = $conversion->convert(
+            $conversion->items($soDeleteCycle, $soDeletePeriodIds, null, 'MAT-L2')->get(), $soDeleteCycle, $soDeletePeriodIds,
+        )->first();
+        $check(
+            $afterSoDeleteConversion['months'][$soDeleteMay->id]['quantity'] === '35.000000' &&
+                $afterSoDeleteConversion['months'][$soDeleteJune->id]['quantity'] === '60.000000',
+            'BOM Conversion must immediately exclude deleted SO demand while preserving other months.',
+        );
+        $remainingSoAUrl = route('sales-orders.destroy', $remainingSoA['order']);
+        $deletedAllSoA = $soDeleteRequest($remainingSoAUrl, ['revision' => $soDeleteCycle->fresh()->revision, 'confirmed' => '1']);
+        $soOtherPeriods = $soDeleteOther->cycle->periods()->orderBy('month')->pluck('id')->all();
+        $otherSoAfterDelete = $salesOrders->present(
+            $salesOrders->items($soDeleteOther->cycle, $soOtherPeriods)->get(), $soDeleteOther->cycle, $soOtherPeriods,
+        );
+        $check(
+            $deletedAllSoA->getStatusCode() === 302 &&
+                $salesOrders->items($soDeleteCycle, $soDeletePeriodIds, 'DELETE-A')->count() === 0 &&
+                $salesOrders->items($soDeleteCycle, $soDeletePeriodIds, 'DELETE-B')->count() === 1 &&
+                array_values($otherSoAfterDelete->first()['months']) === ['200.000000', '300.000000'],
+            'Deleting all months must remove the whole logical identity across versions while isolating other identities and cycles.',
+        );
+        $check(
+            $soDeleteRequest($remainingSoAUrl, ['revision' => $soDeleteCycle->fresh()->revision, 'confirmed' => '1'])->getStatusCode() === 422,
+            'An archived source row must not allow an already deleted logical SO to be deleted again.',
+        );
+        DB::beginTransaction();
+        try {
+            $lastJuneOrder = SalesOrderRow::where('import_batch_id', $soDeleteBase->id)
+                ->where('destination', 'DELETE-B')->firstOrFail();
+            $deletedLastJune = $soDeleteRequest(route('sales-orders.destroy', $lastJuneOrder), [
+                'revision' => $soDeleteCycle->fresh()->revision, 'confirmed' => '1', 'period' => $soDeleteJune->id,
+            ]);
+            parse_str(parse_url($deletedLastJune->headers->get('Location'), PHP_URL_QUERY), $lastJuneRedirect);
+            $check(
+                $deletedLastJune->getStatusCode() === 302 &&
+                    (int) $lastJuneRedirect['cycle'] === $soDeleteCycle->id &&
+                    (int) $lastJuneRedirect['period'] === $soDeleteJune->id,
+                'Deleting the final SO of a month must preserve the selected planning period.',
+            );
+            $remainingMonthRequest = Request::create('/sales-orders', 'GET', ['cycle' => $soDeleteCycle->id]);
+            $app->instance('request', $remainingMonthRequest);
+            $remainingMonthView = $salesOrderController->index($remainingMonthRequest, $salesOrders, $exports);
+            $remainingConversionView = $conversionController->index(
+                Request::create('/bom-conversion', 'GET', ['cycle' => $soDeleteCycle->id]), $conversion, $exports,
+            );
+            $check(
+                $remainingMonthView->getData()['periods']->pluck('id')->all() === $soDeletePeriodIds &&
+                    $remainingMonthView->getData()['selectedPeriods']->count() === 2 &&
+                    $remainingConversionView->getData()['periods']->pluck('id')->all() === $soDeletePeriodIds &&
+                    $remainingConversionView->getData()['selectedPeriods']->count() === 2,
+                'Data SO and BOM Conversion must retain all planning months after an SO month is emptied.',
+            );
+            foreach (['/sales-orders', '/bom-conversion'] as $emptyMonthUri) {
+                $emptyMonthPage = $httpKernel->handle(Request::create($emptyMonthUri, 'GET', [
+                    'cycle' => $soDeleteCycle->id, 'period' => $soDeleteJune->id,
+                ]));
+                $check($emptyMonthPage->getStatusCode() === 200, 'An empty planning month must remain selectable.');
+                $emptyMonthExport = $httpKernel->handle(Request::create(
+                    $emptyMonthUri, 'GET', ['cycle' => $soDeleteCycle->id, 'period' => $soDeleteJune->id, 'export' => 1],
+                ));
+                $check($emptyMonthExport->getStatusCode() === 200, 'An empty planning month must remain exportable.');
+            }
+        } finally {
+            DB::rollBack();
+        }
+        $deletedAllSoB = $soDeleteRequest(route('sales-orders.destroy', $remainingSoB['order']), [
+            'revision' => $soDeleteCycle->fresh()->revision, 'confirmed' => '1',
+        ]);
+        $check(
+            $deletedAllSoB->getStatusCode() === 302 &&
+                $salesOrders->items($soDeleteCycle, $soDeletePeriodIds)->count() === 0 &&
+                ImportBatch::findOrFail($soDeleteBase->id)->status === 'superseded' &&
+                ImportBatch::findOrFail($soDeleteRevised->id)->status === 'superseded' &&
+                $conversion->items($soDeleteCycle, $soDeletePeriodIds)->count() === 0,
+            'Deleting every SO identity must empty active data and update import status.',
+        );
+        $emptySoPeriodRequest = Request::create('/sales-orders', 'GET', ['cycle' => $soDeleteCycle->id]);
+        $app->instance('request', $emptySoPeriodRequest);
+        $emptySoPeriodView = $salesOrderController->index($emptySoPeriodRequest, $salesOrders, $exports);
+        $emptyConversionPeriodView = $conversionController->index(
+            Request::create('/bom-conversion', 'GET', ['cycle' => $soDeleteCycle->id]), $conversion, $exports,
+        );
+        $check(
+            $emptySoPeriodView->getData()['periods']->count() === 2 &&
+                $emptySoPeriodView->getData()['selectedPeriods']->count() === 2 &&
+                $emptyConversionPeriodView->getData()['periods']->count() === 2 &&
+                $emptyConversionPeriodView->getData()['selectedPeriods']->count() === 2,
+            'After all SO is deleted, forecast cards must continue following the planning cycle.',
+        );
+        $emptySoPeriodDom = new DOMDocument;
+        @$emptySoPeriodDom->loadHTML($emptySoPeriodView->render());
+        $emptySoPeriodXpath = new DOMXPath($emptySoPeriodDom);
+        $check(
+            $emptySoPeriodXpath->query('//select[@name="period"]/option')->length === 3 &&
+                $soDeleteCycle->periods()->count() === 2,
+            'An empty SO cycle must keep both planned months in its selector.',
+        );
+        $emptySoExportRequest = Request::create('/sales-orders', 'GET', ['cycle' => $soDeleteCycle->id, 'export' => 1]);
+        $app->instance('request', $emptySoExportRequest);
+        $emptySoExport = $salesOrderController->index($emptySoExportRequest, $salesOrders, $exports);
+        ob_start();
+        $emptySoExport->sendContent();
+        $emptySoBinary = ob_get_clean();
+        $emptySoExportPath = $temp.'/empty-so-months.xlsx';
+        file_put_contents($emptySoExportPath, $emptySoBinary);
+        $emptySoExportBook = IOFactory::load($emptySoExportPath);
+        $emptySoExportSheet = $emptySoExportBook->getActiveSheet();
+        $check(
+            $emptySoExportSheet->getHighestDataColumn() === 'I' &&
+                $emptySoExportSheet->getHighestDataRow() === 1 &&
+                $emptySoExportSheet->rangeToArray('A1:I1', null, false, false)[0] === [...$expectedSoHeaders, 'May-27', 'Jun-27'],
+            'An empty SO export must retain its planning month headers.',
+        );
+        $emptySoExportBook->disconnectWorksheets();
+        $rollbackSoTarget = $otherSoAfterDelete->first()['order'];
+        $rollbackSoRevision = (int) $soDeleteOther->cycle->fresh()->revision;
+        $rollbackSoQuantities = SalesOrderQuantity::count();
+        $failingSoDelete = new SalesOrderManagementService(
+            $salesOrders,
+            new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    throw new RuntimeException('Simulated SO deletion audit failure.');
+                }
+            },
+        );
+        try {
+            $failingSoDelete->delete($rollbackSoTarget, $rollbackSoRevision);
+            throw new RuntimeException('Expected SO deletion audit failure was not raised.');
+        } catch (RuntimeException $error) {
+            $check(
+                $error->getMessage() === 'Simulated SO deletion audit failure.' &&
+                    SalesOrderRow::whereKey($rollbackSoTarget->id)->exists() &&
+                    SalesOrderQuantity::count() === $rollbackSoQuantities &&
+                    (int) $soDeleteOther->cycle->fresh()->revision === $rollbackSoRevision &&
+                    ImportBatch::findOrFail($soDeleteOther->id)->status === 'committed',
+                'SO deletion audit failure must roll back quantities, source rows, batch status and cycle revision.',
+            );
+        }
+    } finally {
+        DB::rollBack();
+        $app->instance('env', $previousSoDeleteEnvironment);
+        auth()->guard('web')->setUser($user->fresh());
+    }
+
+    // Cycle ranges can change without cutting SO; deletion keeps source imports as archives.
+    $previousCycleEnvironment = $app->environment();
+    $app->instance('env', 'testing');
+    DB::beginTransaction();
+    try {
+        auth()->guard('web')->setUser($user->fresh());
+        $cycleRequest = fn ($url, $method, $payload = []) => $httpKernel->handle(Request::create(
+            $url, $method, $payload, [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        $cycleCreated = $cycleRequest(route('cycles.store'), 'POST', [
+            'name' => 'Manage cycle check', 'base_month' => '2027-09', 'end_month' => '2028-02', 'is_active' => 1,
+        ]);
+        $managedCycle = PlanningCycle::where('name', 'Manage cycle check')->firstOrFail();
+        $managedPeriodIds = $managedCycle->periods()->pluck('id', 'month')->all();
+        $check(
+            $cycleCreated->getStatusCode() === 302 && $managedCycle->periods()->count() === 6 &&
+                $managedCycle->base_month->format('Y-m-d') === '2027-09-01' &&
+                $managedCycle->end_month->format('Y-m-d') === '2028-02-01',
+            'Cycle creation must build an inclusive range across the year boundary.',
+        );
+        $managedUrl = route('cycles.update', $managedCycle);
+        $managedDeleteUrl = route('cycles.destroy', $managedCycle);
+        foreach (['/cycles', '/cycles/'.$managedCycle->id] as $managedPageUri) {
+            $managedPage = $httpKernel->handle(Request::create($managedPageUri));
+            $check(
+                $managedPage->getStatusCode() === 200 &&
+                    str_contains($managedPage->getContent(), 'action="'.$managedDeleteUrl.'"') &&
+                    str_contains($managedPage->getContent(), route('cycles.edit', $managedCycle)),
+                'Admin must see both edit and delete on cycle list and detail.',
+            );
+        }
+        $managedEdit = $httpKernel->handle(Request::create(route('cycles.edit', $managedCycle)));
+        $managedEditDom = new DOMDocument;
+        @$managedEditDom->loadHTML($managedEdit->getContent());
+        $managedEditXpath = new DOMXPath($managedEditDom);
+        $check(
+            $managedEdit->getStatusCode() === 200 &&
+                $managedEditXpath->query('//input[@type="month"][@name="base_month"][@value="2027-09"]')->length === 1 &&
+                $managedEditXpath->query('//input[@type="month"][@name="end_month"][@value="2028-02"]')->length === 1,
+            'Cycle edit must expose populated month controls.',
+        );
+        $managedPayload = [
+            'name' => 'Manage cycle renamed', 'base_month' => '2027-10', 'end_month' => '2028-01',
+            'is_active' => 1, 'revision' => $managedCycle->revision,
+        ];
+        foreach ([$staff, $viewer, $denied, $inactive] as $forbiddenCycleUser) {
+            auth()->guard('web')->setUser($forbiddenCycleUser);
+            $check(
+                $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->revision, 'confirmed' => 1])->getStatusCode() === 403,
+                'Cycle deletion must reject Staff, Viewer, users without roles and inactive Admin.',
+            );
+            if ($forbiddenCycleUser === $staff || $forbiddenCycleUser === $viewer) {
+                $nonAdminCyclePage = $httpKernel->handle(Request::create('/cycles/'.$managedCycle->id));
+                $check(
+                    $nonAdminCyclePage->getStatusCode() === 200 &&
+                        ! str_contains($nonAdminCyclePage->getContent(), 'action="'.$managedDeleteUrl.'"'),
+                    'Staff and Viewer must not see a cycle delete button.',
+                );
+            }
+            if ($forbiddenCycleUser !== $staff) {
+                $check(
+                    $cycleRequest($managedUrl, 'PUT', $managedPayload)->getStatusCode() === 403,
+                    'Cycle editing must require planning.manage and an active user.',
+                );
+            }
+        }
+        auth()->logout();
+        auth()->forgetGuards();
+        $guestCycleDelete = $httpKernel->handle(Request::create($managedDeleteUrl, 'DELETE', [
+            'revision' => $managedCycle->revision, 'confirmed' => 1,
+        ]));
+        $check($guestCycleDelete->getStatusCode() === 302, 'Guests must log in before deleting a cycle.');
+        auth()->guard('web')->setUser($user->fresh());
+        foreach ([['revision' => 0], ['confirmed' => 1], ['revision' => 0, 'confirmed' => 0]] as $invalidCycleDelete) {
+            $check(
+                $cycleRequest($managedDeleteUrl, 'DELETE', $invalidCycleDelete)->getStatusCode() === 422 &&
+                    PlanningCycle::whereKey($managedCycle->id)->exists(),
+                'Cycle deletion must require confirmation and a revision.',
+            );
+        }
+        foreach ([
+            ['base_month' => '2028-03'],
+            ['end_month' => '2037-10'],
+            ['revision' => 999],
+            ['name' => $cycle->name],
+            ['base_month' => 'bad-month'],
+        ] as $invalidCycleEdit) {
+            $check(
+                $cycleRequest($managedUrl, 'PUT', [...$managedPayload, ...$invalidCycleEdit])->getStatusCode() === 422 &&
+                    $managedCycle->fresh()->periods()->count() === 6 && $managedCycle->fresh()->name === 'Manage cycle check',
+                'Invalid, duplicate, oversized and stale cycle edits must leave the cycle unchanged.',
+            );
+        }
+        $missingCycleRevision = $managedPayload;
+        unset($missingCycleRevision['revision']);
+        $check(
+            $cycleRequest($managedUrl, 'PUT', $missingCycleRevision)->getStatusCode() === 422,
+            'Cycle edits must include the displayed revision.',
+        );
+        auth()->guard('web')->setUser($staff);
+        $managedUpdated = $cycleRequest($managedUrl, 'PUT', $managedPayload);
+        auth()->guard('web')->setUser($user->fresh());
+        $managedCycle->refresh();
+        $check(
+            $managedUpdated->getStatusCode() === 302 && $managedCycle->name === 'Manage cycle renamed' &&
+                $managedCycle->periods()->count() === 4 &&
+                $managedCycle->periods()->whereDate('month', '2027-10-01')->value('id') === $managedPeriodIds['2027-10-01'] &&
+                (int) $managedCycle->revision === 1 &&
+                AuditLog::where('action', 'cycle.update')->where('entity_id', $managedCycle->id)->exists(),
+            'Planning staff must be able to rename and trim empty cycle months while preserving retained period IDs.',
+        );
+        $managedSo = $imports->commit($imports->preview(
+            'SO',
+            ['mode' => 'continue', 'planning_cycle_id' => $managedCycle->id, 'base_month' => '2027-10'],
+            $workbook([...$expectedSoHeaders, 'Oct-27'], [$soRow('FG-A', 'CYCLE-EDIT', [5])]),
+        ));
+        $managedCycle->refresh();
+        $managedOctober = $managedCycle->periods()->whereDate('month', '2027-10-01')->firstOrFail();
+        $managedPreview = $imports->preview(
+            'SO',
+            ['mode' => 'revise', 'planning_cycle_id' => $managedCycle->id, 'base_month' => '2027-10'],
+            $workbook([...$expectedSoHeaders, 'Oct-27'], [$soRow('FG-A', 'CYCLE-EDIT', [8])]),
+        );
+        $managedPayload = [...$managedPayload, 'end_month' => '2028-02', 'revision' => $managedCycle->revision];
+        $check(
+            $cycleRequest($managedUrl, 'PUT', $managedPayload)->getStatusCode() === 302 &&
+                $managedCycle->fresh()->periods()->count() === 5 &&
+                $managedSo->salesOrderRows()->firstOrFail()->quantities()->firstOrFail()->quantity === '5.000000',
+            'Extending a cycle must preserve its SO quantities.',
+        );
+        $reject(fn () => $imports->commit($managedPreview), 'Cycle range edits must expire older SO previews.');
+        $managedPayload['revision'] = $managedCycle->fresh()->revision;
+        $check(
+            $cycleRequest($managedUrl, 'PUT', [...$managedPayload, 'base_month' => '2027-11'])->getStatusCode() === 422 &&
+                $managedOctober->fresh() !== null,
+            'Cycle shrinking must reject removal of a month with SO data.',
+        );
+        $check(
+            $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->fresh()->revision, 'confirmed' => 1])->getStatusCode() === 422,
+            'Cycles with active SO must not be deleted.',
+        );
+        $managedSo->salesOrderRows()->firstOrFail()->quantities()->update(['quantity' => 0]);
+        $check(
+            $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->fresh()->revision, 'confirmed' => 1])->getStatusCode() === 422,
+            'Explicit zero SO is still active data and must block cycle deletion.',
+        );
+        $managedSo->salesOrderRows()->firstOrFail()->quantities()->update(['quantity' => 5]);
+        $managedRevised = $imports->commit($imports->reprocess($managedPreview));
+        app(SalesOrderManagementService::class)->delete(
+            $managedRevised->salesOrderRows()->firstOrFail(), (int) $managedCycle->fresh()->revision,
+        );
+        $managedCycle->refresh();
+        $managedPayload['revision'] = $managedCycle->revision;
+        $check(
+            $cycleRequest($managedUrl, 'PUT', [...$managedPayload, 'base_month' => '2027-11'])->getStatusCode() === 422 &&
+                SalesOrderQuantity::where('planning_period_id', $managedOctober->id)->count() === 1,
+            'Trimming a cycle must also protect archived revision months.',
+        );
+        $managedCounts = [SalesOrderRow::count(), SalesOrderQuantity::count(), $managedCycle->periods()->count()];
+        $cycleFailure = new PlanningCycleManagementService(
+            app(PlanningPeriodService::class),
+            new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    throw new RuntimeException('Simulated cycle audit failure.');
+                }
+            },
+        );
+        foreach ([
+            fn () => $cycleFailure->update($managedCycle, [...$managedPayload, 'end_month' => '2028-03']),
+            fn () => $cycleFailure->delete($managedCycle, (int) $managedCycle->revision),
+        ] as $failingCycleMutation) {
+            try {
+                $failingCycleMutation();
+                throw new RuntimeException('Expected cycle audit failure was not raised.');
+            } catch (RuntimeException $error) {
+                $check(
+                    $error->getMessage() === 'Simulated cycle audit failure.' &&
+                        PlanningCycle::whereKey($managedCycle->id)->exists() &&
+                        (int) $managedCycle->fresh()->revision === (int) $managedCycle->revision &&
+                        [SalesOrderRow::count(), SalesOrderQuantity::count(), $managedCycle->fresh()->periods()->count()] === $managedCounts &&
+                        ImportBatch::findOrFail($managedSo->id)->planning_cycle_id === $managedCycle->id,
+                    'An audit failure must roll back the entire cycle edit or deletion, including archive links.',
+                );
+            }
+        }
+        $check(
+            $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->revision - 1, 'confirmed' => 1])->getStatusCode() === 422,
+            'Stale cycle delete requests must be rejected.',
+        );
+        $unrelatedCycleRevision = $cycle->fresh()->revision;
+        $unchangedBomRevision = $master->revision();
+        $archiveSourceRows = $managedSo->rows()->count();
+        $managedDeleted = $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->revision, 'confirmed' => 1]);
+        $check(
+            $managedDeleted->getStatusCode() === 302 && $managedDeleted->headers->get('Location') === route('cycles.index') &&
+                ! PlanningCycle::whereKey($managedCycle->id)->exists() &&
+                ! PlanningPeriod::where('planning_cycle_id', $managedCycle->id)->exists() &&
+                ! SalesOrderRow::where('planning_cycle_id', $managedCycle->id)->exists() &&
+                ! SalesOrderQuantity::where('planning_period_id', $managedOctober->id)->exists(),
+            'Admin must be able to delete an emptied cycle together with periods and archived SO quantities.',
+        );
+        $managedArchive = $managedSo->fresh();
+        $check(
+            $managedArchive->planning_cycle_id === null && $managedArchive->cycle_name === 'Manage cycle renamed' &&
+                $managedArchive->summary['deleted_cycle']['id'] === $managedCycle->id &&
+                $managedArchive->status === 'superseded' && $managedArchive->rows()->count() === $archiveSourceRows &&
+                Storage::disk('local')->exists($managedArchive->stored_path) &&
+                $managedPreview->fresh()->status === 'failed',
+            'Cycle deletion must preserve source values, filename, original file and cycle identity while blocking pending previews.',
+        );
+        $managedAudit = AuditLog::where('action', 'cycle.delete')->where('entity_id', $managedCycle->id)->firstOrFail();
+        $check(
+            $managedAudit->before['name'] === 'Manage cycle renamed' &&
+                count($managedAudit->before['periods']) === 5 &&
+                $managedAudit->before['archived_quantities'] === 1 && $managedAudit->after === null &&
+                $cycle->fresh()->revision === $unrelatedCycleRevision && $master->revision() === $unchangedBomRevision,
+            'Cycle deletion must be audited and isolate other cycles and BOM masters.',
+        );
+        foreach (['/imports/so/'.$managedSo->id, '/imports/so/history', '/imports/so/'.$managedSo->id.'/export'] as $archiveUri) {
+            $archivePage = $httpKernel->handle(Request::create($archiveUri));
+            $check($archivePage->getStatusCode() === 200, 'Deleted-cycle source history and export must remain available.');
+        }
+        $reject(fn () => $imports->commit($managedPreview), 'An in-memory preview must not recreate a deleted cycle.');
+        $reject(fn () => $imports->commit($managedArchive), 'An archived committed import must not recreate a deleted cycle.');
+        $reject(fn () => $imports->reprocess($managedSo), 'Reprocess must explain that a deleted-cycle file must be uploaded again.');
+        $check(
+            $cycleRequest(route('imports.so.reprocess', $managedSo), 'POST')->getStatusCode() === 422 &&
+                $cycleRequest($managedDeleteUrl, 'DELETE', ['revision' => $managedCycle->revision, 'confirmed' => 1])->getStatusCode() === 404,
+            'Deleted cycles must reject reprocess and repeated delete through HTTP.',
+        );
+        $replacementCycleResponse = $cycleRequest(route('cycles.store'), 'POST', [
+            'name' => 'Manage cycle renamed', 'base_month' => '2029-01', 'end_month' => '2029-01', 'is_active' => 1,
+        ]);
+        $replacementCycle = PlanningCycle::where('name', 'Manage cycle renamed')->firstOrFail();
+        $check(
+            $replacementCycleResponse->getStatusCode() === 302 && $replacementCycle->periods()->count() === 1 &&
+                $cycleRequest(route('cycles.destroy', $replacementCycle), 'DELETE', ['revision' => 0, 'confirmed' => 1])->getStatusCode() === 302,
+            'A deleted cycle name can be reused and a cycle without imports can also be deleted.',
+        );
+    } finally {
+        DB::rollBack();
+        $app->instance('env', $previousCycleEnvironment);
+        auth()->guard('web')->setUser($user->fresh());
+    }
+    // Manual SO uses the same active data, revisions and conversion as Excel imports.
+    $manualSoEnvironment = $app->environment();
+    $app->instance('env', 'testing');
+    DB::beginTransaction();
+    try {
+        auth()->guard('web')->setUser($user->fresh());
+        $manualSoService = app(SalesOrderManualService::class);
+        $manualCycle = PlanningCycle::create([
+            'name' => 'Manual SO cycle', 'base_month' => '2028-01-01', 'end_month' => '2028-05-01', 'revision' => 0,
+            'is_active' => true, 'created_by' => $user->id,
+        ]);
+        app(PlanningPeriodService::class)->extend($manualCycle, ['2028-01-01', '2028-05-01']);
+        $manualPeriods = $manualCycle->periods()->orderBy('month')->get();
+        [$manualJan, $manualFeb, $manualMay] = [$manualPeriods[0], $manualPeriods[1], $manualPeriods[4]];
+        $manualPeriodIds = $manualPeriods->pluck('id')->all();
+        $manualCookies = [];
+        $manualHttp = function ($method, $url, $payload = []) use ($httpKernel, &$manualCookies) {
+            $response = $httpKernel->handle(Request::create(
+                $url, $method, $payload, $manualCookies, [], ['HTTP_ACCEPT' => 'application/json'],
+            ));
+            foreach ($response->headers->getCookies() as $cookie) {
+                $manualCookies[$cookie->getName()] = $cookie->getValue();
+            }
+
+            return $response;
+        };
+        $previewToken = function ($response) {
+            $dom = new DOMDocument;
+            @$dom->loadHTML($response->getContent());
+
+            return (new DOMXPath($dom))->query('//input[@name="token"]')->item(0)?->getAttribute('value');
+        };
+        $manualPayload = [
+            'planning_cycle_id' => $manualCycle->id, 'revision' => $manualCycle->revision,
+            'customer_code' => '0005', 'customer_name' => 'Manual customer', 'destination' => 'MANUAL-A',
+            'model_name' => 'Manual model', 'model_code' => '001M', 'part_no' => '00009', 'erp_no' => 'FG-A',
+            'quantities' => [$manualJan->id => '5,5', $manualFeb->id => '0', $manualMay->id => ''],
+        ];
+        $manualCreate = $manualHttp('GET', route('sales-orders.create'), ['cycle' => $manualCycle->id]);
+        $manualFormDom = new DOMDocument;
+        @$manualFormDom->loadHTML($manualCreate->getContent());
+        $manualFormXpath = new DOMXPath($manualFormDom);
+        $manualNames = [];
+        foreach ($manualFormXpath->query('//form[@action="'.route('sales-orders.preview').'"]//input[not(@type="hidden")]') as $input) {
+            $manualNames[] = $input->getAttribute('name');
+        }
+        $check(
+            $manualCreate->getStatusCode() === 200 &&
+                array_slice($manualNames, 0, 7) === array_values(ExcelHeaderMapper::SO) &&
+                array_slice($manualNames, 7) === $manualPeriods->map(fn ($period) => 'quantities['.$period->id.']')->all(),
+            'Manual SO must expose seven identity fields followed only by its five planning cycle months.',
+        );
+        $check(
+            $manualFormXpath->query('//a[contains(@class,"nav-link") and contains(@class,"active")]')->length === 1 &&
+                $manualFormXpath->query('//a[contains(@class,"nav-link") and contains(@class,"active")]')->item(0)?->getAttribute('href') === route('sales-orders.create'),
+            'Manual SO and Data SO navigation must not be active at the same time.',
+        );
+        foreach ([$viewer, $denied, $inactive] as $forbiddenManualUser) {
+            auth()->guard('web')->setUser($forbiddenManualUser);
+            foreach ([
+                ['GET', route('sales-orders.create'), []],
+                ['POST', route('sales-orders.preview'), $manualPayload],
+                ['POST', route('sales-orders.commit'), ['token' => (string) Str::uuid(), 'confirmed' => 1]],
+            ] as [$method, $url, $payload]) {
+                $check($manualHttp($method, $url, $payload)->getStatusCode() === 403, 'Manual SO must require import.manage and an active user.');
+            }
+        }
+        auth()->guard('web')->setUser($staff);
+        $check(
+            $manualHttp('GET', route('sales-orders.create'), ['cycle' => $manualCycle->id])->getStatusCode() === 200,
+            'Staff RMC must have access to manual SO input.',
+        );
+        auth()->guard('web')->setUser($user->fresh());
+        foreach ([
+            ['customer_code' => ''],
+            ['erp_no' => 'fg-a'],
+            ['quantities' => [$manualJan->id => '-1']],
+            ['quantities' => [$manualJan->id => '1.0000001']],
+            ['quantities' => [$manualJan->id => '1,2.3']],
+            ['quantities' => [$manualJan->id => '1000000000000']],
+            ['quantities' => [$manualJan->id => '']],
+            ['quantities' => [$nov->id => '1']],
+        ] as $invalidManualPayload) {
+            $check(
+                $manualHttp('POST', route('sales-orders.preview'), [...$manualPayload, ...$invalidManualPayload])->getStatusCode() === 422,
+                'Manual SO must reject missing identity, wrong-case ERP, invalid/empty qty and months from another cycle.',
+            );
+        }
+        $manualRowsBefore = SalesOrderRow::count();
+        $manualPreview = $manualHttp('POST', route('sales-orders.preview'), $manualPayload);
+        $manualToken = $previewToken($manualPreview);
+        $check(
+            $manualPreview->getStatusCode() === 200 && Str::isUuid($manualToken ?? '') &&
+                SalesOrderRow::count() === $manualRowsBefore && ! str_contains($manualPreview->getContent(), 'Nilai lama'),
+            'Manual preview must display submitted values without changing data or showing old/new value columns.',
+        );
+        $check(
+            $manualHttp('POST', route('sales-orders.commit'), ['token' => $manualToken])->getStatusCode() === 422 &&
+                $manualHttp('POST', route('sales-orders.commit'), ['token' => (string) Str::uuid(), 'confirmed' => 1])->getStatusCode() === 422,
+            'Manual commit must require explicit confirmation and an existing preview in the session.',
+        );
+        $otherCycleRevision = $cycle->fresh()->revision;
+        $manualBomRevision = $master->revision();
+        $manualCommitted = $manualHttp('POST', route('sales-orders.commit'), ['token' => $manualToken, 'confirmed' => 1]);
+        $manualA = SalesOrderRow::where('planning_cycle_id', $manualCycle->id)->firstOrFail();
+        $check(
+            $manualCommitted->getStatusCode() === 302 && $manualA->customer_code === '0005' &&
+                $manualA->part_no === '00009' && $manualA->quantities()->count() === 2 &&
+                $manualA->quantities()->where('planning_period_id', $manualJan->id)->value('quantity') === '5.500000' &&
+                $manualA->quantities()->where('planning_period_id', $manualFeb->id)->value('quantity') === '0.000000',
+            'Manual SO must commit exact decimal quantities, explicit zero and leading-zero identifiers.',
+        );
+        $check(
+            $manualA->batch->summary['manual'] === true && $manualA->batch->mode === 'manual' &&
+                $manualA->batch->rows()->firstOrFail()->normalized_values['months']['2028-01-01']['quantity'] === '5.500000' &&
+                (int) $manualCycle->fresh()->revision === 1 && $cycle->fresh()->revision === $otherCycleRevision &&
+                $master->revision() === $manualBomRevision &&
+                AuditLog::where('action', 'so.create')->where('entity_id', $manualA->id)->exists(),
+            'Manual SO must retain source history and audit, invalidate its cycle, and leave other cycles and BOM unchanged.',
+        );
+        $check(
+            $manualHttp('POST', route('sales-orders.commit'), ['token' => $manualToken, 'confirmed' => 1])->getStatusCode() === 422 &&
+                SalesOrderRow::count() === $manualRowsBefore + 1,
+            'A consumed manual preview cannot be committed twice.',
+        );
+        $manualPayload['revision'] = $manualCycle->fresh()->revision;
+        $reject(fn () => $manualSoService->validate($manualPayload), 'Adding a duplicate manual identity must require editing the existing SO.');
+        $manualB = $manualSoService->save(
+            [...$manualPayload, 'destination' => 'MANUAL-B', 'quantities' => [$manualJan->id => 10, $manualFeb->id => 20]],
+            $master->revision(),
+        );
+        $importedManualRevision = $imports->commit($imports->preview(
+            'SO',
+            ['mode' => 'revise', 'planning_cycle_id' => $manualCycle->id, 'base_month' => '2028-01'],
+            $workbook([...$expectedSoHeaders, 'Jan-28'], [
+                ['0005', 'Manual customer', 'MANUAL-A', 'Manual model', '001M', '00009', 'FG-A', 7],
+                ['0005', 'Manual customer', 'MANUAL-B', 'Manual model', '001M', '00009', 'FG-A', 10],
+            ]),
+        ));
+        $manualAnchor = $importedManualRevision->salesOrderRows()->where('destination', 'MANUAL-A')->firstOrFail();
+        $editContext = $manualSoService->editData($manualAnchor);
+        $check(
+            $editContext['quantities'] === [$manualJan->id => '7.000000', $manualFeb->id => '0.000000'],
+            'Editing an imported SO must combine its active months across manual and imported versions.',
+        );
+        $editPage = $manualHttp('GET', route('sales-orders.edit', $manualAnchor));
+        $editDom = new DOMDocument;
+        @$editDom->loadHTML($editPage->getContent());
+        $editXpath = new DOMXPath($editDom);
+        $check(
+            $editPage->getStatusCode() === 200 &&
+                $editXpath->query('//input[@name="quantities['.$manualJan->id.']"][@value="7.000000"]')->length === 1 &&
+                $editXpath->query('//input[@name="quantities['.$manualFeb->id.']"][@value="0.000000"]')->length === 1,
+            'Edit Blade must populate quantities from all active monthly versions.',
+        );
+        $manualEditPayload = [
+            ...$manualPayload, 'sales_order_id' => $manualAnchor->id, 'revision' => $manualCycle->fresh()->revision,
+            'destination' => 'MANUAL-A-EDITED',
+            'quantities' => [$manualJan->id => 8, $manualFeb->id => 0, $manualMay->id => 2],
+        ];
+        foreach ([
+            ['destination' => 'MANUAL-B'],
+            ['planning_cycle_id' => $cycle->id, 'revision' => $cycle->fresh()->revision],
+            ['quantities' => [$manualJan->id => 8]],
+            ['revision' => $manualEditPayload['revision'] - 1],
+        ] as $invalidManualEdit) {
+            $reject(
+                fn () => $manualSoService->validate([...$manualEditPayload, ...$invalidManualEdit]),
+                'Manual edits must reject collisions, cycle moves, dropped existing months and stale data.',
+            );
+        }
+        $pendingExcelManual = $imports->preview(
+            'SO', ['mode' => 'revise', 'planning_cycle_id' => $manualCycle->id, 'base_month' => '2028-01'],
+            $workbook([...$expectedSoHeaders, 'Jan-28'], [$soRow('FG-A', 'UNUSED-PREVIEW', [99])]),
+        );
+        $manualEditPreview = $manualHttp('POST', route('sales-orders.preview'), $manualEditPayload);
+        $manualEditCommitted = $manualHttp('POST', route('sales-orders.commit'), [
+            'token' => $previewToken($manualEditPreview), 'confirmed' => 1,
+        ]);
+        $manualEdited = SalesOrderRow::where('planning_cycle_id', $manualCycle->id)->where('destination', 'MANUAL-A-EDITED')->firstOrFail();
+        $manualActiveData = $salesOrders->present($salesOrders->items($manualCycle, $manualPeriodIds)->get(), $manualCycle, $manualPeriodIds);
+        $manualEditedData = $manualActiveData->first(fn ($row) => $row['order']->destination === 'MANUAL-A-EDITED');
+        $manualBData = $manualActiveData->first(fn ($row) => $row['order']->destination === 'MANUAL-B');
+        $check(
+            $manualEditCommitted->getStatusCode() === 302 && $manualActiveData->count() === 2 &&
+                array_values($manualEditedData['months']) === ['8.000000', '0.000000', null, null, '2.000000'] &&
+                array_values($manualBData['months']) === ['10.000000', '20.000000', null, null, null] &&
+                $salesOrders->items($manualCycle, $manualPeriodIds, 'MANUAL-A')->count() === 1 &&
+                $manualAnchor->quantities()->current()->count() === 0 && $manualA->quantities()->current()->count() === 0,
+            'Editing one SO must replace all its monthly versions without removing another destination or restoring old qty.',
+        );
+        $manualConverted = $conversion->convert(
+            $conversion->items($manualCycle, $manualPeriodIds, null, 'MAT-L2')->get(), $manualCycle, $manualPeriodIds,
+        )->first();
+        $check(
+            $manualConverted['months'][$manualJan->id]['quantity'] === '18.000000' &&
+                $manualConverted['months'][$manualFeb->id]['quantity'] === '20.000000' &&
+                $manualConverted['months'][$manualMay->id]['quantity'] === '2.000000' &&
+                AuditLog::where('action', 'so.revise')->where('entity_id', $manualEdited->id)->exists(),
+            'Manual SO edits must immediately affect conversion totals and record a revision audit.',
+        );
+        $reject(fn () => $imports->commit($pendingExcelManual), 'Manual edits must expire pending Excel SO previews.');
+        $check(
+            $manualHttp('GET', route('sales-orders.edit', $manualAnchor))->getStatusCode() === 422,
+            'An old source version must not remain editable.',
+        );
+        foreach (['/imports/so/'.$manualEdited->import_batch_id, '/imports/so/'.$manualEdited->import_batch_id.'/export'] as $manualHistoryUri) {
+            $check($manualHttp('GET', $manualHistoryUri)->getStatusCode() === 200, 'Manual SO history and source exports must remain available.');
+        }
+        $manualCurrentPayload = [
+            ...$manualEditPayload, 'sales_order_id' => $manualEdited->id, 'revision' => $manualCycle->fresh()->revision,
+        ];
+        $reject(fn () => $manualSoService->save($manualCurrentPayload, $master->revision() - 1), 'Manual commits must reject a changed BOM revision.');
+        $manualCounts = [ImportBatch::count(), SalesOrderRow::count(), SalesOrderQuantity::count(), $manualCycle->fresh()->revision];
+        $manualFailingService = new SalesOrderManualService(
+            $salesOrders, app(ImportValidationService::class),
+            new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    throw new RuntimeException('Simulated manual SO audit failure.');
+                }
+            },
+        );
+        try {
+            $manualFailingService->save($manualCurrentPayload, $master->revision());
+            throw new RuntimeException('Expected manual SO audit failure was not raised.');
+        } catch (RuntimeException $error) {
+            $check(
+                $error->getMessage() === 'Simulated manual SO audit failure.' &&
+                    [ImportBatch::count(), SalesOrderRow::count(), SalesOrderQuantity::count(), $manualCycle->fresh()->revision] === $manualCounts &&
+                    $manualEdited->quantities()->current()->count() === 3,
+                'An audit error must roll back manual SO batches, versions, quantities and cycle revision.',
+            );
+        }
+        $pendingManualResponse = $manualHttp('POST', route('sales-orders.preview'), $manualCurrentPayload);
+        $pendingManualToken = $previewToken($pendingManualResponse);
+        DB::beginTransaction();
+        try {
+            $manualCycle->increment('revision');
+            $check(
+                $manualHttp('POST', route('sales-orders.commit'), ['token' => $pendingManualToken, 'confirmed' => 1])->getStatusCode() === 422 &&
+                    $manualEdited->quantities()->current()->count() === 3,
+                'Commit must recheck cycle revision after a manual preview.',
+            );
+        } finally {
+            DB::rollBack();
+        }
+        Carbon::setTestNow(now()->addMinutes(31));
+        try {
+            $check(
+                $manualHttp('POST', route('sales-orders.commit'), ['token' => $pendingManualToken, 'confirmed' => 1])->getStatusCode() === 422,
+                'Manual SO previews must expire after thirty minutes.',
+            );
+            $expiredHtmlCommit = $httpKernel->handle(Request::create(
+                route('sales-orders.commit'), 'POST', ['token' => $pendingManualToken, 'confirmed' => 1], $manualCookies,
+            ));
+            $check(
+                $expiredHtmlCommit->getStatusCode() === 302 &&
+                    $expiredHtmlCommit->headers->get('Location') === route('sales-orders.index', ['cycle' => $manualCycle->id]),
+                'An expired browser preview must return to a valid Data SO page with its validation error.',
+            );
+
+        } finally {
+            Carbon::setTestNow();
+        }
+        $manualStaffWriter = User::factory()->create(['is_active' => true]);
+        $manualStaffWriter->roles()->attach(Role::where('name', 'Staff RMC')->firstOrFail());
+        auth()->guard('web')->setUser($manualStaffWriter);
+        $staffManualPreview = $manualHttp('POST', route('sales-orders.preview'), [
+            ...$manualCurrentPayload, 'sales_order_id' => null, 'revision' => $manualCycle->fresh()->revision,
+            'destination' => 'STAFF-MANUAL', 'quantities' => [$manualJan->id => 1],
+        ]);
+        $staffManualCommit = $manualHttp('POST', route('sales-orders.commit'), [
+            'token' => $previewToken($staffManualPreview), 'confirmed' => 1,
+        ]);
+        $staffManualOrder = SalesOrderRow::where('planning_cycle_id', $manualCycle->id)->where('destination', 'STAFF-MANUAL')->firstOrFail();
+        $check(
+            $staffManualCommit->getStatusCode() === 302 &&
+                (int) $staffManualOrder->batch->user_id === (int) $manualStaffWriter->id &&
+                $manualHttp('GET', route('sales-orders.edit', $staffManualOrder))->getStatusCode() === 200,
+            'A persisted Staff account must be able to preview, save and open edit for manual SO.',
+        );
+        auth()->guard('web')->setUser($user->fresh());
+
+    } finally {
+        DB::rollBack();
+        $app->instance('env', $manualSoEnvironment);
         auth()->guard('web')->setUser($user->fresh());
     }
 

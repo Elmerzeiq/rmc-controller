@@ -87,13 +87,35 @@ Pada checkout lokal yang dikerjakan, admin `admin@rmc.local` telah dibuat dengan
 
 Helper opsional `php scripts/configure-local.php` mengatur lingkungan Laragon lokal dan membuat password acak jika belum tersedia. Helper ini untuk development lokal; konfigurasi server lain dilakukan lewat .env.example.
 
+## Mengelola planning cycle
+
+Di **Planning cycle**, pengguna dengan izin `planning.manage` dapat mengedit nama, status, bulan awal, dan bulan akhir. Rentang maksimal 120 bulan. Bulan yang masih menyimpan SO atau riwayat revisi harus tetap tercakup; bulan kosong dapat ditambah atau dipangkas. Perubahan meningkatkan revision siklus sehingga preview SO sebelumnya harus dibuat ulang.
+
+Tombol **Hapus** hanya tersedia untuk Admin aktif pada daftar dan detail siklus, dengan dialog konfirmasi. Hapus seluruh SO aktif di **Data SO** lebih dahulu; qty nol tetap termasuk SO aktif. Penghapusan siklus membersihkan periode dan arsip SO operasionalnya, sementara batch impor, nilai sumber, file asli, serta audit tetap tersimpan dengan nama siklus lama. Batch SO dari siklus yang dihapus tidak dapat di-commit atau di-reprocess; unggah ulang file sumber ke siklus lain untuk memakainya lagi. Master BOM dan siklus lain tetap tersedia.
+
+## Input SO manual
+
+Buka **Sales order → Input SO** atau klik **Tambah SO** pada Data SO untuk mengisi SO seperti form Master BOM. Pilih planning cycle aktif, isi tujuh kolom identitas (Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., Erp No), lalu isi qty pada bulan forecast dalam siklus. Customer Code, Customer Name, dan Erp No wajib diisi; Erp No harus cocok persis dengan PART NO FG ERP pada BOM aktif.
+
+Isi sedikitnya satu bulan. Kolom kosong berarti belum ada data, sedangkan 0 disimpan sebagai qty nol. Qty menerima titik atau koma desimal, tanpa pemisah ribuan, maksimal enam desimal. Form hanya menampilkan bulan sampai akhir planning cycle. Klik **Periksa & preview**, tinjau identitas dan qty, lalu **Konfirmasi & simpan**. Preview berlaku 30 menit dan diperiksa kembali saat disimpan.
+
+Tombol **Edit** pada Data SO menggabungkan bulan aktif dari seluruh versi identitas tersebut, termasuk data hasil impor Excel. Edit memperbarui satu identitas SO untuk seluruh bulan yang dimilikinya dan boleh menambahkan qty pada bulan lain dalam siklus. Qty bulan yang sudah ada wajib tetap diisi; versi sebelumnya tetap menjadi riwayat. Identitas SO lain tidak ikut diubah. Identitas yang sama dalam satu siklus ditolak saat tambah; gunakan Edit untuk melengkapinya.
+
+Admin dan Staff RMC dengan izin `import.manage` bisa menambah dan mengedit, sedangkan hapus tetap hanya Admin. Penyimpanan manual dicatat sebagai sumber SO beserta audit, langsung tercermin pada BOM Conversion, dan membatalkan preview lama pada siklus yang sama. Impor Excel tetap tersedia melalui **Import SO** atau **Import Excel**; revisi Excel tetap mengganti seluruh dataset SO pada bulan terpilih, termasuk SO yang sebelumnya diisi manual.
+
+Blade form berada langsung di `resources/views/sales-orders/create.blade.php` dan `edit.blade.php`; preview di `preview.blade.php`. Validasi berada di `app/Http/Requests/SalesOrderRequest.php`, sedangkan penyimpanan versi manual berada di `app/Services/SalesOrderManualService.php`.
+
 ## Tampilan Data SO
 
 Buka **Sales order → Data SO** untuk melihat SO yang sudah dikonfirmasi. Tabel berisi 7 kolom identitas sumber diikuti qty setiap bulan forecast, dengan filter siklus, bulan, pencarian, pagination, dan export Excel seluruh hasil. Admin, Staff RMC, dan Viewer dapat membukanya sesuai izin `import.view`.
 
 Satu identitas SO (customer code, destination, ERP FG, part no, dan model code) tampil satu kali; bulan dari beberapa impor digabungkan dan hanya kuantitas aktif yang digunakan. Revisi sebagian bulan langsung tercermin tanpa menghitung ulang versi lama. Nama customer/model mengikuti baris aktif terbaru pada periode yang ditampilkan. Nilai 0 tetap nol, sedangkan tanda — berarti bulan tersebut belum memiliki data.
 
-Blade halaman berada di `resources/views/sales-orders/index.blade.php`, controller di `app/Http/Controllers/SalesOrderController.php`, dan query/penyusunan data di `app/Services/SalesOrderDataService.php`.
+Jumlah **Bulan forecast**, pilihan bulan, kolom tabel, dan export pada Data SO serta BOM Conversion mengikuti seluruh periode planning cycle. Menghapus SO tidak mengurangi jumlah bulan rencana. Ubah rentang atau hapus planning cycle untuk mengatur periode yang ditampilkan.
+
+Tombol **Hapus** pada Data SO hanya tersedia untuk Admin aktif dan dilindungi izin yang sama di backend. Penghapusan mengikuti filter bulan: satu bulan menghapus qty pada bulan tersebut, sedangkan semua bulan menghapus qty aktif identitas SO itu dalam siklus terpilih. Dialog konfirmasi menyebut periode dan siklus. Identitas SO di siklus lain, riwayat revisi, sumber impor, serta audit tetap tersimpan. Penghapusan langsung tercermin pada BOM Conversion dan membatalkan preview SO lama untuk siklus yang sama.
+
+Blade halaman berada di `resources/views/sales-orders/index.blade.php`, controller di `app/Http/Controllers/SalesOrderController.php`, query/penyusunan data di `app/Services/SalesOrderDataService.php`, dan penghapusan di `app/Services/SalesOrderManagementService.php`.
 
 ## Penggunaan master BOM dan SO
 
