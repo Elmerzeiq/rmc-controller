@@ -26,7 +26,7 @@ class ImportPreviewRequest extends BaseRequest
         }
 
         return [
-            'mode' => ['required', Rule::in(['new', 'continue', 'revise'])],
+            'mode' => ['required', Rule::in(['new', 'upsert', 'continue', 'revise'])],
             'planning_cycle_id' => [
                 'nullable',
                 'required_unless:mode,new',

@@ -142,8 +142,21 @@ Master BOM berlaku lintas bulan dan siklus hingga direvisi atau dinonaktifkan. K
 
 Bulan SO dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099. Angka wajib valid dan tidak negatif; sel kosong bukan nol. Pada SNP, USE, dan RASIO NG BOM, koma atau titik diterima sebagai tanda desimal tanpa pemisah ribuan: `2,344` disimpan sebagai `2.344000`. Nilai dengan pemisah campuran ditolak. Kode dicocokkan persis setelah trim, termasuk kapitalisasi dan leading zero.
 
+## Tambah/perbarui SO dari Excel
+
+Untuk siklus yang sudah ada, **Input SO → Import Excel** otomatis memilih mode **Tambah/perbarui SO** dan siklus aktif terbaru. Siklus dari halaman Data SO tetap dipertahankan. Tentukan rentang bulan pada file, unggah, tinjau dampaknya, lalu konfirmasi.
+
+Setiap identitas SO memiliki qty per bulan sendiri. Impor SO dengan rentang bulan yang berbeda mempertahankan qty SO lain. Rentang siklus otomatis mengikuti gabungan periode, maksimal 120 bulan. Data SO dan export menampilkan seluruh bulan siklus, dengan bulan tanpa qty tetap kosong.
+
+Pada mode ini, SO yang tidak ada di file tetap tersimpan. Untuk identitas SO yang sudah ada, hanya bulan dengan angka yang diperbarui; sel kosong dilewati dan 0 disimpan sebagai nol. Pembaruan mengganti qty bulan tersebut, tanpa menjumlahkan versi lama. Identitas SO menggunakan customer code, destination, Erp No, PART NO., dan model code. Preview menampilkan total sebelum/sesudah dengan memperhitungkan SO lain yang dipertahankan.
+
+**Revisi seluruh SO pada bulan terpilih** tetap tersedia untuk penggantian seluruh dataset secara sengaja; SO yang tidak ada di file tidak lagi aktif pada bulan tersebut. **Lanjut periode baru** tetap tersedia untuk penambahan bulan berurutan. File duplikat memerlukan izin eksplisit. Reprocess batch Tambah/perbarui SO mempertahankan perilaku penambahan/perubahan per identitas dan bulan. Reprocess batch siklus baru atau lanjut yang sudah dikonfirmasi juga memakai Tambah/perbarui SO; hanya batch Revisi seluruh SO yang tetap mengganti seluruh dataset.
+
+Lihat [aturan tambah/perbarui SO](docs/so-import.md).
+
 ## Aturan periode, revisi, dan versi master
 
+- **Tambah/perbarui SO:** tambah identitas baru atau ganti qty identitas yang sama hanya pada bulan yang diisi; SO/bulan lain tetap tersimpan dan rentang siklus otomatis melebar.
 - **SO siklus baru:** periode dan versi SO tersendiri.
 - **Lanjut SO:** menambah bulan berurutan untuk jenis sumber tersebut.
 - **Revisi SO:** mengganti seluruh dataset jenis sumber pada bulan terpilih, termasuk mengeluarkan identitas yang tidak lagi ada di file. Versi sebelumnya diarsipkan dengan `superseded_at`.

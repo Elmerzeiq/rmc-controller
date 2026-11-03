@@ -41,6 +41,9 @@ class PlanningPeriodService
 
     public function validateMode(string $type, array $data, ?PlanningCycle $cycle): array
     {
+        if (! in_array($data['mode'], ['new', 'upsert', 'continue', 'revise'], true)) {
+            return ['Mode import SO tidak valid.'];
+        }
         $errors = [];
         $months = $this->range($data['base_month'], $data['end_month']);
         if ($data['mode'] === 'new') {
@@ -55,6 +58,17 @@ class PlanningPeriodService
         }
         if (! $cycle || ! $cycle->is_active) {
             return ['Pilih siklus aktif.'];
+        }
+        try {
+            $this->range(
+                min($cycle->base_month->format('Y-m-d'), $months[0]),
+                max($cycle->end_month->format('Y-m-d'), end($months)),
+            );
+        } catch (ValidationException) {
+            return ['Rentang gabungan planning cycle maksimal 120 bulan.'];
+        }
+        if ($data['mode'] === 'upsert') {
+            return [];
         }
         if ($months[0] < $cycle->base_month->format('Y-m-d')) {
             $errors[] = 'Periode tidak boleh mendahului Base Month siklus.';
@@ -89,10 +103,13 @@ class PlanningPeriodService
 
     public function extend(PlanningCycle $cycle, array $months): void
     {
-        $all = $this->range($cycle->base_month->format('Y-m-d'), max($cycle->end_month->format('Y-m-d'), end($months)));
+        $all = $this->range(
+            min($cycle->base_month->format('Y-m-d'), $months[0]),
+            max($cycle->end_month->format('Y-m-d'), end($months)),
+        );
         foreach ($all as $m) {
             $cycle->periods()->firstOrCreate(['month' => $m]);
         }
-        $cycle->update(['end_month' => end($all)]);
+        $cycle->update(['base_month' => $all[0], 'end_month' => end($all)]);
     }
 }

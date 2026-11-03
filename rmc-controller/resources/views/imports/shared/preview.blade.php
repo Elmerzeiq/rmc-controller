@@ -116,8 +116,9 @@
                             'master' => 'Tambah / perbarui master',
                             'manual' => 'Input manual SO',
                             'new' => 'Siklus baru',
+                            'upsert' => 'Tambah/perbarui SO',
                             'continue' => 'Lanjut periode',
-                            'revise' => 'Revisi',
+                            'revise' => 'Revisi seluruh SO pada bulan terpilih',
                         ][$batch->mode] ?? $batch->mode
                     }} · {{ $batch->user->name }}
                 </div>
@@ -137,22 +138,37 @@
                 <x-alert type="warning" class="mt-3 mb-0">
                     File duplikat terdeteksi. {{
                         $batch->summary['allow_duplicate'] ?? false
-                            ? 'Pemulihan versi melalui revisi diizinkan secara eksplisit.'
+                            ? 'Pemakaian ulang file diizinkan secara eksplisit.'
                             : 'Gunakan file revisi berbeda atau opsi pemulihan versi.'
                     }}
                 </x-alert>
             @endif
         </div>
     </div>
-    @if ($batch->mode === 'revise')
+    @if ($batch->mode === 'upsert')
+        <x-alert type="info">
+            Hanya SO dan bulan dengan qty yang diisi pada file ini yang ditambah atau diperbarui.
+            SO lain dan bulan yang kosong tetap tersimpan. Qty 0 disimpan sebagai nol.
+            @if (($batch->summary['cycle_range']['before'] ?? null) !== ($batch->summary['cycle_range']['after'] ?? null))
+                <div class="mt-2">
+                    Rentang planning cycle setelah disimpan:
+                    {{ \Carbon\Carbon::parse($batch->summary['cycle_range']['after']['start'])->format('M Y') }}
+                    sampai {{ \Carbon\Carbon::parse($batch->summary['cycle_range']['after']['end'])->format('M Y') }}.
+                </div>
+            @endif
+        </x-alert>
+    @endif
+    @if (in_array($batch->mode, ['upsert', 'revise'], true))
         <div class="card mb-4">
-            <div class="card-header">Dampak revisi per bulan</div>
+            <div class="card-header">
+                {{ $batch->mode === 'upsert' ? 'Dampak tambah/perbarui SO per bulan' : 'Dampak revisi per bulan' }}
+            </div>
             <x-table>
                 <thead>
                     <tr>
                         <th>Bulan</th>
-                        <th class="numeric">Jumlah sumber sebelumnya</th>
-                        <th class="numeric">Jumlah sumber baru</th>
+                        <th class="numeric">Total qty sebelum</th>
+                        <th class="numeric">Total qty setelah</th>
                         <th class="numeric">Selisih</th>
                     </tr>
                 </thead>
@@ -171,7 +187,15 @@
                 </tbody>
             </x-table>
             <div class="card-body">
-                <p class="small text-secondary">Jumlah di atas merupakan ringkasan kuantitas sumber; rincian per identitas tersedia pada setiap baris. Revisi mengganti seluruh dataset {{ $type }} dalam rentang ini.</p>
+                <p class="small text-secondary">
+                    @if ($batch->mode === 'upsert')
+                        Total setelah menyertakan qty SO lain yang tetap tersimpan.
+                        Hanya qty pada identitas SO dan bulan yang diisi pada file yang diperbarui.
+                    @else
+                        Revisi mengganti seluruh dataset {{ $type }} dalam rentang ini.
+                        SO yang tidak ada di file tidak lagi aktif pada bulan terpilih.
+                    @endif
+                </p>
                 @if ($batch->summary['removed_rows'] ?? [])
                     <details>
                         <summary>
@@ -186,7 +210,7 @@
                     </details>
                 @endif
                 @if ($batch->summary['roll_forward_affected'] ?? [])
-                    <p class="small mt-3 mb-0">Hasil perhitungan ditinjau ulang mulai {{ implode(', ', array_map(fn($m) => \Carbon\Carbon::parse($m)->format('M Y'), $batch->summary['roll_forward_affected'])) }}. BOM Conversion mengikuti kuantitas SO aktif setelah revisi dikonfirmasi.</p>
+                    <p class="small mt-3 mb-0">Hasil perhitungan ditinjau ulang mulai {{ implode(', ', array_map(fn($m) => \Carbon\Carbon::parse($m)->format('M Y'), $batch->summary['roll_forward_affected'])) }}. BOM Conversion mengikuti kuantitas SO aktif setelah impor dikonfirmasi.</p>
                 @endif
             </div>
         </div>
@@ -281,7 +305,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="Commit {{ $batch->total_rows }} baris {{ $type === 'BOM' ? 'master BOM untuk seluruh siklus' : 'untuk periode terpilih' }}? {{ $batch->mode === 'revise' ? 'Versi lama akan ditandai superseded, tanpa dihapus.' : '' }}"
+                    data-confirm="Commit {{ $batch->total_rows }} baris {{ $type === 'BOM' ? 'master BOM untuk seluruh siklus' : 'untuk periode terpilih' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

@@ -1293,7 +1293,7 @@ try {
     $reprocessedHorizon = $imports->reprocess($horizon);
     $check(
         $reprocessedHorizon->status === 'preview' &&
-            $reprocessedHorizon->mode === 'revise' &&
+            $reprocessedHorizon->mode === 'upsert' &&
             $reprocessedHorizon->summary['months'] === $horizonMonths &&
             array_keys($reprocessedHorizon->rows()->first()->normalized_values['months']) === $horizonMonths,
         'Reprocessing a committed SO must preserve its forecast cutoff and continue ignoring extra workbook months.',
@@ -2601,6 +2601,7 @@ try {
     }
 
     require __DIR__.'/checks/units.php';
+    require __DIR__.'/checks/so-upsert.php';
 
     // Exercise all supported pages against the reduced schema, including an empty cycle.
     auth()->guard('web')->setUser($user->fresh());

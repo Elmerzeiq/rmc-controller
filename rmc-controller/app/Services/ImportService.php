@@ -70,10 +70,10 @@ class ImportService
                 ->whereNotNull('committed_at')
                 ->exists()
             : false;
-        $allowDuplicate = $data['mode'] === 'revise' && ! empty($data['allow_duplicate']);
+        $allowDuplicate = in_array($data['mode'], ['upsert', 'revise'], true) && ! empty($data['allow_duplicate']);
         if ($duplicate && ! $allowDuplicate) {
             $errors[] =
-                'File dan rentang ini sudah diimpor. Untuk mengembalikan versi lama, pilih revisi dan izinkan file duplikat secara eksplisit.';
+                'File dan rentang ini sudah diimpor. Untuk memakai ulang file, pilih Tambah/perbarui SO atau Revisi seluruh data dan izinkan file yang sama secara eksplisit.';
         }
         $bomFgs = BomMaster::currentMaster()->get()->groupBy('part_no_fg_erp');
         $old = $cycle ? $this->diff->existing($type, $cycle->id, $months) : [];
@@ -81,6 +81,17 @@ class ImportService
         $rows = [];
         $valid = 0;
         $totals = [];
+        foreach ($old as $item) {
+            foreach ($item['months'] as $month => $quantity) {
+                $totals[$month]['before'] = bcadd($totals[$month]['before'] ?? '0', $quantity['quantity'], 6);
+            }
+        }
+        if ($data['mode'] === 'upsert') {
+            foreach ($months as $month) {
+                $totals[$month]['before'] ??= '0.000000';
+                $totals[$month]['after'] = $totals[$month]['before'];
+            }
+        }
         $incomingKeys = [];
         foreach ($book['rows'] as $row) {
             $values = [];
@@ -110,11 +121,24 @@ class ImportService
                         ),
                     );
                 } elseif (isset($map['month']) && in_array($map['month'], $months, true)) {
-                    $values['months'][$map['month']][$map['group']] = $this->validator->number(
+                    $quantity = $this->validator->number(
                         $value,
                         $label,
                         $rowErrors,
+                        $data['mode'] === 'upsert' && $map['group'] === 'quantity',
                     );
+                    if ($quantity !== null) {
+                        $values['months'][$map['month']][$map['group']] = $quantity;
+                    }
+                }
+            }
+            if ($data['mode'] === 'upsert') {
+                $values['months'] = array_filter(
+                    $values['months'] ?? [],
+                    fn ($quantity) => isset($quantity['quantity']),
+                );
+                if (! $values['months']) {
+                    $rowErrors[] = 'Isi qty untuk sedikitnya satu bulan. Sel kosong dilewati; isi 0 untuk qty nol.';
                 }
             }
             if ($type === 'SO') {
@@ -141,11 +165,14 @@ class ImportService
             foreach ($months as $m) {
                 $incoming = $values['months'][$m] ?? [];
                 $previous = $old[$key]['months'][$m] ?? null;
-                if ($previous !== null || $data['mode'] === 'revise') {
+                if (($previous !== null && isset($incoming['quantity'])) || $data['mode'] === 'revise') {
                     $differences[$m] = ['before' => $previous, 'after' => $incoming];
                 }
                 if (isset($incoming['quantity'])) {
                     $totals[$m]['after'] = bcadd($totals[$m]['after'] ?? '0', $incoming['quantity'], 6);
+                    if ($data['mode'] === 'upsert' && $previous !== null) {
+                        $totals[$m]['after'] = bcsub($totals[$m]['after'], $previous['quantity'], 6);
+                    }
                 }
             }
             if (! $rowErrors) {
@@ -161,12 +188,9 @@ class ImportService
                 'differences' => $differences,
             ];
         }
-        foreach ($old as $item) {
-            foreach ($item['months'] as $m => $q) {
-                $totals[$m]['before'] = bcadd($totals[$m]['before'] ?? '0', $q['quantity'], 6);
-            }
-        }
-        $removed = array_values(array_map(fn ($x) => $x['identity'], array_diff_key($old, array_flip($incomingKeys))));
+        $removed = $data['mode'] === 'upsert'
+            ? []
+            : array_values(array_map(fn ($x) => $x['identity'], array_diff_key($old, array_flip($incomingKeys))));
         $summary = [
             'errors' => array_values(array_unique($errors)),
             'months' => $months,
@@ -176,7 +200,19 @@ class ImportService
             'allow_duplicate' => $allowDuplicate,
             'duplicate_detected' => $duplicate,
             'sheet' => 'Worksheet pertama; header pada baris 1.',
-            'roll_forward_affected' => $cycle
+            'cycle_range' => [
+                'before' => $cycle ? [
+                    'start' => $cycle->base_month->format('Y-m-d'),
+                    'end' => $cycle->end_month->format('Y-m-d'),
+                ] : null,
+                'after' => [
+                    'start' => $cycle ? min($cycle->base_month->format('Y-m-d'), $months[0]) : $months[0],
+                    'end' => $cycle ? max($cycle->end_month->format('Y-m-d'), end($months)) : end($months),
+                ],
+            ],
+            'roll_forward_affected' => $data['mode'] === 'upsert'
+                ? $months
+                : ($cycle
                 ? $cycle
                     ->periods()
                     ->where('month', '>=', $months[0])
@@ -184,7 +220,7 @@ class ImportService
                     ->pluck('month')
                     ->map(fn ($m) => $m->format('Y-m-d'))
                     ->all()
-                : $months,
+                : $months),
         ];
         $stored = 'imports/'.Str::uuid().'.'.strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         if (! Storage::disk('local')->put($stored, file_get_contents($path))) {
@@ -324,6 +360,9 @@ class ImportService
                         }
                         $v = $row->normalized_values;
                         $raw = $row->raw_values;
+                        if ($batch->mode === 'upsert') {
+                            $oldBatchIds = [...$oldBatchIds, ...$this->supersedeSo($cycle, $periods, $v)];
+                        }
                         $this->saveSo($batch, $cycle, $periods, $row->line_number, $v, $raw);
                         $row->update(['status' => 'committed']);
                     }
@@ -367,6 +406,22 @@ class ImportService
         }
     }
 
+    protected function supersedeSo(PlanningCycle $cycle, $periods, array $values): array
+    {
+        $periodIds = $periods->toBase()->only(array_keys($values['months']))->pluck('id')->all();
+        $rowIds = app(SalesOrderDataService::class)
+            ->identityRows($cycle, new SalesOrderRow($values), $periodIds)
+            ->pluck('so.id');
+        $old = SalesOrderQuantity::current()
+            ->whereIn('sales_order_row_id', $rowIds)
+            ->whereIn('planning_period_id', $periodIds);
+        $batchIds = SalesOrderRow::whereIn('id', (clone $old)->select('sales_order_row_id'))
+            ->pluck('import_batch_id')->all();
+        $old->update(['superseded_at' => now()]);
+
+        return $batchIds;
+    }
+
     protected function saveSo($batch, $cycle, $periods, int $line, array $v, array $raw): void
     {
         if (
@@ -406,8 +461,8 @@ class ImportService
             return $this->preview('BOM', [], Storage::disk('local')->path($batch->stored_path), $batch->filename);
         }
         $mode = $batch->mode;
-        if ($batch->committed_at) {
-            $mode = 'revise';
+        if ($batch->committed_at && in_array($mode, ['new', 'continue'], true)) {
+            $mode = 'upsert';
         }
 
         return $this->preview(
@@ -418,7 +473,7 @@ class ImportService
                 'base_month' => $batch->base_month->format('Y-m-d'),
                 'end_month' => $batch->end_month->format('Y-m-d'),
                 'cycle_name' => $batch->cycle_name,
-                'allow_duplicate' => (bool) $batch->committed_at,
+                'allow_duplicate' => (bool) $batch->committed_at || ($batch->summary['allow_duplicate'] ?? false),
             ],
             Storage::disk('local')->path($batch->stored_path),
             $batch->filename,

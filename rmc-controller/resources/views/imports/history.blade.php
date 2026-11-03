@@ -73,7 +73,12 @@
                                         : $batch->base_month?->format('M Y') . ' — ' . $batch->end_month?->format('M Y')
                                 }}
                             </td>
-                            <td>{{ $batch->mode }}</td>
+                            <td>
+                                {{
+                                    ['upsert' => 'Tambah/perbarui SO', 'revise' => 'Revisi seluruh SO'][$batch->mode]
+                                        ?? $batch->mode
+                                }}
+                            </td>
                             <td><x-status-badge :status="$batch->status" /></td>
                             <td class="numeric">
                                 <span class="text-success">{{ $batch->valid_rows }}</span>

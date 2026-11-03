@@ -1,6 +1,9 @@
 @extends('layouts.app')
 @section('title', 'Input SO')
 @section('content')
+    @php
+        $selectedCycleId = old('planning_cycle_id', request('cycle', $cycles->first()?->id));
+    @endphp
     <x-page-header
         title="Input SO"
         section="Data SO"
@@ -24,7 +27,7 @@
         </a>
     </x-page-header>
 
-    <x-so-input-method active="import" :cycle-id="old('planning_cycle_id', request('cycle'))" />
+    <x-so-input-method active="import" :cycle-id="$selectedCycleId" />
 
     <form
         method="POST"
@@ -66,11 +69,12 @@
                                 name="mode"
                                 label="Mode import"
                                 :options="[
+                                    'upsert' => 'Tambah/perbarui SO',
                                     'new' => 'Buat siklus baru',
                                     'continue' => 'Lanjut periode baru',
-                                    'revise' => 'Revisi periode yang ada',
+                                    'revise' => 'Revisi seluruh SO pada bulan terpilih',
                                 ]"
-                                :value="request('cycle') ? 'continue' : 'new'"
+                                :value="$cycles->isNotEmpty() ? 'upsert' : 'new'"
                                 :placeholder="null"
                                 required
                             />
@@ -80,7 +84,7 @@
                                 name="planning_cycle_id"
                                 label="Planning cycle"
                                 :options="$cycles->pluck('name', 'id')->all()"
-                                :value="request('cycle')"
+                                :value="$selectedCycleId"
                             />
                         </div>
                         <div class="col-md-6" data-new-cycle>
@@ -93,12 +97,13 @@
                         </div>
                     </div>
                     <div class="panel-note">
-                        <strong>Lanjut:</strong>
-                        menambah bulan berurutan.
-                        <strong>Revisi:</strong>
-                        mengganti data pada bulan terpilih dengan menyimpan versi terdahulu.
-                        <strong>Siklus baru:</strong>
-                        memiliki periode dan versi SO tersendiri.
+                        <strong>Tambah/perbarui SO:</strong>
+                        hanya menyimpan SO dan qty bulan yang diisi pada file. SO lain tetap tersimpan;
+                        sel kosong dilewati dan 0 disimpan sebagai qty nol. Rentang siklus melebar otomatis.
+                        <strong>Siklus baru:</strong> membuat kelompok rencana terpisah.
+                        <strong>Lanjut:</strong> menambah bulan berurutan.
+                        <strong>Revisi seluruh SO:</strong> mengganti seluruh data pada bulan terpilih,
+                        termasuk mengeluarkan SO yang tidak ada di file. Versi sebelumnya tetap tersimpan.
                     </div>
                 </x-card>
 
@@ -139,7 +144,7 @@
                                 @checked(old('allow_duplicate'))
                             />
                             <label class="form-check-label small" for="allow_duplicate">
-                                Izinkan file yang sama untuk pemulihan versi melalui mode revisi
+                                Izinkan file yang sama untuk Tambah/perbarui SO atau Revisi seluruh SO
                             </label>
                         </div>
                         <div class="d-flex gap-2 flex-wrap">
@@ -191,6 +196,7 @@
                         </li>
                         <li>
                             Gunakan angka Excel atau desimal bertitik. Isi nol secara eksplisit bila qty memang nol.
+                            Pada mode Tambah/perbarui SO, kosongkan bulan yang ingin dibiarkan tetap.
                         </li>
                         <li>Kolom tambahan dan nilai mentah tetap disimpan untuk audit.</li>
                         <li>File berformula harus sudah dihitung dan disimpan di Excel.</li>

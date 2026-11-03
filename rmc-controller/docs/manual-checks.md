@@ -1,3 +1,13 @@
+# Verifikasi tambah/perbarui SO — 3 November 2026
+
+- `php scripts/check-bom-master.php`: **488 pemeriksaan lulus** pada SQLite `:memory:`, tanpa perubahan database operasional.
+- Pengujian beberapa ERP memakai data sintetis umum dengan rentang bulanan berbeda. Data SO menampilkan baris terpisah, rentang siklus melebar otomatis, dan bulan tanpa qty tetap kosong.
+- Pemeriksaan mencakup pembaruan satu ERP-bulan, sel kosong yang dilewati, qty nol, validasi angka/formula, duplikasi identitas/file, total preview, ekspor Excel, BOM Conversion, siklus nonaktif, batas gabungan 120 bulan, perluasan awal siklus, dan destination berbeda.
+- Akses HTTP preview/commit, default mode dan pilihan siklus, penolakan Viewer, stale preview, rollback perubahan qty/periode/revision, serta reprocess impor pertama dan berikutnya diverifikasi.
+- Mode baru memakai kolom mode yang sudah tersedia; perubahan ini tidak menambah migration.
+
+---
+
 # Verifikasi perapian kode — 1 November 2026
 
 - Seluruh **12 controller**, **12 model**, dan **44 view Blade** dirapikan. Request, service, provider, command, migration, seeder, route, script, JavaScript, CSS, dan konfigurasi juga memakai format yang konsisten.
