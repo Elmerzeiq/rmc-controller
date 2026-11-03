@@ -8,6 +8,7 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 - Satu tabel `bom_master` berisi 17 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
 - BOM Conversion: 17 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
+- Calculation Local: kebutuhan material LOCAL, input stok/PO dan hari kerja, perhitungan bulanan, saran SNP, serta export Excel. Panduan: [Calculation Local](docs/calculation-local.md).
 - Planning cycle independen, periode `YYYY-MM-01`, lanjut berurutan, revisi sebagian rentang bulan, dan siklus baru.
 - Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
 
@@ -183,9 +184,9 @@ Hasil ditampilkan dan diekspor melalui BOM Conversion; tidak ada tabel hasil kon
 
 ## Database sesuai lingkup saat ini
 
-Modul aktif adalah SO, BOM, dan BOM Conversion. Data BOM disimpan dalam **satu tabel `bom_master`** dengan 17 kolom sumber: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG, dan UNIT.
+Modul aktif adalah SO, BOM, BOM Conversion, Akumulasi Material, dan Calculation Local. Data BOM disimpan dalam **satu tabel `bom_master`** dengan 17 kolom sumber: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG, dan UNIT.
 
-ID, asal batch import, status aktif/versi, dan timestamps menjadi enam kolom teknis tambahan. Tidak ada tabel `customers`, `suppliers`, `part_fgs`, `materials`, `bom_items`, atau `bom_master_state`. Customer pada BOM tersimpan di `bom_master.customer`; kode/nama customer SO tersimpan langsung pada `sales_order_rows`. Periode, import, akun/role, dan audit tetap menjadi pendukung. Skema akhir memakai **17 migration dan 17 tabel termasuk `migrations`**.
+ID, asal batch import, status aktif/versi, dan timestamps menjadi enam kolom teknis tambahan. Tidak ada tabel `customers`, `suppliers`, `part_fgs`, `materials`, `bom_items`, atau `bom_master_state`. Customer pada BOM tersimpan di `bom_master.customer`; kode/nama customer SO tersimpan langsung pada `sales_order_rows`. Periode, import, akun/role, dan audit tetap menjadi pendukung. Skema akhir memakai **18 migration dan 19 tabel termasuk `migrations`**, dengan dua tabel draft Calculation Local.
 
 Instalasi pada database kosong:
 
@@ -193,7 +194,7 @@ Instalasi pada database kosong:
 php artisan migrate --seed
 ```
 
-Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai sumber, ID, versi, dan timestamps. SO mempertahankan data sumber dan kuantitasnya; matching memakai ERP FG langsung tanpa foreign key ke tabel FG. Hasil conversion pada seluruh siklus tetap sama. Skema ini dilanjutkan oleh dua migration Unit; total 17 migration aktif.
+Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai sumber, ID, versi, dan timestamps. SO mempertahankan data sumber dan kuantitasnya; matching memakai ERP FG langsung tanpa foreign key ke tabel FG. Hasil conversion pada seluruh siklus tetap sama. Skema ini dilanjutkan oleh dua migration Unit; ditambah satu migration Calculation Local, total 18 migration aktif.
 
 `php scripts/backup-database.php` mencadangkan skema dan data MySQL ke `storage/app/private/backups`. Backup tidak disertakan dalam Git atau ZIP. Lihat [daftar migration](docs/migrations.md) untuk skema dan relasinya.
 

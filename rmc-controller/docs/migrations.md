@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **17 migration (15 awal dan 2 penambahan Unit)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **17 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **18 migration (15 awal, 2 penambahan Unit, dan 1 Calculation Local)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **19 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -23,6 +23,7 @@ Folder `database/migrations` berisi **17 migration (15 awal dan 2 penambahan Uni
 | 15 | [2026_11_01_000015_create_audit_logs_table.php](../database/migrations/2026_11_01_000015_create_audit_logs_table.php) | `audit_logs` | Riwayat aktivitas dan penanda revision BOM. |
 | 16 | [2026_11_03_000001_create_units_table.php](../database/migrations/2026_11_03_000001_create_units_table.php) | `units` | Kode unik satuan, nama, status aktif, dan timestamps. |
 | 17 | [2026_11_03_000002_add_unit_to_bom_master_table.php](../database/migrations/2026_11_03_000002_add_unit_to_bom_master_table.php) | `bom_master` | Kolom unit nullable dengan foreign key ke `units.code`. |
+| 18 | [2026_11_03_000003_create_local_calculation_tables.php](../database/migrations/2026_11_03_000003_create_local_calculation_tables.php) | `local_calculation_plans`, `local_calculation_inputs` | Draft hari kerja dan stok/PO material LOCAL per periode. |
 
 ## Tujuh belas kolom data BOM
 
@@ -69,3 +70,5 @@ Migration penambahan unit menghapus foreign key dan kolom unit saat rollback. Mi
 Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Baseline memiliki 15 migration, diikuti 2 migration penambahan Unit. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
 
 Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit dan kolom nullable tanpa mengisi atau mengganti satuan pada BOM lama.
+
+Calculation Local memakai dua tabel baru dan tidak memakai tabel calculation/stok lama. Draft mengikuti periode; penghapusan periode menghapus draft terkait. Perubahan rentang siklus dilindungi agar tidak mengeluarkan bulan yang memiliki draft. Panduan lengkap: [Calculation Local](calculation-local.md).

@@ -156,8 +156,8 @@ try {
         'New baseline migrations must run without any previous migration files.',
     );
     $check(
-        DB::table('migrations')->count() === 17 && count(Schema::getTableListing(null, false)) === 17,
-        'Schema must contain 17 migrations and 17 tables including the Unit master.',
+        DB::table('migrations')->count() === 18 && count(Schema::getTableListing(null, false)) === 19,
+        'Schema must contain 18 migrations and 19 tables including Unit and Calculation Local.',
     );
     foreach ($removedTables as $table) {
         $check(! Schema::hasTable($table), 'Baseline must not create '.$table.'.');
@@ -2603,6 +2603,7 @@ try {
     require __DIR__.'/checks/units.php';
     require __DIR__.'/checks/so-upsert.php';
     require __DIR__.'/checks/material-accumulation.php';
+    require __DIR__.'/checks/local-calculation.php';
 
     // Exercise all supported pages against the reduced schema, including an empty cycle.
     auth()->guard('web')->setUser($user->fresh());

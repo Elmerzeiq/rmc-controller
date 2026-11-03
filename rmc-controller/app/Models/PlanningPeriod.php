@@ -13,6 +13,11 @@ class PlanningPeriod extends DomainModel
         return ['month' => 'date:Y-m-d'];
     }
 
+    public function localCalculationPlan()
+    {
+        return $this->hasOne(LocalCalculationPlan::class);
+    }
+
     public function cycle()
     {
         return $this->belongsTo(PlanningCycle::class, 'planning_cycle_id');

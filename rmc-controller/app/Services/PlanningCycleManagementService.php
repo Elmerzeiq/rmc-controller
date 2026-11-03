@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ImportBatch;
+use App\Models\LocalCalculationPlan;
 use App\Models\PlanningCycle;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
@@ -21,9 +22,9 @@ class PlanningCycleManagementService
                 $this->assertRevision($cycle, (int) $data['revision']);
                 $months = $this->periods->range($data['base_month'], $data['end_month']);
                 $removed = $cycle->periods()->whereNotIn('month', $months);
-                if ((clone $removed)->whereHas('salesQuantities')->exists()) {
+                if ((clone $removed)->whereHas('salesQuantities')->exists() || (clone $removed)->whereHas('localCalculationPlan')->exists()) {
                     throw ValidationException::withMessages([
-                        'end_month' => 'Rentang tidak boleh mengeluarkan bulan yang memiliki data SO atau riwayat revisi. Hapus SO aktif lalu hapus siklus jika seluruh periode ingin dibuang.',
+                        'end_month' => 'Rentang tidak boleh mengeluarkan bulan yang memiliki data SO, riwayat revisi, atau draft Calculation Local. Hapus SO aktif lalu hapus siklus jika seluruh periode ingin dibuang.',
                     ]);
                 }
 
@@ -62,6 +63,7 @@ class PlanningCycleManagementService
                 $before = [
                     ...$cycle->toArray(),
                     'periods' => $cycle->periods()->orderBy('month')->get()->toArray(),
+                    'local_calculations' => LocalCalculationPlan::whereIn('planning_period_id', $cycle->periods()->select('id'))->with('inputs')->get()->toArray(),
                     'archived_rows' => (clone $rows)->count(),
                     'archived_quantities' => (clone $quantities)->count(),
                     'import_batch_ids' => $batches->pluck('id')->all(),

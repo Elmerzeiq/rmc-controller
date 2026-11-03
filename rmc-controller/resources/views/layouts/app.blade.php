@@ -41,6 +41,12 @@
                         ],
                     ],
                     [
+                        'Perencanaan',
+                        [
+                            ['calculation-local.index', 'import.view', 'calculator', 'Calculation Local'],
+                        ],
+                    ],
+                    [
                         'Master data',
                         [
                             ['bom.index', 'master.view', 'diagram-3', 'BOM Master'],
