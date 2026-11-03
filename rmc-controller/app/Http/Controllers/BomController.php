@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\BomRequest;
 use App\Http\Requests\RevisionCommitRequest;
 use App\Models\BomMaster;
+use App\Models\Unit;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
@@ -129,6 +130,10 @@ class BomController extends Controller
 
     private function formData(?BomMaster $bom = null): array
     {
-        return ['bom' => $bom ?? new BomMaster];
+        return [
+            'bom' => $bom ?? new BomMaster,
+            'units' => Unit::active()->orderBy('code')->get()
+                ->mapWithKeys(fn ($unit) => [$unit->code => $unit->code.' - '.$unit->name])->all(),
+        ];
     }
 }

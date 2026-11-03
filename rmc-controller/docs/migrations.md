@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **15 migration awal**, satu file per tabel. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **16 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **17 migration (15 awal dan 2 penambahan Unit)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **17 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -19,10 +19,12 @@ Folder `database/migrations` berisi **15 migration awal**, satu file per tabel. 
 | 11 | [2026_11_01_000011_create_import_batch_rows_table.php](../database/migrations/2026_11_01_000011_create_import_batch_rows_table.php) | `import_batch_rows` | Nilai sumber, normalisasi, validasi, serta perbedaan per baris import. |
 | 12 | [2026_11_01_000012_create_sales_order_rows_table.php](../database/migrations/2026_11_01_000012_create_sales_order_rows_table.php) | `sales_order_rows` | Identitas SO dan ERP FG langsung; tanpa part_fg_id. |
 | 13 | [2026_11_01_000013_create_sales_order_quantities_table.php](../database/migrations/2026_11_01_000013_create_sales_order_quantities_table.php) | `sales_order_quantities` | Qty SO per bulan serta superseded_at untuk revisi. |
-| 14 | [2026_11_01_000014_create_bom_master_table.php](../database/migrations/2026_11_01_000014_create_bom_master_table.php) | `bom_master` | Satu baris komposisi FG–material–SOURCE–supplier berisi 16 kolom BOM. |
+| 14 | [2026_11_01_000014_create_bom_master_table.php](../database/migrations/2026_11_01_000014_create_bom_master_table.php) | `bom_master` | Satu baris komposisi FG–material–SOURCE–supplier berisi 16 kolom awal BOM. |
 | 15 | [2026_11_01_000015_create_audit_logs_table.php](../database/migrations/2026_11_01_000015_create_audit_logs_table.php) | `audit_logs` | Riwayat aktivitas dan penanda revision BOM. |
+| 16 | [2026_11_03_000001_create_units_table.php](../database/migrations/2026_11_03_000001_create_units_table.php) | `units` | Kode unik satuan, nama, status aktif, dan timestamps. |
+| 17 | [2026_11_03_000002_add_unit_to_bom_master_table.php](../database/migrations/2026_11_03_000002_add_unit_to_bom_master_table.php) | `bom_master` | Kolom unit nullable dengan foreign key ke `units.code`. |
 
-## Enam belas kolom data BOM
+## Tujuh belas kolom data BOM
 
 | Header sumber | Kolom database |
 | --- | --- |
@@ -42,12 +44,13 @@ Folder `database/migrations` berisi **15 migration awal**, satu file per tabel. 
 | SNP | `snp` |
 | USE | `use` |
 | RASIO NG | `rasio_ng` |
+| UNIT | `unit` (kode dari `units.code`) |
 
 SNP, USE, dan RASIO NG menggunakan `decimal(20,6)`; kolom identitas menggunakan string. PART NO FG ERP, SOURCE, PART NO ERP, dan USE wajib tersedia. Kolom lain boleh null. Enam kolom teknis melengkapi data: `id`, `import_batch_id`, `is_current`, `is_active`, `created_at`, dan `updated_at`.
 
-Satu FG boleh memiliki banyak material. Identitas versi ditentukan oleh ERP FG, ERP material, SOURCE, dan nama supplier. Supplier/FG/material disimpan sebagai nilai pada baris ini, bukan foreign key ke master lain. `bom_master` hanya mempunyai foreign key ke batch import. Riwayat sumber lengkap tersedia di `import_batch_rows`.
+Satu FG boleh memiliki banyak material. Identitas versi ditentukan oleh ERP FG, ERP material, SOURCE, dan nama supplier. Supplier/FG/material disimpan sebagai nilai pada baris ini, bukan foreign key ke master lain. `bom_master` mempunyai foreign key ke batch import dan kode Master Unit. Kode unit yang dipakai dilindungi dari penghapusan/perubahan. Riwayat sumber lengkap tersedia di `import_batch_rows`.
 
-Tabel `customers`, `suppliers`, `part_fgs`, `materials`, `units`, `bom_items`, dan `bom_master_state` tidak dibuat. Tabel forecast marketing, warehouse/stok, calculation, serta nilai bulanan BOM lama juga tidak dibuat.
+Tabel `customers`, `suppliers`, `part_fgs`, `materials`, `bom_items`, dan `bom_master_state` tidak dibuat. Tabel forecast marketing, warehouse/stok, calculation, serta nilai bulanan BOM lama juga tidak dibuat.
 
 ## SO dan conversion
 
@@ -61,6 +64,8 @@ Revision BOM menggunakan ID audit terbaru dengan action `bom.master_changed`. Pe
 php artisan migrate --seed
 ```
 
-Setiap `down()` menghapus tabelnya; rollback penuh mengikuti urutan anak ke induk foreign key. Migrate–rollback–migrate telah diperiksa pada SQLite di memori dan MySQL terpisah.
+Migration penambahan unit menghapus foreign key dan kolom unit saat rollback. Migration pembentukan tabel menghapus tabelnya; rollback penuh mengikuti urutan anak ke induk foreign key. Migrate–rollback–migrate telah diperiksa pada SQLite di memori dan MySQL terpisah.
 
-Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Catatan `migrations` lokal memuat 15 nama aktif pada batch 1. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
+Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Baseline memiliki 15 migration, diikuti 2 migration penambahan Unit. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
+
+Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit dan kolom nullable tanpa mengisi atau mengganti satuan pada BOM lama.

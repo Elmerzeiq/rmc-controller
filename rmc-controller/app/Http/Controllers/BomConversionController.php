@@ -61,7 +61,7 @@ class BomConversionController extends Controller
                 13,
                 14,
                 15,
-                ...count($headers) > 16 ? range(16, count($headers) - 1) : [],
+                ...count($headers) > count($bomFields) ? range(count($bomFields), count($headers) - 1) : [],
             ]);
         }
         $summary = [

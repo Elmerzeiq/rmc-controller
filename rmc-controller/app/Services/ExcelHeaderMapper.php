@@ -33,6 +33,7 @@ class ExcelHeaderMapper
         'SNP' => 'snp',
         'USE' => 'use',
         'RASIO NG' => 'rasio_ng',
+        'UNIT' => 'unit',
     ];
 
     public function normalize(string $header): string
@@ -149,7 +150,7 @@ class ExcelHeaderMapper
             }
         }
         foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true)) {
+            if (! in_array($field, $found, true) && ! ($type === 'BOM' && $field === 'unit')) {
                 $errors[] = "Header wajib tidak ditemukan: $original.";
             }
         }

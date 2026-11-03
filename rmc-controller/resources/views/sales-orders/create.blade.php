@@ -2,16 +2,15 @@
 @section('title', 'Input SO')
 @section('content')
     <x-page-header
-        title="Input sales order"
+        title="Input SO"
         section="Data SO"
-        subtitle="Isi identitas SO dan qty pada bulan forecast dalam planning cycle."
+        subtitle="Input manual: isi identitas SO dan qty pada bulan forecast dalam planning cycle."
     >
         <a class="btn btn-light" href="{{ route('sales-orders.index', $cycle ? ['cycle' => $cycle->id] : []) }}">Data SO</a>
-        <a class="btn btn-light" href="{{ route('imports.so.index') }}">
-            <i class="bi bi-file-earmark-excel"></i>
-            Import Excel
-        </a>
     </x-page-header>
+
+    <x-so-input-method active="manual" :cycle-id="$cycle?->id" />
+
     <form class="card mb-4" method="GET" action="{{ route('sales-orders.create') }}">
         <div class="filter-bar border-0">
             <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />

@@ -23,6 +23,7 @@ class BomRequest extends BaseRequest
                 : [$required ? 'required' : 'nullable', 'string', 'max:255'];
         }
         $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
+        $rules['unit'] = ['nullable', 'string', 'max:32', Rule::exists('units', 'code')->where('is_active', true)];
 
         return $rules;
     }
@@ -36,7 +37,7 @@ class BomRequest extends BaseRequest
     {
         foreach ($this->all() as $field => $value) {
             if (is_string($value)) {
-                $this->merge([$field => $field === 'source' ? strtoupper(trim($value)) : trim($value)]);
+                $this->merge([$field => in_array($field, ['source', 'unit'], true) ? strtoupper(trim($value)) : trim($value)]);
             }
         }
         foreach (['snp', 'use', 'rasio_ng'] as $field) {

@@ -111,7 +111,7 @@
             <x-empty-state
                 icon="diagram-3"
                 title="Belum ada master BOM pada filter ini"
-                message="Import atau input 16 kolom BOM untuk menyiapkan kebutuhan material."
+                message="Import atau input 17 kolom BOM untuk menyiapkan kebutuhan material."
             />
         @endif
     </div>

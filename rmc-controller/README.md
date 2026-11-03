@@ -5,8 +5,8 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 ## Fitur yang terhubung
 
 - Login/logout, pembatasan percobaan login, akun aktif/nonaktif, pengguna, role, dan permission. RBAC internal memakai tabel relasional; tidak ada Spatie atau sistem izin kedua.
-- Satu tabel `bom_master` berisi 16 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
-- BOM Conversion: 16 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
+- Satu tabel `bom_master` berisi 17 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
+- BOM Conversion: 17 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
 - Planning cycle independen, periode `YYYY-MM-01`, lanjut berurutan, revisi sebagian rentang bulan, dan siklus baru.
 - Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
@@ -95,15 +95,23 @@ Tombol **Hapus** hanya tersedia untuk Admin aktif pada daftar dan detail siklus,
 
 ## Input SO manual
 
-Buka **Sales order → Input SO** atau klik **Tambah SO** pada Data SO untuk mengisi SO seperti form Master BOM. Pilih planning cycle aktif, isi tujuh kolom identitas (Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., Erp No), lalu isi qty pada bulan forecast dalam siklus. Customer Code, Customer Name, dan Erp No wajib diisi; Erp No harus cocok persis dengan PART NO FG ERP pada BOM aktif.
+Buka **Sales order → Input SO**, lalu pilih **Input manual** atau **Import Excel**. Untuk input manual, klik **Input manual** atau **Tambah SO** pada Data SO untuk mengisi SO seperti form Master BOM. Pilih planning cycle aktif, isi tujuh kolom identitas (Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., Erp No), lalu isi qty pada bulan forecast dalam siklus. Customer Code, Customer Name, dan Erp No wajib diisi; Erp No harus cocok persis dengan PART NO FG ERP pada BOM aktif.
 
 Isi sedikitnya satu bulan. Kolom kosong berarti belum ada data, sedangkan 0 disimpan sebagai qty nol. Qty menerima titik atau koma desimal, tanpa pemisah ribuan, maksimal enam desimal. Form hanya menampilkan bulan sampai akhir planning cycle. Klik **Periksa & preview**, tinjau identitas dan qty, lalu **Konfirmasi & simpan**. Preview berlaku 30 menit dan diperiksa kembali saat disimpan.
 
 Tombol **Edit** pada Data SO menggabungkan bulan aktif dari seluruh versi identitas tersebut, termasuk data hasil impor Excel. Edit memperbarui satu identitas SO untuk seluruh bulan yang dimilikinya dan boleh menambahkan qty pada bulan lain dalam siklus. Qty bulan yang sudah ada wajib tetap diisi; versi sebelumnya tetap menjadi riwayat. Identitas SO lain tidak ikut diubah. Identitas yang sama dalam satu siklus ditolak saat tambah; gunakan Edit untuk melengkapinya.
 
-Admin dan Staff RMC dengan izin `import.manage` bisa menambah dan mengedit, sedangkan hapus tetap hanya Admin. Penyimpanan manual dicatat sebagai sumber SO beserta audit, langsung tercermin pada BOM Conversion, dan membatalkan preview lama pada siklus yang sama. Impor Excel tetap tersedia melalui **Import SO** atau **Import Excel**; revisi Excel tetap mengganti seluruh dataset SO pada bulan terpilih, termasuk SO yang sebelumnya diisi manual.
+Admin dan Staff RMC dengan izin `import.manage` bisa menambah dan mengedit, sedangkan hapus tetap hanya Admin. Penyimpanan manual dicatat sebagai sumber SO beserta audit, langsung tercermin pada BOM Conversion, dan membatalkan preview lama pada siklus yang sama. Impor Excel tersedia melalui pilihan **Import Excel** pada menu **Input SO**; revisi Excel tetap mengganti seluruh dataset SO pada bulan terpilih, termasuk SO yang sebelumnya diisi manual.
 
 Blade form berada langsung di `resources/views/sales-orders/create.blade.php` dan `edit.blade.php`; preview di `preview.blade.php`. Validasi berada di `app/Http/Requests/SalesOrderRequest.php`, sedangkan penyimpanan versi manual berada di `app/Services/SalesOrderManualService.php`.
+
+## Master Unit
+
+Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan status satuan. Admin dan Staff RMC memakai izin `master.manage`; Viewer dapat melihat daftar dengan izin `master.view`. Hapus hanya tersedia bagi Admin untuk unit yang belum dipakai BOM maupun riwayatnya. Kode unit yang sudah dipakai tidak dapat diganti; unit yang masih dipakai BOM aktif tidak dapat dinonaktifkan.
+
+Dropdown **UNIT** pada tambah/edit BOM memakai unit aktif. Kolom UNIT berada setelah RASIO NG pada tabel, detail, preview, template, export BOM, dan BOM Conversion. UNIT opsional agar BOM lama tetap dapat dibaca. Import dengan kolom UNIT memeriksa kode pada Master Unit; file lama tanpa kolom UNIT mempertahankan unit identitas BOM yang sudah ada. Kolom UNIT kosong pada file baru berarti mengosongkan unit.
+
+Jalankan `php artisan migrate` lalu `php artisan db:seed --class=UnitSeeder` pada instalasi yang sudah ada. Seeder menyediakan PCS, KG, M, L, dan SET tanpa menimpa perubahan unit yang sudah ada. BOM lama tidak diberi unit secara otomatis.
 
 ## Tampilan Data SO
 
@@ -120,17 +128,17 @@ Blade halaman berada di `resources/views/sales-orders/index.blade.php`, controll
 ## Penggunaan master BOM dan SO
 
 1. Import **master BOM terlebih dahulu** melalui Master data → Import BOM. Tidak perlu planning cycle, bulan, forecast, atau kebutuhan material bulanan.
-2. Gunakan 16 header identitas BOM pada template. Setiap relasi FG–material–SOURCE–supplier memiliki USE sendiri; satu FG boleh mempunyai banyak material. Seluruh nilai disimpan langsung pada baris BOM; tidak ada master FG, material, atau supplier terpisah.
+2. Gunakan 17 header identitas BOM pada template. Setiap relasi FG–material–SOURCE–supplier memiliki USE sendiri; satu FG boleh mempunyai banyak material. Seluruh nilai disimpan langsung pada baris BOM; tidak ada master FG, material, atau supplier terpisah.
 3. Preview menampilkan validasi dan perubahan atribut. Commit menambah atau memperbarui identitas yang ada. Relasi yang tidak ada di file tetap tersimpan; gunakan nonaktifkan pada master BOM untuk menghentikannya.
 4. Import SO dengan memilih **bulan forecast terlebih dahulu**, lalu siklus dan mode. Untuk satu bulan cukup pilih bulan forecast; bulan akhir mengikuti bulan yang sama. Bulan akhir lain dapat dipilih untuk rentang beberapa bulan. Matching tepat memakai `SO.Erp No = BOM.PART NO FG ERP`. FG harus mempunyai master BOM aktif; SO membaca ERP FG langsung dari baris BOM aktif. Customer Code dan Customer Name langsung mengikuti data sumber SO; tidak ada master customer terpisah.
 5. Kebutuhan seluruh material FG dihitung sebagai **jumlah qty SO FG/bulan × USE setiap relasi BOM**, kemudian dijumlahkan per material dan SOURCE.
-6. Setelah konfirmasi SO, buka **Sales order → BOM Conversion** atau tombol **Lihat BOM Conversion** pada detail batch. Tabel dan export Excel memakai 16 kolom BOM, lalu satu kolom hasil per bulan seperti Oct-26 sampai Feb-27. Setiap relasi BOM muncul sekali; qty SO dari ERP FG yang sama dijumlahkan per bulan sebelum dikalikan USE. Hasil mengikuti SO aktif serta master BOM terbaru.
+6. Setelah konfirmasi SO, buka **Sales order → BOM Conversion** atau tombol **Lihat BOM Conversion** pada detail batch. Tabel dan export Excel memakai 17 kolom BOM, lalu satu kolom hasil per bulan seperti Oct-26 sampai Feb-27. Setiap relasi BOM muncul sekali; qty SO dari ERP FG yang sama dijumlahkan per bulan sebelum dikalikan USE. Hasil mengikuti SO aktif serta master BOM terbaru.
 
 Gunakan worksheet pertama dengan header pada baris 1. SO memiliki tepat 7 kolom identitas: Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., dan Erp No. Template menambahkan kolom qty setelah Erp No untuk setiap bulan forecast yang dipilih. File wajib memuat qty untuk bulan tersebut. FG yang sama boleh muncul pada destination berbeda; kuantitasnya dijumlahkan untuk kebutuhan material.
 
 SO hanya memproses kolom bulan dalam rentang forecast yang dipilih, termasuk bulan akhirnya. Jika bulan akhir Februari 2027 sementara Excel memuat data hingga April 2027, kolom Maret dan April diabaikan dalam preview, validasi kuantitas, penyimpanan SO bulanan, dan BOM Conversion. Kolom bulan sebelum awal forecast juga diabaikan. Sel kosong, formula bermasalah, dan header duplikat pada bulan di luar rentang tidak menghambat impor; bulan terpilih tetap wajib lengkap dan valid. File asli serta seluruh nilai sumber tetap tersimpan untuk audit dan export sumber.
 
-Master BOM berlaku lintas bulan dan siklus hingga direvisi atau dinonaktifkan. Kolom bulan/FORECAST dari workbook BOM lama diabaikan dalam pembentukan master, tetapi seluruh nilai sumber tetap disimpan untuk audit dan export. Form manual menerima 16 kolom yang sama dengan template, dalam urutan yang sama. Nonaktifkan baris BOM untuk menghentikan pemakaiannya; import baru yang dikonfirmasi membentuk versi aktif baru.
+Master BOM berlaku lintas bulan dan siklus hingga direvisi atau dinonaktifkan. Kolom bulan/FORECAST dari workbook BOM lama diabaikan dalam pembentukan master, tetapi seluruh nilai sumber tetap disimpan untuk audit dan export. Form manual menerima 17 kolom yang sama dengan template, dalam urutan yang sama. Nonaktifkan baris BOM untuk menghentikan pemakaiannya; import baru yang dikonfirmasi membentuk versi aktif baru.
 
 Bulan SO dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099. Angka wajib valid dan tidak negatif; sel kosong bukan nol. Pada SNP, USE, dan RASIO NG BOM, koma atau titik diterima sebagai tanda desimal tanpa pemisah ribuan: `2,344` disimpan sebagai `2.344000`. Nilai dengan pemisah campuran ditolak. Kode dicocokkan persis setelah trim, termasuk kapitalisasi dan leading zero.
 
@@ -158,9 +166,9 @@ Hasil ditampilkan dan diekspor melalui BOM Conversion; tidak ada tabel hasil kon
 
 ## Database sesuai lingkup saat ini
 
-Modul aktif adalah SO, BOM, dan BOM Conversion. Data BOM disimpan dalam **satu tabel `bom_master`** dengan 16 kolom sumber: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, dan RASIO NG.
+Modul aktif adalah SO, BOM, dan BOM Conversion. Data BOM disimpan dalam **satu tabel `bom_master`** dengan 17 kolom sumber: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG, dan UNIT.
 
-ID, asal batch import, status aktif/versi, dan timestamps menjadi enam kolom teknis tambahan. Tidak ada tabel `customers`, `suppliers`, `part_fgs`, `materials`, `units`, `bom_items`, atau `bom_master_state`. Customer pada BOM tersimpan di `bom_master.customer`; kode/nama customer SO tersimpan langsung pada `sales_order_rows`. Periode, import, akun/role, dan audit tetap menjadi pendukung. Skema akhir memakai **15 migration dan 16 tabel termasuk `migrations`**.
+ID, asal batch import, status aktif/versi, dan timestamps menjadi enam kolom teknis tambahan. Tidak ada tabel `customers`, `suppliers`, `part_fgs`, `materials`, `bom_items`, atau `bom_master_state`. Customer pada BOM tersimpan di `bom_master.customer`; kode/nama customer SO tersimpan langsung pada `sales_order_rows`. Periode, import, akun/role, dan audit tetap menjadi pendukung. Skema akhir memakai **17 migration dan 17 tabel termasuk `migrations`**.
 
 Instalasi pada database kosong:
 
@@ -168,7 +176,7 @@ Instalasi pada database kosong:
 php artisan migrate --seed
 ```
 
-Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai sumber, ID, versi, dan timestamps. SO mempertahankan data sumber dan kuantitasnya; matching memakai ERP FG langsung tanpa foreign key ke tabel FG. Hasil conversion pada seluruh siklus tetap sama. Catatan migration lokal sudah sesuai 15 file yang aktif.
+Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai sumber, ID, versi, dan timestamps. SO mempertahankan data sumber dan kuantitasnya; matching memakai ERP FG langsung tanpa foreign key ke tabel FG. Hasil conversion pada seluruh siklus tetap sama. Skema ini dilanjutkan oleh dua migration Unit; total 17 migration aktif.
 
 `php scripts/backup-database.php` mencadangkan skema dan data MySQL ke `storage/app/private/backups`. Backup tidak disertakan dalam Git atau ZIP. Lihat [daftar migration](docs/migrations.md) untuk skema dan relasinya.
 
@@ -204,7 +212,7 @@ Per bagian tersedia `format:php`, `format:views`, dan `format:assets`. `format:c
 Jalankan `php scripts/check-bom-master.php` untuk regresi master BOM/SO menggunakan database SQLite di memori. Lengkapi dengan pemeriksaan operator berikut:
 
 - [ ] CRUD BOM Master, pencarian/filter/sort/pagination/export, Admin/Staff/Viewer.
-- [ ] Header tetap SO (7) dan BOM (16), kolom tambahan, leading zero, dan header asli pada export.
+- [ ] Header tetap SO (7) dan BOM (17), kolom tambahan, leading zero, dan header asli pada export.
 - [ ] Import BOM tanpa periode; upload SO terkunci sebelum periode dipilih.
 - [ ] Bulan SO lintas tahun; master BOM yang sama dipakai pada bulan/siklus berbeda.
 - [ ] Bulan/header wajib hilang, duplikasi baris, angka kosong/invalid, SOURCE invalid, referensi nonaktif.

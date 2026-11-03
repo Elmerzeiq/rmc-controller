@@ -1,6 +1,6 @@
 # Satu tabel BOM Master
 
-Data BOM disimpan pada **`bom_master`**. Enam belas kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG. Daftar nama kolom database tersedia pada [migration](migrations.md).
+Data BOM disimpan pada **`bom_master`**. Tujuh belas kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG, UNIT. Daftar nama kolom database tersedia pada [migration](migrations.md).
 
 FG, material, dan supplier disimpan sebagai teks pada baris BOM tersebut. Tidak ada tabel master terpisah atau ID relasi ke ketiganya. Satu FG boleh mempunyai banyak baris material dengan USE masing-masing. ERP FG, ERP material, SOURCE, dan supplier menentukan satu identitas komposisi. SOURCE/supplier berbeda tetap menjadi baris terpisah.
 
@@ -8,11 +8,17 @@ Enam kolom teknis menyimpan ID, batch import, versi/status aktif, dan waktu peru
 
 ## Import dan input manual
 
-Import dan form manual menggunakan tepat 16 kolom data. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
+Import dan form manual menggunakan tepat 17 kolom data. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
 
 SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh `2,344` disimpan sebagai `2.344000`. Angka negatif, pemisah campuran, atau lebih dari enam desimal ditolak. Kode mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi yang membingungkan ditolak pada validasi.
 
 Supplier/FG/material pada satu baris dapat direvisi melalui form BOM. Perubahan nama/kode hanya berlaku pada versi baris tersebut; baris lain mempertahankan nilai sumbernya. Perubahan supplier/SOURCE melalui file membentuk identitas lain, sehingga nonaktifkan identitas lama bila perubahan itu merupakan penggantian.
+
+## Unit material
+
+UNIT memakai kode aktif dari **Master data → Unit** dan disimpan pada `bom_master.unit` dengan foreign key ke `units.code`. Kolom ini boleh kosong untuk data lama. Template baru menambahkan UNIT setelah RASIO NG. File lama tanpa header UNIT tetap diterima dan mempertahankan unit BOM yang sudah ada; UNIT kosong pada file baru mengosongkan unit. Kode tidak terdaftar atau nonaktif ditolak saat preview dan commit.
+
+Master Unit menyimpan kode unik, nama, dan status aktif. Admin/Staff dapat menambah dan mengedit; Viewer hanya melihat. Kode yang sudah digunakan BOM atau riwayatnya tidak dapat diganti maupun dihapus. Unit yang dipakai BOM aktif tidak dapat dinonaktifkan. Penghapusan unit yang belum dipakai hanya untuk Admin. Perubahan unit dicatat pada audit dan membatalkan preview lama.
 
 ## Hapus BOM khusus Admin
 
@@ -24,7 +30,7 @@ Dialog konfirmasi menyebut FG, material, dan SOURCE yang dipilih. Backend memeri
 
 SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum upload. `SO.Erp No` harus persis cocok dengan `bom_master.part_no_fg_erp` pada baris aktif; tidak ada ID FG tambahan. ERP tanpa BOM aktif ditolak pada preview dan commit SO. Customer Code dan Customer Name SO langsung disimpan pada baris SO, tanpa tabel/opsi pembentukan master customer. CUSTOMER pada BOM tetap mengikuti nilai sumber BOM dan tidak ditimpa oleh import SO.
 
-Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu mengalikannya dengan USE setiap baris BOM. Tabel dan export menampilkan 16 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. RASIO NG dan SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
+Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu mengalikannya dengan USE setiap baris BOM. Tabel dan export menampilkan 17 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. RASIO NG dan SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
 
 Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 
@@ -32,6 +38,6 @@ Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan no
 
 Revision diambil dari ID audit terbaru dengan action `bom.master_changed`, sehingga tidak ada tabel `bom_master_state`. Penulisan memakai named lock MySQL dan transaksi. Preview SO/BOM mencatat revision dan diperiksa ulang sebelum commit; setelah master berubah, buat preview baru atau reprocess. Kegagalan commit membatalkan versi, audit, dan perubahan baris dalam transaksi yang sama.
 
-Database lokal telah dipindahkan setelah backup. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; hasil conversion seluruh siklus tetap sama. Tabel customer, supplier, FG, material, satuan, BOM items, dan state lama telah dihapus. Migration awal sekarang berjumlah 15 untuk 16 tabel total termasuk tabel teknis Laravel.
+Database lokal telah dipindahkan setelah backup. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; hasil conversion seluruh siklus tetap sama. Tabel customer, supplier, FG, material, BOM items, dan state lama telah dihapus. Dua migration tambahan membuat master `units` dan kolom `bom_master.unit`; total 17 migration dan 17 tabel termasuk tabel teknis Laravel.
 
 `php scripts/check-bom-master.php` memeriksa migration/rollback, import, versi manual, pencocokan ERP, perhitungan dan export, stale preview, transaksi, permission, serta halaman menggunakan SQLite di memori. Named lock MySQL pada pengujian ini diganti callback; pemeriksaan MySQL dilakukan terpisah.

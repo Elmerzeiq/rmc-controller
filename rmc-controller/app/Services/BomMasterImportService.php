@@ -78,6 +78,11 @@ class BomMasterImportService
             }
             $seen[$key] = $row['line'];
             $old = $existing[$key] ?? null;
+            // Legacy workbooks without UNIT retain the unit already assigned to this identity.
+            $values['unit'] = array_key_exists('unit', $values)
+                ? ($values['unit'] === null ? null : strtoupper($values['unit']))
+                : $old?->unit;
+            $errors = [...$errors, ...$this->master->unitErrors($values['unit'])];
             $before = $old ? collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all() : null;
             if (! $errors) {
                 $valid++;

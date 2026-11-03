@@ -1,17 +1,13 @@
 @extends('layouts.app')
-@section('title', 'Import SO')
+@section('title', 'Input SO')
 @section('content')
     <x-page-header
-        title="Import SO"
-        section="Data sumber"
-        subtitle="Pilih bulan forecast terlebih dahulu, lalu unggah SO dan periksa preview."
+        title="Input SO"
+        section="Data SO"
+        subtitle="Import Excel: pilih bulan forecast, lalu unggah SO dan periksa preview."
     >
-        <a class="btn btn-light" href="{{ route('sales-orders.create', request('cycle') ? ['cycle' => request('cycle')] : []) }}">
-            <i class="bi bi-pencil-square"></i>
-            Input manual
-        </a>
         @can('import.view')
-            <a class="btn btn-light" href="{{ route('sales-orders.index') }}">
+            <a class="btn btn-light" href="{{ route('sales-orders.index', request('cycle') ? ['cycle' => request('cycle')] : []) }}">
                 <i class="bi bi-table"></i>
                 Data SO
             </a>
@@ -27,6 +23,8 @@
             Riwayat import
         </a>
     </x-page-header>
+
+    <x-so-input-method active="import" :cycle-id="old('planning_cycle_id', request('cycle'))" />
 
     <form
         method="POST"
@@ -173,11 +171,7 @@
                         Kolom qty ditambahkan setelah Erp No untuk setiap bulan forecast yang dipilih.
                         Unduh template setelah memilih bulan, lalu isi qty FG pada kolom bulan tersebut.
                     </p>
-                    <a class="btn btn-light" href="{{ route('sales-orders.create', request('cycle') ? ['cycle' => request('cycle')] : []) }}">
-            <i class="bi bi-pencil-square"></i>
-            Input manual
-        </a>
-        @can('import.view')
+                    @can('import.view')
                         <p class="small">
                             Setelah konfirmasi import, buka
                             <a href="{{ route('bom-conversion.index') }}">BOM Conversion</a>

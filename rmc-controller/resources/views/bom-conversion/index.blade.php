@@ -166,7 +166,7 @@
             Setiap baris mengikuti satu relasi material BOM. Qty SO dengan ERP FG yang sama dijumlahkan per bulan, lalu
             dikalikan USE. Kolom bulan langsung berisi kebutuhan material hasil konversi. Hasil memakai SO aktif dan
             master BOM terbaru; revisi otomatis tercermin di sini. Tanda — berarti data SO bulan tersebut belum
-            tersedia. Tabel dan export Excel memakai 16 kolom BOM diikuti satu kolom hasil per bulan forecast.
+            tersedia. Tabel dan export Excel memakai 17 kolom BOM diikuti satu kolom hasil per bulan forecast.
         </div>
     @endif
 @endsection

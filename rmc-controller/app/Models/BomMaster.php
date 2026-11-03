@@ -25,6 +25,7 @@ class BomMaster extends DomainModel
         'snp',
         'use',
         'rasio_ng',
+        'unit',
         'import_batch_id',
         'is_current',
         'is_active',
@@ -44,6 +45,11 @@ class BomMaster extends DomainModel
     public function scopeCurrentMaster(Builder $query): Builder
     {
         return $query->where('is_current', true)->where('is_active', true);
+    }
+
+    public function unitDefinition()
+    {
+        return $this->belongsTo(Unit::class, 'unit', 'code');
     }
 
     public function batch()

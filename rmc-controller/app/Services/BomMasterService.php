@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
+use App\Models\Unit;
 use Illuminate\Validation\ValidationException;
 
 class BomMasterService
@@ -61,6 +62,15 @@ class BomMasterService
         return $errors;
     }
 
+    public function unitErrors(?string $code): array
+    {
+        if ($code !== null && ! Unit::active()->where('code', $code)->exists()) {
+            return ["UNIT '$code' belum terdaftar atau nonaktif. Tambahkan atau aktifkan melalui Master data > Unit."];
+        }
+
+        return [];
+    }
+
     public function values(array $data): array
     {
         $fields = [];
@@ -80,8 +90,9 @@ class BomMasterService
         if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {
             $errors[] = 'SOURCE harus LOCAL atau IMPORT.';
         }
+        $fields['unit'] = isset($fields['unit']) ? strtoupper($fields['unit']) : null;
         $references = $this->caseReferences();
-        $errors = [...$errors, ...$this->caseErrors($fields, $references)];
+        $errors = [...$errors, ...$this->caseErrors($fields, $references), ...$this->unitErrors($fields['unit'])];
         if ($errors) {
             throw ValidationException::withMessages(['bom' => $errors]);
         }
