@@ -18,6 +18,13 @@
                 Data SO
             </a>
             <a
+                class="btn btn-light"
+                href="{{ route('material-accumulation.index', [...request()->only('period', 'source'), 'cycle' => $cycle->id]) }}"
+            >
+                <i class="bi bi-collection"></i>
+                Akumulasi Material
+            </a>
+            <a
                 class="btn btn-primary"
                 href="{{ route('bom-conversion.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"
             >

@@ -2602,6 +2602,7 @@ try {
 
     require __DIR__.'/checks/units.php';
     require __DIR__.'/checks/so-upsert.php';
+    require __DIR__.'/checks/material-accumulation.php';
 
     // Exercise all supported pages against the reduced schema, including an empty cycle.
     auth()->guard('web')->setUser($user->fresh());

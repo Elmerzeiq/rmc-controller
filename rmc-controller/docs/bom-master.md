@@ -34,6 +34,12 @@ Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bul
 
 Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 
+## Akumulasi Material
+
+Menu **Sales order → Akumulasi Material** menjumlahkan hasil BOM Conversion seluruh FG per PART NO ERP, SOURCE, dan UNIT pada setiap bulan. Supplier dan FG yang berbeda dapat berkontribusi pada kelompok material yang sama. SOURCE LOCAL/IMPORT serta satuan yang berbeda tetap dipisahkan; unit kosong membentuk kelompok tersendiri.
+
+Hasil dihitung dari seluruh baris konversi sebelum pagination. Filter siklus, bulan, SOURCE, dan pencarian kode material tersedia bersama export Excel seluruh hasil filter. Revisi SO atau perubahan master BOM langsung tercermin saat halaman dibuka. Perhitungan memakai hasil konversi yang sudah dikalikan USE, kemudian dijumlahkan dengan presisi enam desimal. Bulan tanpa data tetap kosong dan qty nol tetap nol.
+
 ## Revision dan riwayat
 
 Revision diambil dari ID audit terbaru dengan action `bom.master_changed`, sehingga tidak ada tabel `bom_master_state`. Penulisan memakai named lock MySQL dan transaksi. Preview SO/BOM mencatat revision dan diperiksa ulang sebelum commit; setelah master berubah, buat preview baru atau reprocess. Kegagalan commit membatalkan versi, audit, dan perubahan baris dalam transaksi yang sama.

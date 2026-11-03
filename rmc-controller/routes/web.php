@@ -73,6 +73,9 @@ Route::middleware('auth')->group(function () {
     Route::get('bom-conversion', [C\BomConversionController::class, 'index'])
         ->middleware('can:import.view')
         ->name('bom-conversion.index');
+    Route::get('material-accumulation', [C\MaterialAccumulationController::class, 'index'])
+        ->middleware('can:import.view')
+        ->name('material-accumulation.index');
     Route::prefix('imports/so')
         ->name('imports.so.')
         ->group(function () {

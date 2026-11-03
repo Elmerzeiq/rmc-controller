@@ -36,6 +36,7 @@
                             ['sales-orders.index', 'import.view', 'table', 'Data SO'],
                             ['sales-orders.create', 'import.manage', 'file-earmark-plus', 'Input SO'],
                             ['bom-conversion.index', 'import.view', 'diagram-3', 'BOM Conversion'],
+                            ['material-accumulation.index', 'import.view', 'collection', 'Akumulasi Material'],
                             ['imports.so.history', 'import.view', 'clock-history', 'Riwayat SO'],
                         ],
                     ],

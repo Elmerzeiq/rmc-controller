@@ -1,0 +1,159 @@
+@extends('layouts.app')
+@section('title', 'Akumulasi Material')
+@section('content')
+    <x-page-header
+        title="Akumulasi Material"
+        section="Sales order"
+        subtitle="Total kebutuhan material per bulan dari seluruh FG pada planning cycle terpilih."
+    >
+        @if ($cycle)
+            <a
+                class="btn btn-light"
+                href="{{ route('bom-conversion.index', [...request()->only('period', 'source'), 'cycle' => $cycle->id]) }}"
+            >
+                <i class="bi bi-diagram-3"></i>
+                BOM Conversion
+            </a>
+            <a
+                class="btn btn-primary"
+                href="{{ route('material-accumulation.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"
+            >
+                <i class="bi bi-download"></i>
+                Export Excel
+            </a>
+        @endif
+    </x-page-header>
+    <div class="card mb-4">
+        <form class="filter-bar border-0" method="GET" action="{{ route('material-accumulation.index') }}">
+            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+            <div>
+                <label class="form-label" for="period">Bulan forecast</label>
+                <select class="form-select" name="period" id="period">
+                    <option value="">Semua bulan dalam siklus</option>
+                    @foreach ($periods as $period)
+                        <option value="{{ $period->id }}" @selected(request('period') == $period->id)>
+                            {{ $period->month->translatedFormat('F Y') }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="source">SOURCE</label>
+                <select class="form-select" name="source" id="source">
+                    <option value="">LOCAL & IMPORT</option>
+                    @foreach (['LOCAL', 'IMPORT'] as $value)
+                        <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="filter-grow">
+                <label class="form-label" for="q">PART NO ERP</label>
+                <input
+                    class="form-control"
+                    name="q"
+                    id="q"
+                    value="{{ request('q') }}"
+                    placeholder="Cari kode material ERP"
+                />
+            </div>
+            <button class="btn btn-primary" type="submit">Tampilkan</button>
+            <a
+                class="btn btn-light"
+                href="{{ route('material-accumulation.index', $cycle ? ['cycle' => $cycle->id] : []) }}"
+            >
+                Reset filter
+            </a>
+        </form>
+    </div>
+    @if (!$cycle)
+        <div class="card">
+            <x-empty-state
+                icon="collection"
+                title="Belum ada planning cycle"
+                message="Import SO dan konfirmasi penyimpanannya untuk melihat akumulasi material."
+            />
+        </div>
+    @else
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-xl-3">
+                <x-summary-card label="Material ERP" :value="$summary['materials']" icon="layers" />
+            </div>
+            <div class="col-sm-6 col-xl-3">
+                <x-summary-card label="Kelompok material" :value="$summary['groups']" icon="collection" />
+            </div>
+            <div class="col-sm-6 col-xl-3">
+                <x-summary-card label="Baris BOM dihitung" :value="$summary['bom_rows']" icon="diagram-3" />
+            </div>
+            <div class="col-sm-6 col-xl-3">
+                <x-summary-card label="Bulan forecast" :value="$selectedPeriods->count()" icon="calendar3" />
+            </div>
+        </div>
+        @if ($coverage['unmatched']->isNotEmpty())
+            <x-alert type="warning">
+                <strong>{{ $coverage['unmatched']->count() }} ERP FG SO belum memiliki BOM aktif yang cocok.</strong>
+                Lengkapi master BOM untuk menghitung kebutuhan materialnya:
+                {{ $coverage['unmatched']->take(10)->join(', ') }}{{ $coverage['unmatched']->count() > 10 ? ' ...' : '' }}.
+            </x-alert>
+        @endif
+        @if ($coverage['missing_period_ids'])
+            <x-alert type="info">
+                SO belum tersedia untuk bulan {{
+                    $periods
+                        ->whereIn('id', $coverage['missing_period_ids'])
+                        ->map(fn($period) => $period->month->translatedFormat('F Y'))
+                        ->join(', ')
+                }}.
+            </x-alert>
+        @endif
+        <div class="card">
+            <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
+                <span>Total kebutuhan material · {{ $cycle->name }}</span>
+                <span class="small text-secondary">Akumulasi per PART NO ERP, SOURCE, dan UNIT</span>
+            </div>
+            @if ($rows->count())
+                <x-table data-material-accumulation-table>
+                    <thead>
+                        <tr>
+                            <th>PART NO ERP</th>
+                            <th>SOURCE</th>
+                            <th>UNIT</th>
+                            <th class="numeric">Jumlah FG</th>
+                            @foreach ($selectedPeriods as $period)
+                                <th class="numeric">{{ $period->month->format('M-y') }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($rows as $row)
+                            <tr>
+                                <td class="code fw-semibold">
+                                    <a href="{{ route('bom-conversion.index', ['cycle' => $cycle->id, 'period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
+                                        {{ $row['part_no_erp'] }}
+                                    </a>
+                                </td>
+                                <td><x-status-badge :status="$row['source']" /></td>
+                                <td>{{ $row['unit'] ?? '—' }}</td>
+                                <td class="numeric">{{ number_format($row['fg_count']) }}</td>
+                                @foreach ($selectedPeriods as $period)
+                                    <td class="numeric fw-bold">@number($row['months'][$period->id])</td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </x-table>
+                <x-pagination :records="$rows" />
+            @else
+                <x-empty-state
+                    icon="collection"
+                    title="Belum ada akumulasi material untuk pilihan ini"
+                    message="Pastikan SO sudah dikonfirmasi, master BOM aktif cocok, dan filter sesuai data."
+                />
+            @endif
+        </div>
+        <div class="panel-note mt-3">
+            Hasil BOM Conversion dari seluruh FG dijumlahkan per PART NO ERP pada setiap bulan.
+            SOURCE dan UNIT yang berbeda tetap dipisahkan. Klik kode material untuk melihat rincian BOM Conversion.
+            Tanda — berarti belum ada data pada bulan tersebut; qty nol tetap ditampilkan sebagai nol.
+        </div>
+    @endif
+@endsection

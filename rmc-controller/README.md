@@ -105,6 +105,10 @@ Admin dan Staff RMC dengan izin `import.manage` bisa menambah dan mengedit, seda
 
 Blade form berada langsung di `resources/views/sales-orders/create.blade.php` dan `edit.blade.php`; preview di `preview.blade.php`. Validasi berada di `app/Http/Requests/SalesOrderRequest.php`, sedangkan penyimpanan versi manual berada di `app/Services/SalesOrderManualService.php`.
 
+## Akumulasi Material
+
+Buka **Sales order → Akumulasi Material** untuk melihat total kebutuhan per PART NO ERP dan bulan dari seluruh FG. Baris dengan PART NO ERP, SOURCE, dan UNIT yang sama dijumlahkan. LOCAL/IMPORT dan satuan yang berbeda tetap dipisahkan. Filter siklus, bulan, SOURCE, pencarian material, pagination, dan export Excel mengikuti data SO aktif dan BOM terbaru. Jumlah dihitung sebelum pagination sehingga kontribusi dari seluruh halaman ikut masuk.
+
 ## Master Unit
 
 Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan status satuan. Admin dan Staff RMC memakai izin `master.manage`; Viewer dapat melihat daftar dengan izin `master.view`. Hapus hanya tersedia bagi Admin untuk unit yang belum dipakai BOM maupun riwayatnya. Kode unit yang sudah dipakai tidak dapat diganti; unit yang masih dipakai BOM aktif tidak dapat dinonaktifkan.

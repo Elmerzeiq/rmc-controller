@@ -1,3 +1,12 @@
+# Verifikasi Akumulasi Material - 3 November 2026
+
+- `php scripts/check-bom-master.php`: **513 pemeriksaan lulus** pada SQLite `:memory:`, tanpa perubahan database operasional.
+- Akumulasi menjumlahkan kebutuhan material per PART NO ERP, SOURCE, UNIT, dan bulan dari seluruh FG yang sesuai, termasuk kontribusi lintas halaman pemrosesan.
+- Pemeriksaan mencakup filter, pagination, ekspor seluruh hasil filter, pemisahan SOURCE dan UNIT, qty nol, bulan kosong, perubahan SO/BOM, serta hak akses baca dan ekspor.
+- Semua data pengujian sintetis. Fitur membaca SO dan BOM aktif tanpa menambah tabel atau migration.
+
+---
+
 # Verifikasi tambah/perbarui SO — 3 November 2026
 
 - `php scripts/check-bom-master.php`: **488 pemeriksaan lulus** pada SQLite `:memory:`, tanpa perubahan database operasional.
