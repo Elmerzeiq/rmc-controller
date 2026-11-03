@@ -13,13 +13,6 @@
 <body>
     <div class="sidebar-overlay"></div>
     <aside class="sidebar" aria-label="Navigasi utama">
-        <a class="brand" href="{{ route('dashboard') }}">
-            <span class="brand-symbol"><i class="bi bi-boxes"></i></span>
-            <span>
-                <strong>RMC Control</strong>
-                <small>MATERIAL PLANNING</small>
-            </span>
-        </a>
         <nav class="sidebar-scroll">
             @php
                 $navigation = [
