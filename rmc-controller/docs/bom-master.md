@@ -8,11 +8,13 @@ Enam kolom teknis menyimpan ID, batch import, versi/status aktif, dan waktu peru
 
 ## Import dan input manual
 
-Import dan form manual menggunakan tepat 17 kolom data. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
+Import dan form manual menggunakan 16 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
 
 SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh `2,344` disimpan sebagai `2.344000`. Angka negatif, pemisah campuran, atau lebih dari enam desimal ditolak. Kode mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi yang membingungkan ditolak pada validasi.
 
 Supplier/FG/material pada satu baris dapat direvisi melalui form BOM. Perubahan nama/kode hanya berlaku pada versi baris tersebut; baris lain mempertahankan nilai sumbernya. Perubahan supplier/SOURCE melalui file membentuk identitas lain, sehingga nonaktifkan identitas lama bila perubahan itu merupakan penggantian.
+
+VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung dari SO yang sudah disimpan dan masih memiliki qty aktif pada planning cycle terpilih. Kecocokan PART NO FG ERP dengan SO.Erp No menghasilkan **OK** pada seluruh baris material FG tersebut; tanpa kecocokan menghasilkan **CEK**. Qty nol tetap dianggap data SO. Preview yang belum dikonfirmasi, SO tersisih, SO terhapus, dan SO siklus lain tidak membuat status menjadi OK. Jika siklus tidak dipilih, tampilan memakai siklus aktif terbaru yang tersedia.
 
 ## Unit material
 

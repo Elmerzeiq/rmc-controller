@@ -16,7 +16,7 @@ class BomRequest extends BaseRequest
     public function rules(): array
     {
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
-        foreach (ExcelHeaderMapper::BOM as $field) {
+        foreach (ExcelHeaderMapper::bomInputFields() as $field) {
             $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
             $rules[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
                 ? [$required ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6']

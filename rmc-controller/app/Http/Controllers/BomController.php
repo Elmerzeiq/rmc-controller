@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\BomRequest;
 use App\Http\Requests\RevisionCommitRequest;
 use App\Models\BomMaster;
+use App\Models\PlanningCycle;
 use App\Models\Unit;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
@@ -23,7 +24,9 @@ class BomController extends Controller
             'q' => 'nullable|string|max:255',
             'active' => 'nullable|in:0,1',
         ]);
-        $masterRevision = app(BomMasterService::class)->revision();
+        ['cycles' => $cycles, 'cycle' => $cycle] = $this->soValidationContext($request);
+        $master = app(BomMasterService::class);
+        $masterRevision = $master->revision();
         $query = BomMaster::query()->search($request->q, ['part_no_fg_erp', 'part_no_erp', 'customer', 'supplier_raw']);
         if ($request->active === '0') {
             $query->where(fn ($q) => $q->where('is_current', false)->orWhere('is_active', false));
@@ -37,16 +40,16 @@ class BomController extends Controller
             return $exports->download(
                 'master-bom',
                 array_keys(ExcelHeaderMapper::BOM),
-                $query
-                    ->orderBy('id')
-                    ->get()
+                $master->withSoValidation($query->orderBy('id')->get(), $cycle)
                     ->map(fn ($item) => array_map(fn ($field) => $item->$field, array_values(ExcelHeaderMapper::BOM))),
                 [13, 14, 15],
             );
         }
         $records = $query->orderBy('part_no_fg_erp')->orderBy('part_no_erp')->paginate(15)->withQueryString();
 
-        return view('master.bom.index', compact('records', 'masterRevision'));
+        $records->setCollection($master->withSoValidation($records->getCollection(), $cycle));
+
+        return view('master.bom.index', compact('records', 'masterRevision', 'cycles', 'cycle'));
     }
 
     public function create()
@@ -64,9 +67,11 @@ class BomController extends Controller
     public function show(BomMaster $bom)
     {
         $masterRevision = app(BomMasterService::class)->revision();
+        ['cycle' => $cycle] = $this->soValidationContext(request());
         $bom->load('batch');
+        app(BomMasterService::class)->withSoValidation([$bom], $cycle);
 
-        return view('master.bom.show', compact('bom', 'masterRevision'));
+        return view('master.bom.show', compact('bom', 'masterRevision', 'cycle'));
     }
 
     public function destroy(Request $request, BomMaster $bom, BomManagementService $service)
@@ -126,6 +131,17 @@ class BomController extends Controller
         return redirect()
             ->route('bom.show', $item)
             ->with('success', 'Master BOM tersimpan dan berlaku untuk seluruh siklus.');
+    }
+
+    private function soValidationContext(Request $request): array
+    {
+        $request->validate(['cycle' => 'nullable|integer|exists:planning_cycles,id']);
+        $cycles = PlanningCycle::orderByDesc('id')->get();
+        $cycle = $request->filled('cycle')
+            ? $cycles->firstWhere('id', $request->integer('cycle'))
+            : $cycles->firstWhere('is_active', true) ?? $cycles->first();
+
+        return compact('cycles', 'cycle');
     }
 
     private function formData(?BomMaster $bom = null): array

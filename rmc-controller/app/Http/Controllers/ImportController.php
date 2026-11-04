@@ -132,7 +132,7 @@ abstract class ImportController extends Controller
     public function template(Request $request, PlanningPeriodService $periods, ReportExportService $exports)
     {
         if ($this->type === 'BOM') {
-            return $exports->download('template-master-BOM', array_keys(ExcelHeaderMapper::BOM), []);
+            return $exports->download('template-master-BOM', array_keys(ExcelHeaderMapper::bomInputFields()), []);
         }
         if ($this->type === 'SO' && ! $request->filled('end_month')) {
             $request->merge(['end_month' => $request->input('base_month')]);

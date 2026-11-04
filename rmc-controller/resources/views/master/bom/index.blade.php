@@ -18,6 +18,7 @@
     </x-page-header>
     <div class="card">
         <form method="GET" class="filter-bar">
+            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
             <div>
                 <label class="form-label" for="source">SOURCE</label>
                 <select class="form-select" id="source" name="source">
@@ -64,7 +65,7 @@
                                     <td
                                         class="{{ in_array($field, ['part_no_fg_erp', 'part_no_erp']) ? 'code fw-semibold' : '' }}"
                                     >
-                                        @if ($field === 'source')
+                                        @if (in_array($field, ['source', 'validasi_so'], true))
                                             <x-status-badge :status="$bom->$field" />
                                         @else
                                             {{ $bom->$field ?? '—' }}
@@ -73,7 +74,7 @@
                                 @endforeach
                                 <td>
                                     <div class="d-flex gap-1">
-                                        <a class="btn btn-light btn-sm" href="{{ route('bom.show', $bom) }}">Detail</a>
+                                        <a class="btn btn-light btn-sm" href="{{ route('bom.show', ['bom' => $bom, 'cycle' => $cycle?->id]) }}">Detail</a>
                                         @can('master.manage')
                                             @if ($bom->is_current && $bom->is_active)
                                                 <a class="btn btn-light btn-sm" href="{{ route('bom.edit', $bom) }}">
@@ -113,12 +114,14 @@
             <x-empty-state
                 icon="diagram-3"
                 title="Belum ada master BOM pada filter ini"
-                message="Import atau input 17 kolom BOM untuk menyiapkan kebutuhan material."
+                message="Import atau input data BOM untuk menyiapkan kebutuhan material."
             />
         @endif
     </div>
     <div class="panel-note mt-3">
         Kebutuhan material dihitung dari qty SO × USE, lalu dijumlahkan per material dan SOURCE. BOM tidak perlu diimpor
         ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua siklus.
+        VALIDASI SO otomatis: OK jika FG memiliki SO aktif pada siklus {{ $cycle?->name ?? 'yang dipilih' }},
+        CEK jika belum ada. Semua baris material dengan PART NO FG ERP yang sama mengikuti status FG tersebut.
     </div>
 @endsection

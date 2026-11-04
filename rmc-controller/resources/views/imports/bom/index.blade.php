@@ -31,7 +31,8 @@
             <x-card title="Panduan BOM">
                 <ul class="small ps-3 mb-0">
                     <li>Gunakan worksheet pertama, header pada baris 1.</li>
-                    <li>Gunakan 17 kolom sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
+                    <li>Gunakan 16 kolom input sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
+                    <li>VALIDASI SO dihitung otomatis per FG dan siklus. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
                     <li>Satu FG boleh memiliki banyak baris material dengan USE masing-masing.</li>
                     <li>
                         SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh: 2,344

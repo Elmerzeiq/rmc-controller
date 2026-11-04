@@ -66,7 +66,6 @@ class BomConversionService
                         'bom.model_code',
                         'bom.part_no_fg',
                         'bom.part_no_fg_erp',
-                        'bom.validasi_so',
                         'bom.source',
                         'bom.supplier_raw',
                         'bom.status',
@@ -97,6 +96,7 @@ class BomConversionService
         $bom = BomMaster::whereIn('id', $items->pluck('bom_id')->unique())
             ->get()
             ->keyBy('id');
+        $bom = app(BomMasterService::class)->withSoValidation($bom, $cycle);
         $orders = $this->orders($cycle, $periodIds)
             ->whereIn('so.erp_no', $bom->pluck('part_no_fg_erp')->unique())
             ->select('so.id');

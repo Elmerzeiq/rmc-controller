@@ -1,14 +1,21 @@
 <?php
 
 use App\Http\Controllers\BomConversionController;
+use App\Http\Requests\BomRequest;
+use App\Models\BomMaster;
 use App\Models\ImportBatch;
+use App\Models\PlanningCycle;
+use App\Models\SalesOrderRow;
 use App\Services\BomConversionService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
+use App\Services\PlanningPeriodService;
 use App\Services\ReportExportService;
 use App\Services\SalesOrderDataService;
+use App\Services\SalesOrderManagementService;
+use App\Services\SalesOrderManualService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -288,5 +295,204 @@ try {
 } finally {
     DB::rollBack();
     $app->instance('env', $upsertEnvironment);
+    auth()->guard('web')->setUser($user->fresh());
+}
+
+// Automatic VALIDASI SO is checked per FG and selected cycle, without new schema.
+$soAutoEnvironment = $app->environment();
+$soAutoRequest = app('request');
+$app->instance('env', 'testing');
+DB::beginTransaction();
+try {
+    auth()->guard('web')->setUser($user->fresh());
+    $soAutoMaster = app(BomMasterService::class);
+    $soAutoImports = app(ImportService::class);
+    $soAutoPrefix = 'TEST-AUTO-VALIDATION-';
+    $soAutoFgA = $soAutoPrefix.'A';
+    $soAutoFgB = $soAutoPrefix.'B';
+    $soAutoInput = ExcelHeaderMapper::bomInputFields();
+    $soAutoBomValues = [];
+    foreach ([$soAutoFgA => 7, $soAutoFgB => 10] as $fg => $count) {
+        for ($i = 1; $i <= $count; $i++) {
+            $values = [
+                'part_no_fg_erp' => $fg, 'part_no_erp' => $fg.'-MAT-'.$i,
+                'source' => 'LOCAL', 'use' => '1', 'supplier_raw' => 'TEST-AUTO-SUPPLIER',
+            ];
+            $soAutoBomValues[] = array_map(fn ($field) => $values[$field] ?? null, array_values($soAutoInput));
+        }
+    }
+    $soAutoBomPreview = $soAutoImports->preview('BOM', [], $workbook(array_keys($soAutoInput), $soAutoBomValues));
+    $check(
+        count($soAutoInput) === 16 && ! in_array('validasi_so', $soAutoInput, true) &&
+            $soAutoBomPreview->status === 'preview',
+        'BOM input must accept sixteen columns without a manual VALIDASI SO value.',
+    );
+    $soAutoImports->commit($soAutoBomPreview);
+    $soAutoCycleA = PlanningCycle::create([
+        'name' => 'Automatic validation A', 'base_month' => '2037-06-01', 'end_month' => '2037-06-01',
+        'created_by' => $user->id, 'is_active' => true,
+    ]);
+    $soAutoCycleB = PlanningCycle::create([
+        'name' => 'Automatic validation B', 'base_month' => '2037-06-01', 'end_month' => '2037-06-01',
+        'created_by' => $user->id, 'is_active' => true,
+    ]);
+    foreach ([$soAutoCycleA, $soAutoCycleB] as $cycleForValidation) {
+        app(PlanningPeriodService::class)->extend($cycleForValidation, ['2037-06-01']);
+    }
+    $soAutoItems = fn () => BomMaster::currentMaster()
+        ->whereIn('part_no_fg_erp', [$soAutoFgA, $soAutoFgB])->get();
+    $soAutoStatuses = fn ($cycleForValidation) => $soAutoMaster->withSoValidation($soAutoItems(), $cycleForValidation);
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'CEK')->count() === 17 &&
+            $soAutoStatuses(null)->where('validasi_so', 'CEK')->count() === 17,
+        'All seven plus ten BOM rows must start at CEK when no active SO or selected cycle exists.',
+    );
+    $soAutoRow = fn ($fg, $qty) => [
+        'TEST-AUTO-CUSTOMER', 'Synthetic customer', 'TEST-DESTINATION',
+        'Synthetic model', 'TEST-MODEL', 'PART-'.$fg, $fg, $qty,
+    ];
+    $soAutoHeaders = [...array_keys(ExcelHeaderMapper::SO), 'Jun-37'];
+    $soAutoData = [
+        'mode' => 'upsert', 'planning_cycle_id' => $soAutoCycleA->id,
+        'base_month' => '2037-06', 'end_month' => '2037-06',
+    ];
+    $soAutoSoPreview = $soAutoImports->preview(
+        'SO', $soAutoData, $workbook($soAutoHeaders, [$soAutoRow($soAutoFgA, 0)]),
+    );
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'CEK')->count() === 17,
+        'An uncommitted SO preview must not turn VALIDASI SO into OK.',
+    );
+    $soAutoImports->commit($soAutoSoPreview);
+    $soAutoResult = $soAutoStatuses($soAutoCycleA);
+    $check(
+        $soAutoResult->where('part_no_fg_erp', $soAutoFgA)->where('validasi_so', 'OK')->count() === 7 &&
+            $soAutoResult->where('part_no_fg_erp', $soAutoFgB)->where('validasi_so', 'CEK')->count() === 10,
+        'One saved FG must mark all seven material rows OK while the other ten remain CEK.',
+    );
+    $check(
+        $soAutoStatuses($soAutoCycleB)->where('validasi_so', 'CEK')->count() === 17,
+        'SO in another cycle must never set the selected cycle status to OK.',
+    );
+    $check(
+        BomMaster::whereIn('part_no_fg_erp', [$soAutoFgA, $soAutoFgB])
+            ->whereNotNull('validasi_so')->count() === 0,
+        'Automatic validation must be calculated on read without persisting a stale status in BOM.',
+    );
+    $soAutoLegacyValues = [
+        'part_no_fg_erp' => $soAutoFgB, 'part_no_erp' => $soAutoFgB.'-MAT-1',
+        'source' => 'LOCAL', 'supplier_raw' => 'TEST-AUTO-SUPPLIER', 'use' => '1',
+        'validasi_so' => str_repeat('OK', 300),
+    ];
+    $soAutoLegacyPreview = $soAutoImports->preview('BOM', [], $workbook(
+        array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => $soAutoLegacyValues[$field] ?? null, array_values(ExcelHeaderMapper::BOM))],
+    ));
+    $check(
+        $soAutoLegacyPreview->status === 'preview' &&
+            $soAutoLegacyPreview->rows()->first()->normalized_values['validasi_so'] === null &&
+            in_array('VALIDASI SO', $soAutoLegacyPreview->summary['ignored_headers'], true),
+        'Legacy Excel validation values must be archived and ignored, including invalid manual status text.',
+    );
+    $check(
+        ! array_key_exists('validasi_so', (new BomRequest)->rules()) &&
+            $soAutoMaster->values($soAutoLegacyValues)['validasi_so'] === null,
+        'Manual requests and service writes must not accept a caller-provided VALIDASI SO.',
+    );
+
+    $soAutoHttp = function ($uri, $parameters = []) use ($httpKernel) {
+        return $httpKernel->handle(Request::create(
+            $uri, 'GET', $parameters, [], [], ['HTTP_ACCEPT' => 'application/json'],
+        ));
+    };
+    $soAutoShown = [];
+    foreach ([1, 2] as $pageNumber) {
+        $response = $soAutoHttp('/bom', ['cycle' => $soAutoCycleA->id, 'q' => $soAutoPrefix, 'page' => $pageNumber]);
+        $check($response->getStatusCode() === 200, 'Master BOM validation pages must render.');
+        $dom = new DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new DOMXPath($dom);
+        foreach ($xpath->query('//*[@data-bom-master-table]//tbody/tr/td[7]') as $cell) {
+            $soAutoShown[] = trim($cell->textContent);
+        }
+        $check(
+            $xpath->query('//select[@name="cycle"]/option[@selected and @value="'.$soAutoCycleA->id.'"]')->length === 1,
+            'Master BOM must show the selected validation cycle.',
+        );
+    }
+    $check(
+        array_count_values($soAutoShown) === ['OK' => 7, 'CEK' => 10],
+        'Computed OK and CEK badges must stay consistent across pagination.',
+    );
+    $soAutoFirstBom = $soAutoItems()->firstWhere('part_no_fg_erp', $soAutoFgA);
+    foreach (['/bom/create', '/bom/'.$soAutoFirstBom->id.'/edit'] as $uri) {
+        $response = $soAutoHttp($uri);
+        $check(
+            $response->getStatusCode() === 200 && ! str_contains($response->getContent(), 'name="validasi_so"'),
+            'BOM create and edit must not contain a manual VALIDASI SO input.',
+        );
+    }
+    $response = $soAutoHttp('/bom/'.$soAutoFirstBom->id, ['cycle' => $soAutoCycleA->id]);
+    $check(
+        $response->getStatusCode() === 200 && str_contains($response->getContent(), '>OK</span>'),
+        'BOM detail must use the same computed status as the selected cycle.',
+    );
+    $response = $soAutoHttp('/bom', [
+        'cycle' => $soAutoCycleA->id, 'q' => $soAutoPrefix, 'export' => 1,
+    ]);
+    ob_start();
+    $response->sendContent();
+    $soAutoExportPath = $temp.'/automatic-so-validation.xlsx';
+    file_put_contents($soAutoExportPath, ob_get_clean());
+    $book = IOFactory::load($soAutoExportPath);
+    $sheet = $book->getActiveSheet();
+    $soAutoExported = array_column($sheet->rangeToArray('G2:G18', null, false, false), 0);
+    $check(
+        $sheet->getCell('G1')->getValue() === 'VALIDASI SO' &&
+            array_count_values($soAutoExported) === ['OK' => 7, 'CEK' => 10],
+        'BOM export must include seventeen columns with computed validation values for every row.',
+    );
+    $book->disconnectWorksheets();
+    $soAutoPeriodId = $soAutoCycleA->periods()->firstOrFail()->id;
+    $soAutoManual = app(SalesOrderManualService::class)->save([
+        ...array_combine(array_values(ExcelHeaderMapper::SO), array_slice($soAutoRow($soAutoFgB, 10), 0, 7)),
+        'planning_cycle_id' => $soAutoCycleA->id, 'revision' => $soAutoCycleA->fresh()->revision,
+        'quantities' => [$soAutoPeriodId => '10'],
+    ], $soAutoMaster->revision());
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'OK')->count() === 17,
+        'Manually saved SO must update the same automatic status as imported SO.',
+    );
+    $soAutoReplacement = $soAutoImports->commit($soAutoImports->preview(
+        'SO', [...$soAutoData, 'mode' => 'revise'],
+        $workbook($soAutoHeaders, [$soAutoRow($soAutoFgA, 20)]),
+    ));
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'OK')->count() === 7 &&
+            $soAutoStatuses($soAutoCycleA)->where('part_no_fg_erp', $soAutoFgB)
+                ->where('validasi_so', 'CEK')->count() === 10,
+        'Superseded SO must stop validating FG even when its historical records remain.',
+    );
+    $soAutoReplacementRow = SalesOrderRow::where('import_batch_id', $soAutoReplacement->id)->firstOrFail();
+    app(SalesOrderManagementService::class)->delete(
+        $soAutoReplacementRow, $soAutoCycleA->fresh()->revision, $soAutoPeriodId,
+    );
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'CEK')->count() === 17,
+        'Deleting the final active SO must restore CEK on every material row for that FG.',
+    );
+    $soAutoImports->commit($soAutoImports->preview(
+        'SO', [...$soAutoData, 'planning_cycle_id' => $soAutoCycleB->id],
+        $workbook($soAutoHeaders, [$soAutoRow($soAutoFgA, 30)]),
+    ));
+    $check(
+        $soAutoStatuses($soAutoCycleA)->where('validasi_so', 'CEK')->count() === 17 &&
+            $soAutoStatuses($soAutoCycleB)->where('validasi_so', 'OK')->count() === 7,
+        'Changing cycles must recalculate validation rather than reusing the status from another cycle.',
+    );
+} finally {
+    DB::rollBack();
+    $app->instance('env', $soAutoEnvironment);
+    $app->instance('request', $soAutoRequest);
     auth()->guard('web')->setUser($user->fresh());
 }

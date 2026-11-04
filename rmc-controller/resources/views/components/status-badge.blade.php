@@ -4,6 +4,8 @@
         'committed' => ['teal', 'Committed'],
         'preview' => ['blue', 'Siap ditinjau'],
         'valid' => ['teal', 'Valid'],
+        'OK' => ['teal', 'OK'],
+        'CEK' => ['amber', 'CEK'],
         'invalid' => ['red', 'Bermasalah'],
         'failed' => ['red', 'Gagal'],
         'superseded' => ['gray', 'Versi terdahulu'],

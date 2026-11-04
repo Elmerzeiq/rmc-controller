@@ -36,6 +36,11 @@ class ExcelHeaderMapper
         'UNIT' => 'unit',
     ];
 
+    public static function bomInputFields(): array
+    {
+        return array_filter(self::BOM, fn ($field) => $field !== 'validasi_so');
+    }
+
     public function normalize(string $header): string
     {
         return mb_strtoupper(preg_replace('/\\s+/u', ' ', trim(str_replace("\xC2\xA0", ' ', $header))));
@@ -134,6 +139,10 @@ class ExcelHeaderMapper
             $seen[$header] = true;
             if (isset($byName[$header])) {
                 $mapping[$i] = ['header' => $original, 'field' => $byName[$header]];
+                if ($type === 'BOM' && $byName[$header] === 'validasi_so') {
+                    $mapping[$i]['ignored'] = true;
+                    $ignored[] = $original;
+                }
                 $found[] = $byName[$header];
 
                 continue;
@@ -150,7 +159,7 @@ class ExcelHeaderMapper
             }
         }
         foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true) && ! ($type === 'BOM' && $field === 'unit')) {
+            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so'], true))) {
                 $errors[] = "Header wajib tidak ditemukan: $original.";
             }
         }

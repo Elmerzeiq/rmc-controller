@@ -6,7 +6,7 @@
         section="Master BOM"
         :subtitle="'Sumber ' . $bom->source"
     >
-        <a class="btn btn-light" href="{{ route('bom.index') }}">Kembali</a>
+        <a class="btn btn-light" href="{{ route('bom.index', ['cycle' => $cycle?->id]) }}">Kembali</a>
         @can('master.manage')
             @if ($bom->is_current && $bom->is_active)
                 <a class="btn btn-primary" href="{{ route('bom.edit', $bom) }}">Edit BOM</a>
@@ -37,7 +37,13 @@
         <dl class="row mb-0">
             @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
                 <dt class="col-6 text-secondary small mb-2">{{ $header }}</dt>
-                <dd class="col-6 small mb-2">{{ $bom->$field ?? '—' }}</dd>
+                <dd class="col-6 small mb-2">
+                    @if ($field === 'validasi_so')
+                        <x-status-badge :status="$bom->validasi_so" />
+                    @else
+                        {{ $bom->$field ?? '—' }}
+                    @endif
+                </dd>
             @endforeach
         </dl>
         <div class="border-top mt-3 pt-3">
@@ -49,6 +55,6 @@
     </x-card>
     <div class="panel-note mt-4">
         Master aktif dipakai ulang oleh seluruh bulan dan siklus. Kebutuhan material = qty SO × USE. RASIO NG tidak
-        diterapkan.
+        diterapkan. VALIDASI SO mengikuti data SO aktif pada siklus {{ $cycle?->name ?? 'yang dipilih' }}.
     </div>
 @endsection

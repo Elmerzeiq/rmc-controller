@@ -5,11 +5,47 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
+use App\Models\PlanningCycle;
 use App\Models\Unit;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class BomMasterService
 {
+    public function withSoValidation(iterable $items, ?PlanningCycle $cycle): Collection
+    {
+        $items = collect($items);
+        $codes = $items->pluck('part_no_fg_erp')->filter(fn ($code) => $code !== null && $code !== '')->uniqueStrict()->values();
+        $matched = [];
+        if ($cycle && $codes->isNotEmpty()) {
+            $orders = DB::table('sales_order_rows as so')
+                ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
+                ->where('so.planning_cycle_id', $cycle->id)
+                ->where('batch.type', 'SO')
+                ->whereNotNull('batch.committed_at')
+                ->whereIn('so.erp_no', $codes)
+                ->whereExists(function (Builder $query) use ($cycle) {
+                    $query->selectRaw('1')
+                        ->from('sales_order_quantities as quantity')
+                        ->join('planning_periods as period', 'period.id', '=', 'quantity.planning_period_id')
+                        ->whereColumn('quantity.sales_order_row_id', 'so.id')
+                        ->whereNull('quantity.superseded_at')
+                        ->where('period.planning_cycle_id', $cycle->id);
+                })->pluck('so.erp_no');
+            // Match exact ERP text even on databases with a case-insensitive collation.
+            foreach ($orders as $code) {
+                $matched[$code] = true;
+            }
+        }
+        foreach ($items as $item) {
+            $item->setAttribute('validasi_so', isset($matched[$item->part_no_fg_erp]) ? 'OK' : 'CEK');
+        }
+
+        return $items;
+    }
+
     public function revision(): int
     {
         return (int) AuditLog::where('action', 'bom.master_changed')->max('id');
@@ -73,10 +109,10 @@ class BomMasterService
 
     public function values(array $data): array
     {
-        $fields = [];
+        $fields = ['validasi_so' => null];
         $errors = [];
         $validator = app(ImportValidationService::class);
-        foreach (ExcelHeaderMapper::BOM as $label => $field) {
+        foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
             $fields[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
                 ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
                 : $validator->text(

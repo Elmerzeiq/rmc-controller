@@ -733,7 +733,7 @@ try {
         ),
     );
     $check(
-        $update->status === 'preview' && count($update->summary['ignored_headers']) === 2,
+        $update->status === 'preview' && $update->summary['ignored_headers'] === ['VALIDASI SO', 'FORECAST Jan-30', 'Jan-30'],
         'Legacy month columns must be ignored by master import.',
     );
     $imports->commit($update);
@@ -983,8 +983,8 @@ try {
         $fieldNames[] = $field->getAttribute('name');
     }
     $check(
-        $fieldNames === array_values(ExcelHeaderMapper::BOM),
-        'Manual form must display exactly the 17 BOM fields in the requested order.',
+        $fieldNames === array_values(ExcelHeaderMapper::bomInputFields()),
+        'Manual BOM form must display sixteen editable fields and omit automatic VALIDASI SO.',
     );
     $soController = app(SoImportController::class);
     $check(
@@ -1066,7 +1066,7 @@ try {
                 $exports,
             ),
             $bomController->index(Request::create('/bom?export=1'), $exports),
-        ] as $response
+        ] as $exportIndex => $response
     ) {
         ob_start();
         $response->sendContent();
@@ -1075,10 +1075,14 @@ try {
         file_put_contents($path, $binary);
         $book = IOFactory::load($path);
         $sheet = $book->getActiveSheet();
-        $headers = $sheet->rangeToArray('A1:Q1', null, false, false)[0];
+        $last = $exportIndex === 0 ? 'P' : 'Q';
+        $headers = $sheet->rangeToArray('A1:'.$last.'1', null, false, false)[0];
+        $expected = $exportIndex === 0
+            ? array_values(array_diff($expectedHeaders, ['VALIDASI SO']))
+            : $expectedHeaders;
         $check(
-            $sheet->getHighestDataColumn() === 'Q' && $headers === $expectedHeaders,
-            'Master BOM templates and exports must contain exactly the requested 17 columns in order.',
+            $sheet->getHighestDataColumn() === $last && $headers === $expected,
+            'BOM input template must omit automatic validation; exports must retain seventeen output columns.',
         );
         if ($sheet->getHighestDataRow() > 1) {
             $check(

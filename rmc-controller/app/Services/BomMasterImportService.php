@@ -48,10 +48,14 @@ class BomMasterImportService
         $valid = 0;
         foreach ($book['rows'] as $row) {
             $values = [];
-            $errors = $row['errors'];
+            $errors = array_values(array_filter(
+                $row['errors_by_column'],
+                fn ($column) => ! ($header['mapping'][$column]['ignored'] ?? false),
+                ARRAY_FILTER_USE_KEY,
+            ));
             $warnings = [];
             foreach ($header['mapping'] as $i => $map) {
-                if (! isset($map['field'])) {
+                if (! isset($map['field']) || ($map['ignored'] ?? false)) {
                     continue;
                 }
                 $field = $map['field'];
@@ -67,6 +71,7 @@ class BomMasterImportService
                         in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
                     );
             }
+            $values['validasi_so'] = null;
             $values['source'] = strtoupper(trim($values['source'] ?? ''));
             if (! in_array($values['source'], ['LOCAL', 'IMPORT'], true)) {
                 $errors[] = 'SOURCE harus LOCAL atau IMPORT.';

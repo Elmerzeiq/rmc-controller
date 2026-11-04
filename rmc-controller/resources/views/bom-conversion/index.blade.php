@@ -145,7 +145,7 @@
                                         >
                                             @if (in_array($field, ['snp', 'use', 'rasio_ng'], true))
                                                 @number($bom->$field)
-                                            @elseif ($field === 'source')
+                                            @elseif (in_array($field, ['source', 'validasi_so'], true))
                                                 <x-status-badge :status="$bom->source" />
                                             @else
                                                 {{ $bom->$field ?? '—' }}

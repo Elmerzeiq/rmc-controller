@@ -24,7 +24,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
+                    @foreach (\App\Services\ExcelHeaderMapper::bomInputFields() as $header => $field)
                         <tr>
                             <td>{{ $header }}</td>
                             <td>{{ $old?->$field ?? '—' }}</td>
