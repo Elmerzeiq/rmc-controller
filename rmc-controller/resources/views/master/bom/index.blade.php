@@ -47,65 +47,67 @@
             <button class="btn btn-primary" type="submit">Terapkan</button>
         </form>
         @if ($records->count())
-            <x-table>
-                <thead>
-                    <tr>
-                        @foreach (array_keys(\App\Services\ExcelHeaderMapper::BOM) as $header)
-                            <th>{{ $header }}</th>
-                        @endforeach
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($records as $bom)
+            <x-table-column-filters>
+                <x-table data-bom-master-table>
+                    <thead>
                         <tr>
-                            @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
-                                <td
-                                    class="{{ in_array($field, ['part_no_fg_erp', 'part_no_erp']) ? 'code fw-semibold' : '' }}"
-                                >
-                                    @if ($field === 'source')
-                                        <x-status-badge :status="$bom->$field" />
-                                    @else
-                                        {{ $bom->$field ?? '—' }}
-                                    @endif
-                                </td>
+                            @foreach (array_keys(\App\Services\ExcelHeaderMapper::BOM) as $header)
+                                <th>{{ $header }}</th>
                             @endforeach
-                            <td>
-                                <div class="d-flex gap-1">
-                                    <a class="btn btn-light btn-sm" href="{{ route('bom.show', $bom) }}">Detail</a>
-                                    @can('master.manage')
-                                        @if ($bom->is_current && $bom->is_active)
-                                            <a class="btn btn-light btn-sm" href="{{ route('bom.edit', $bom) }}">
-                                                Edit
-                                            </a>
-                                        @endif
-                                    @endcan
-                                    @can('admin')
-                                        <form
-                                            method="POST"
-                                            action="{{ route('bom.destroy', $bom) }}"
-                                            data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh siklus."
-                                        >
-                                            @csrf
-                                            @method('DELETE')
-                                            <input type="hidden" name="revision" value="{{ $masterRevision }}" />
-                                            <input type="hidden" name="confirmed" value="1" />
-                                            <button
-                                                class="btn btn-outline-danger btn-sm"
-                                                type="submit"
-                                                aria-label="Hapus BOM {{ $bom->part_no_fg_erp }} ke {{ $bom->part_no_erp }}"
-                                            >
-                                                <i class="bi bi-trash"></i>
-                                                Hapus
-                                            </button>
-                                        </form>
-                                    @endcan
-                                </div>
-                            </td>
+                            <th data-column-filter-skip>Aksi</th>
                         </tr>
-                    @endforeach
-                </tbody>
-            </x-table>
+                    </thead>
+                    <tbody>
+                        @foreach ($records as $bom)
+                            <tr>
+                                @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
+                                    <td
+                                        class="{{ in_array($field, ['part_no_fg_erp', 'part_no_erp']) ? 'code fw-semibold' : '' }}"
+                                    >
+                                        @if ($field === 'source')
+                                            <x-status-badge :status="$bom->$field" />
+                                        @else
+                                            {{ $bom->$field ?? '—' }}
+                                        @endif
+                                    </td>
+                                @endforeach
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <a class="btn btn-light btn-sm" href="{{ route('bom.show', $bom) }}">Detail</a>
+                                        @can('master.manage')
+                                            @if ($bom->is_current && $bom->is_active)
+                                                <a class="btn btn-light btn-sm" href="{{ route('bom.edit', $bom) }}">
+                                                    Edit
+                                                </a>
+                                            @endif
+                                        @endcan
+                                        @can('admin')
+                                            <form
+                                                method="POST"
+                                                action="{{ route('bom.destroy', $bom) }}"
+                                                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh siklus."
+                                            >
+                                                @csrf
+                                                @method('DELETE')
+                                                <input type="hidden" name="revision" value="{{ $masterRevision }}" />
+                                                <input type="hidden" name="confirmed" value="1" />
+                                                <button
+                                                    class="btn btn-outline-danger btn-sm"
+                                                    type="submit"
+                                                    aria-label="Hapus BOM {{ $bom->part_no_fg_erp }} ke {{ $bom->part_no_erp }}"
+                                                >
+                                                    <i class="bi bi-trash"></i>
+                                                    Hapus
+                                                </button>
+                                            </form>
+                                        @endcan
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </x-table>
+            </x-table-column-filters>
             <x-pagination :records="$records" />
         @else
             <x-empty-state

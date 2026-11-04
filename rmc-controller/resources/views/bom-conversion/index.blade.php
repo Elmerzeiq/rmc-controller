@@ -117,49 +117,51 @@
                 <span class="small text-secondary">Kebutuhan material = qty SO × USE</span>
             </div>
             @if ($rows->count())
-                <x-table data-bom-conversion-table>
-                    <thead>
-                        <tr>
-                            @foreach ($bomFields as $label => $field)
-                                <th @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true)])>
-                                    {{ $label }}
-                                </th>
-                            @endforeach
-                            @foreach ($selectedPeriods as $period)
-                                <th class="numeric">{{ $period->month->format('M-y') }}</th>
-                            @endforeach
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($rows as $row)
-                            @php $bom = $row['bom']; @endphp
+                <x-table-column-filters>
+                    <x-table data-bom-conversion-table>
+                        <thead>
                             <tr>
-                                @foreach ($bomFields as $field)
-                                    <td
-                                        @class([
-                                            'numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true),
-                                            'code' => in_array($field, ['part_no_fg', 'part_no_fg_erp', 'part_no_erp', 'part_no_old'], true),
-                                            'wrap' => in_array($field, ['customer', 'model_name', 'supplier_raw'], true)
-                                        ])
-                                    >
-                                        @if (in_array($field, ['snp', 'use', 'rasio_ng'], true))
-                                            @number($bom->$field)
-                                        @elseif ($field === 'source')
-                                            <x-status-badge :status="$bom->source" />
-                                        @else
-                                            {{ $bom->$field ?? '—' }}
-                                        @endif
-                                    </td>
+                                @foreach ($bomFields as $label => $field)
+                                    <th @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true)])>
+                                        {{ $label }}
+                                    </th>
                                 @endforeach
                                 @foreach ($selectedPeriods as $period)
-                                    <td class="numeric fw-bold">
-                                        @number($row['months'][$period->id]['requirement'])
-                                    </td>
+                                    <th class="numeric">{{ $period->month->format('M-y') }}</th>
                                 @endforeach
                             </tr>
-                        @endforeach
-                    </tbody>
-                </x-table>
+                        </thead>
+                        <tbody>
+                            @foreach ($rows as $row)
+                                @php $bom = $row['bom']; @endphp
+                                <tr>
+                                    @foreach ($bomFields as $field)
+                                        <td
+                                            @class([
+                                                'numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true),
+                                                'code' => in_array($field, ['part_no_fg', 'part_no_fg_erp', 'part_no_erp', 'part_no_old'], true),
+                                                'wrap' => in_array($field, ['customer', 'model_name', 'supplier_raw'], true)
+                                            ])
+                                        >
+                                            @if (in_array($field, ['snp', 'use', 'rasio_ng'], true))
+                                                @number($bom->$field)
+                                            @elseif ($field === 'source')
+                                                <x-status-badge :status="$bom->source" />
+                                            @else
+                                                {{ $bom->$field ?? '—' }}
+                                            @endif
+                                        </td>
+                                    @endforeach
+                                    @foreach ($selectedPeriods as $period)
+                                        <td class="numeric fw-bold">
+                                            @number($row['months'][$period->id]['requirement'])
+                                        </td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </x-table>
+                </x-table-column-filters>
                 <x-pagination :records="$rows" />
             @else
                 <x-empty-state

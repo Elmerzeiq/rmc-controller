@@ -111,36 +111,38 @@
                 <span class="small text-secondary">Akumulasi per PART NO ERP, SOURCE, dan UNIT</span>
             </div>
             @if ($rows->count())
-                <x-table data-material-accumulation-table>
-                    <thead>
-                        <tr>
-                            <th>PART NO ERP</th>
-                            <th>SOURCE</th>
-                            <th>UNIT</th>
-                            <th class="numeric">Jumlah FG</th>
-                            @foreach ($selectedPeriods as $period)
-                                <th class="numeric">{{ $period->month->format('M-y') }}</th>
-                            @endforeach
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($rows as $row)
+                <x-table-column-filters>
+                    <x-table data-material-accumulation-table>
+                        <thead>
                             <tr>
-                                <td class="code fw-semibold">
-                                    <a href="{{ route('bom-conversion.index', ['cycle' => $cycle->id, 'period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
-                                        {{ $row['part_no_erp'] }}
-                                    </a>
-                                </td>
-                                <td><x-status-badge :status="$row['source']" /></td>
-                                <td>{{ $row['unit'] ?? '—' }}</td>
-                                <td class="numeric">{{ number_format($row['fg_count']) }}</td>
+                                <th>PART NO ERP</th>
+                                <th>SOURCE</th>
+                                <th>UNIT</th>
+                                <th class="numeric">Jumlah FG</th>
                                 @foreach ($selectedPeriods as $period)
-                                    <td class="numeric fw-bold">@number($row['months'][$period->id])</td>
+                                    <th class="numeric">{{ $period->month->format('M-y') }}</th>
                                 @endforeach
                             </tr>
-                        @endforeach
-                    </tbody>
-                </x-table>
+                        </thead>
+                        <tbody>
+                            @foreach ($rows as $row)
+                                <tr>
+                                    <td class="code fw-semibold">
+                                        <a href="{{ route('bom-conversion.index', ['cycle' => $cycle->id, 'period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
+                                            {{ $row['part_no_erp'] }}
+                                        </a>
+                                    </td>
+                                    <td><x-status-badge :status="$row['source']" /></td>
+                                    <td>{{ $row['unit'] ?? '—' }}</td>
+                                    <td class="numeric">{{ number_format($row['fg_count']) }}</td>
+                                    @foreach ($selectedPeriods as $period)
+                                        <td class="numeric fw-bold">@number($row['months'][$period->id])</td>
+                                    @endforeach
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </x-table>
+                </x-table-column-filters>
                 <x-pagination :records="$rows" />
             @else
                 <x-empty-state
