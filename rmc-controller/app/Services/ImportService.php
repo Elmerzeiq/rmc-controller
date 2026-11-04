@@ -342,6 +342,7 @@ class ImportService
                         ->whereIn('month', $months)
                         ->get()
                         ->keyBy(fn ($p) => $p->month->format('Y-m-d'));
+                    $forecastBefore = app(BomConversionService::class)->forecastSnapshot($cycle, $periods->pluck('id')->all());
                     $oldBatchIds = [];
                     if ($batch->mode === 'revise') {
                         $old = SalesOrderQuantity::current()->whereHas(
@@ -369,6 +370,7 @@ class ImportService
                     $batch->update([
                         'planning_cycle_id' => $cycle->id,
                         'status' => 'committed',
+                        'summary' => [...$batch->summary, 'forecast_before' => $forecastBefore],
                         'committed_at' => now(),
                         'failure_message' => null,
                     ]);

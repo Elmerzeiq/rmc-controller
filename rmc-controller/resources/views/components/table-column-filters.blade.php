@@ -237,7 +237,9 @@
 
                     const rows = Array.from(table.tBodies[0].rows).map((element) => ({
                         element,
-                        values: Array.from(element.cells, (cell) => clean(cell.textContent)),
+                        values: Array.from(element.cells, (cell) =>
+                            clean(cell.querySelector('[data-column-value]')?.textContent ?? cell.textContent),
+                        ),
                     }));
                     const headers = Array.from(table.tHead.rows[0].cells);
                     const states = new Map();

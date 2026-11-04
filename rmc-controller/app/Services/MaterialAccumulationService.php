@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BomMaster;
 use App\Models\PlanningCycle;
 use Illuminate\Support\Collection;
 
@@ -55,5 +56,50 @@ class MaterialAccumulationService
         })->sort(fn ($a, $b) => strcmp($a['part_no_erp'], $b['part_no_erp'])
             ?: strcmp($a['source'], $b['source'])
             ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
+    }
+
+    private function materialKey(string $code, string $source, ?string $unit): string
+    {
+        return json_encode([$code, $source, $unit], JSON_THROW_ON_ERROR);
+    }
+
+    public function withForecastChanges(Collection $rows, PlanningCycle $cycle, array $periodIds): Collection
+    {
+        if ($rows->isEmpty()) {
+            return $rows;
+        }
+        $previous = $this->conversion->previousForecastQuantities($cycle, $periodIds);
+        $totals = [];
+        $keys = $rows->mapWithKeys(fn ($row) => [
+            $this->materialKey($row['part_no_erp'], $row['source'], $row['unit']) => true,
+        ]);
+        // Include FG removed by the last full revision when their material still
+        // exists in the current table. Keep SOURCE and UNIT groups independent.
+        $bom = BomMaster::currentMaster()->whereIn('part_no_erp', $rows->pluck('part_no_erp')->unique())->get();
+        foreach ($bom as $item) {
+            $key = $this->materialKey($item->part_no_erp, $item->source, $item->unit);
+            if (! $keys->has($key)) {
+                continue;
+            }
+            foreach ($previous as $periodId => $quantities) {
+                $totals[$key][$periodId] = bcadd(
+                    $totals[$key][$periodId] ?? '0',
+                    bcmul($quantities[$item->part_no_fg_erp] ?? '0', $item->use, 6),
+                    6,
+                );
+            }
+        }
+
+        return $rows->map(function (array $row) use ($previous, $totals, $periodIds) {
+            $key = $this->materialKey($row['part_no_erp'], $row['source'], $row['unit']);
+            $row['previous_months'] = [];
+            foreach ($periodIds as $periodId) {
+                $row['previous_months'][$periodId] = isset($previous[$periodId])
+                    ? ($totals[$key][$periodId] ?? '0.000000')
+                    : null;
+            }
+
+            return $row;
+        });
     }
 }

@@ -154,7 +154,27 @@
                                     @endforeach
                                     @foreach ($selectedPeriods as $period)
                                         <td class="numeric fw-bold">
-                                            @number($row['months'][$period->id]['requirement'])
+                                            @php
+                                                $forecastValue = $row['months'][$period->id]['requirement'];
+                                                $forecastIndicator = \App\Services\BomConversionService::forecastChange(
+                                                    $forecastValue, $row['previous_months'][$period->id] ?? null,
+                                                );
+                                            @endphp
+                                            <div class="d-flex flex-column align-items-end gap-1">
+                                                <span data-column-value>@number($forecastValue)</span>
+                                                <span
+                                                    class="d-inline-flex align-items-center gap-1 {{ $forecastIndicator['color'] }}"
+                                                    style="font-size: 0.68rem; font-weight: 500"
+                                                    data-forecast-change="{{ $forecastIndicator['direction'] }}"
+                                                    title="{{ $forecastIndicator['description'] }}"
+                                                    aria-label="{{ $forecastIndicator['accessible'] }}. {{ $forecastIndicator['description'] }}"
+                                                >
+                                                    @if ($forecastIndicator['symbol'])
+                                                        <span aria-hidden="true" class="fw-bold">{{ $forecastIndicator['symbol'] }}</span>
+                                                    @endif
+                                                    <span>{{ $forecastIndicator['label'] }}</span>
+                                                </span>
+                                            </div>
                                         </td>
                                     @endforeach
                                 </tr>
@@ -176,6 +196,8 @@
             dikalikan USE. Kolom bulan langsung berisi kebutuhan material hasil konversi. Hasil memakai SO aktif dan
             master BOM terbaru; revisi otomatis tercermin di sini. Tanda — berarti data SO bulan tersebut belum
             tersedia. Tabel dan export Excel memakai 17 kolom BOM diikuti satu kolom hasil per bulan forecast.
+            Panah dan persentase membandingkan SO sebelum penyimpanan terakhir pada bulan yang sama,
+            menggunakan komposisi BOM saat ini. Arahkan kursor ke indikator untuk melihat nilai sebelumnya.
         </div>
     @endif
 @endsection

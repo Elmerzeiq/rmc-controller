@@ -136,7 +136,29 @@
                                     <td>{{ $row['unit'] ?? '—' }}</td>
                                     <td class="numeric">{{ number_format($row['fg_count']) }}</td>
                                     @foreach ($selectedPeriods as $period)
-                                        <td class="numeric fw-bold">@number($row['months'][$period->id])</td>
+                                        <td class="numeric fw-bold">
+                                            @php
+                                                $forecastValue = $row['months'][$period->id];
+                                                $forecastIndicator = \App\Services\BomConversionService::forecastChange(
+                                                    $forecastValue, $row['previous_months'][$period->id] ?? null,
+                                                );
+                                            @endphp
+                                            <div class="d-flex flex-column align-items-end gap-1">
+                                                <span data-column-value>@number($forecastValue)</span>
+                                                <span
+                                                    class="d-inline-flex align-items-center gap-1 {{ $forecastIndicator['color'] }}"
+                                                    style="font-size: 0.68rem; font-weight: 500"
+                                                    data-forecast-change="{{ $forecastIndicator['direction'] }}"
+                                                    title="{{ $forecastIndicator['description'] }}"
+                                                    aria-label="{{ $forecastIndicator['accessible'] }}. {{ $forecastIndicator['description'] }}"
+                                                >
+                                                    @if ($forecastIndicator['symbol'])
+                                                        <span aria-hidden="true" class="fw-bold">{{ $forecastIndicator['symbol'] }}</span>
+                                                    @endif
+                                                    <span>{{ $forecastIndicator['label'] }}</span>
+                                                </span>
+                                            </div>
+                                        </td>
                                     @endforeach
                                 </tr>
                             @endforeach
@@ -156,6 +178,8 @@
             Hasil BOM Conversion dari seluruh FG dijumlahkan per PART NO ERP pada setiap bulan.
             SOURCE dan UNIT yang berbeda tetap dipisahkan. Klik kode material untuk melihat rincian BOM Conversion.
             Tanda — berarti belum ada data pada bulan tersebut; qty nol tetap ditampilkan sebagai nol.
+            Panah dan persentase membandingkan SO sebelum penyimpanan terakhir pada bulan yang sama,
+            menggunakan komposisi BOM saat ini. Arahkan kursor ke indikator untuk melihat nilai sebelumnya.
         </div>
     @endif
 @endsection

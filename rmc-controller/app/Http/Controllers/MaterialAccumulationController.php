@@ -78,6 +78,9 @@ class MaterialAccumulationController extends Controller
             $page,
             ['path' => $request->url(), 'query' => $request->except('page')],
         );
+        if ($cycle) {
+            $rows->setCollection($accumulation->withForecastChanges($rows->getCollection(), $cycle, $periodIds));
+        }
         $coverage = $cycle
             ? $conversion->coverage($cycle, $periodIds)
             : ['unmatched' => collect(), 'missing_period_ids' => []];

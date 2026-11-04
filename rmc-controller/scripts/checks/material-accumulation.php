@@ -3,6 +3,7 @@
 use App\Http\Controllers\MaterialAccumulationController;
 use App\Models\BomMaster;
 use App\Models\PlanningCycle;
+use App\Models\SalesOrderRow;
 use App\Services\BomConversionService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
@@ -11,8 +12,10 @@ use App\Services\ImportService;
 use App\Services\MaterialAccumulationService;
 use App\Services\PlanningPeriodService;
 use App\Services\ReportExportService;
+use App\Services\SalesOrderManualService;
 use Database\Seeders\UnitSeeder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -267,5 +270,216 @@ try {
 } finally {
     DB::rollBack();
     $app->instance('env', $accumulationEnvironment);
+    auth()->guard('web')->setUser($user->fresh());
+}
+
+// This module only runs inside the isolated SQLite :memory: integration suite.
+$forecastEnvironment = $app->environment();
+$forecastClock = Carbon::getTestNow();
+$app->instance('env', 'testing');
+Carbon::setTestNow('2036-02-03 10:11:12');
+DB::beginTransaction();
+try {
+    auth()->guard('web')->setUser($user->fresh());
+    app(UnitSeeder::class)->run();
+    $forecastImports = app(ImportService::class);
+    $forecastConversion = app(BomConversionService::class);
+    $forecastAccumulation = app(MaterialAccumulationService::class);
+    $forecastFgA = 'TEST-FORECAST-A';
+    $forecastFgB = 'TEST-FORECAST-B';
+    $forecastFgC = 'TEST-FORECAST-C';
+    $forecastMaterial = 'TEST-FORECAST-MATERIAL';
+    foreach ([
+        [$forecastFgA, $forecastMaterial, 'LOCAL', 'PCS', '2', 'TEST-MAIN'],
+        [$forecastFgA, $forecastMaterial, 'LOCAL', 'PCS', '0.5', 'TEST-ALT'],
+        [$forecastFgB, $forecastMaterial, 'LOCAL', 'PCS', '1', 'TEST-MAIN'],
+        [$forecastFgA, $forecastMaterial, 'IMPORT', 'PCS', '1', 'TEST-MAIN'],
+        [$forecastFgA, $forecastMaterial, 'LOCAL', 'KG', '0.1', 'TEST-KG'],
+        [$forecastFgC, 'TEST-FORECAST-ZERO', 'LOCAL', 'PCS', '1', 'TEST-MAIN'],
+    ] as [$fg, $material, $source, $unit, $use, $supplier]) {
+        app(BomManagementService::class)->save([
+            'part_no_fg_erp' => $fg, 'part_no_erp' => $material, 'source' => $source,
+            'unit' => $unit, 'use' => $use, 'supplier_raw' => $supplier,
+        ], app(BomMasterService::class)->revision());
+    }
+    $forecastRow = fn ($fg, $values) => [
+        'TEST-FORECAST-CUSTOMER', 'Synthetic customer', 'TEST-DESTINATION',
+        'Synthetic model', 'TEST-MODEL', 'TEST-PART-'.$fg, $fg, ...$values,
+    ];
+    $forecastHeaders = [...array_keys(ExcelHeaderMapper::SO), 'Jun-36', 'Jul-36'];
+    $forecastInitial = $forecastImports->commit($forecastImports->preview(
+        'SO', ['mode' => 'new', 'cycle_name' => 'Forecast changes', 'base_month' => '2036-06', 'end_month' => '2036-07'],
+        $workbook($forecastHeaders, [
+            $forecastRow($forecastFgA, [1000, 500]),
+            $forecastRow($forecastFgB, [500, 0]),
+            $forecastRow($forecastFgC, [0, 50]),
+        ]),
+    ));
+    $forecastCycle = $forecastInitial->cycle;
+    $forecastPeriodIds = $forecastCycle->periods()->orderBy('month')->pluck('id')->all();
+    [$forecastJune, $forecastJuly] = $forecastPeriodIds;
+    $forecastConverted = fn () => $forecastConversion->withForecastChanges(
+        $forecastConversion->convert(
+            $forecastConversion->items($forecastCycle, $forecastPeriodIds)->get(), $forecastCycle, $forecastPeriodIds,
+        ), $forecastCycle, $forecastPeriodIds,
+    );
+    $forecastAccumulated = fn () => $forecastAccumulation->withForecastChanges(
+        $forecastAccumulation->rows($forecastCycle, $forecastPeriodIds), $forecastCycle, $forecastPeriodIds,
+    );
+    $forecastFindA = fn ($rows) => $rows->first(fn ($row) => $row['bom']->part_no_fg_erp === $forecastFgA && $row['bom']->source === 'LOCAL' &&
+        $row['bom']->unit === 'PCS' && $row['bom']->supplier_raw === 'TEST-MAIN');
+    $forecastFindGroup = fn ($rows, $source = 'LOCAL', $unit = 'PCS') => $rows->first(fn ($row) => $row['part_no_erp'] === $forecastMaterial &&
+            $row['source'] === $source && $row['unit'] === $unit);
+    $check(
+        $forecastInitial->fresh()->summary['forecast_before'] === ['2036-06-01' => [], '2036-07-01' => []],
+        'Initial SO must record a zero baseline without inventing a historical forecast.',
+    );
+
+    $forecastUpsertData = [
+        'mode' => 'upsert', 'planning_cycle_id' => $forecastCycle->id,
+        'base_month' => '2036-06', 'end_month' => '2036-07',
+    ];
+    $forecastFirstRevision = $forecastImports->commit($forecastImports->preview(
+        'SO', $forecastUpsertData, $workbook($forecastHeaders, [$forecastRow($forecastFgA, [1200, null])]),
+    ));
+    $forecastFirstSummary = $forecastFirstRevision->fresh()->summary;
+    $check(
+        $forecastFirstSummary['forecast_before']['2036-06-01'][$forecastFgA] === '1000.000000' &&
+        $forecastFirstSummary['forecast_before']['2036-06-01'][$forecastFgB] === '500.000000',
+        'Upsert must capture all FG quantities before replacing a subset of identities.',
+    );
+    $forecastA = $forecastFindA($forecastConverted());
+    $check(
+        $forecastA['months'][$forecastJune]['requirement'] === '2400.000000' &&
+        $forecastA['previous_months'][$forecastJune] === '2000.000000',
+        'Conversion comparison must use the prior same-month SO multiplied by current USE.',
+    );
+    $check(
+        $forecastA['months'][$forecastJuly]['requirement'] === '1000.000000' &&
+        $forecastA['previous_months'][$forecastJuly] === '0.000000',
+        'A blank upsert month must retain its own last saved comparison.',
+    );
+    $forecastGroup = $forecastFindGroup($forecastAccumulated());
+    $check(
+        $forecastGroup['months'][$forecastJune] === '3500.000000' &&
+        $forecastGroup['previous_months'][$forecastJune] === '3000.000000',
+        'Accumulation comparison must include unchanged FG contributions and every supplier relation.',
+    );
+    $forecastLegacySummary = $forecastFirstSummary;
+    unset($forecastLegacySummary['forecast_before']);
+    $forecastFirstRevision->update(['summary' => $forecastLegacySummary]);
+    $check(
+        $forecastFindA($forecastConverted())['previous_months'][$forecastJune] === '2000.000000' &&
+        $forecastFindGroup($forecastAccumulated())['previous_months'][$forecastJune] === '3000.000000',
+        'Existing upsert histories must recover a reliable baseline from recorded differences.',
+    );
+    $forecastFirstRevision->update(['summary' => $forecastFirstSummary]);
+
+    $forecastSecondRevision = $forecastImports->commit($forecastImports->preview(
+        'SO', $forecastUpsertData, $workbook($forecastHeaders, [$forecastRow($forecastFgB, [400, null])]),
+    ));
+    $check(
+        $forecastFirstRevision->committed_at->equalTo($forecastSecondRevision->committed_at) &&
+        $forecastFindA($forecastConverted())['previous_months'][$forecastJune] === '2400.000000',
+        'Same-second commits must compare against the last revision, including unchanged FG values.',
+    );
+    $forecastGroup = $forecastFindGroup($forecastAccumulated());
+    $check(
+        $forecastGroup['months'][$forecastJune] === '3400.000000' &&
+        $forecastGroup['previous_months'][$forecastJune] === '3500.000000',
+        'A second save must compare against the immediate prior material total, not the first imported total.',
+    );
+
+    $forecastFullRevision = $forecastImports->commit($forecastImports->preview(
+        'SO', [...$forecastUpsertData, 'mode' => 'revise', 'end_month' => '2036-06'],
+        $workbook([...array_keys(ExcelHeaderMapper::SO), 'Jun-36'], [
+            $forecastRow($forecastFgA, [600]), $forecastRow($forecastFgC, [100]),
+        ]),
+    ));
+    $forecastFullSummary = $forecastFullRevision->fresh()->summary;
+    $forecastGroup = $forecastFindGroup($forecastAccumulated());
+    $check(
+        $forecastGroup['months'][$forecastJune] === '1500.000000' &&
+        $forecastGroup['previous_months'][$forecastJune] === '3400.000000',
+        'Full replacement must retain removed FG contributions in the previous material total.',
+    );
+    $forecastLegacySummary = $forecastFullSummary;
+    unset($forecastLegacySummary['forecast_before']);
+    $forecastFullRevision->update(['summary' => $forecastLegacySummary]);
+    $check(
+        $forecastFindA($forecastConverted())['previous_months'][$forecastJune] === null,
+        'Incomplete legacy full-replacement histories must not display an invented percentage.',
+    );
+    $forecastFullRevision->update(['summary' => $forecastFullSummary]);
+
+    $forecastOld = SalesOrderRow::where('import_batch_id', $forecastFullRevision->id)
+        ->where('erp_no', $forecastFgA)->firstOrFail();
+    $forecastManualData = [
+        ...$forecastOld->only(array_values(ExcelHeaderMapper::SO)),
+        'planning_cycle_id' => $forecastCycle->id, 'revision' => $forecastCycle->fresh()->revision,
+        'sales_order_id' => $forecastOld->id,
+        'quantities' => [$forecastJune => '900', $forecastJuly => '500'],
+    ];
+    $forecastManual = app(SalesOrderManualService::class)->save(
+        $forecastManualData, app(BomMasterService::class)->revision(),
+    )->batch;
+    $forecastManualSummary = $forecastManual->summary;
+    $check(
+        $forecastManualSummary['forecast_before']['2036-06-01'][$forecastFgA] === '600.000000' &&
+        $forecastManualSummary['forecast_before']['2036-07-01'][$forecastFgA] === '500.000000',
+        'Manual edits must capture a separate before value for every saved month.',
+    );
+    $forecastA = $forecastFindA($forecastConverted());
+    $check(
+        $forecastA['previous_months'][$forecastJune] === '1200.000000' &&
+        $forecastA['months'][$forecastJune]['requirement'] === '1800.000000' &&
+        $forecastA['previous_months'][$forecastJuly] === '1000.000000',
+        'Manual edits must show an increase in the changed month and no change in an unchanged month.',
+    );
+    $forecastGroups = $forecastAccumulated();
+    $check(
+        $forecastFindGroup($forecastGroups, 'IMPORT')['previous_months'][$forecastJune] === '600.000000' &&
+        $forecastFindGroup($forecastGroups, 'LOCAL', 'KG')['previous_months'][$forecastJune] === '60.000000',
+        'Historical material totals must not mix SOURCE or UNIT groups.',
+    );
+    $forecastLegacySummary = $forecastManualSummary;
+    unset($forecastLegacySummary['forecast_before']);
+    $forecastManual->update(['summary' => $forecastLegacySummary]);
+    $check(
+        $forecastFindA($forecastConverted())['previous_months'][$forecastJune] === '1200.000000',
+        'Legacy manual edits must recover before quantities from the manual difference record.',
+    );
+    $forecastManual->update(['summary' => $forecastManualSummary]);
+    $forecastImports->preview(
+        'SO', $forecastUpsertData, $workbook($forecastHeaders, [$forecastRow($forecastFgA, [1500, null])]),
+    );
+    $check(
+        $forecastFindA($forecastConverted())['previous_months'][$forecastJune] === '1200.000000',
+        'Uncommitted previews must never change the displayed comparison.',
+    );
+
+    foreach ([
+        ['1200', '1000', 'up', '20%'],
+        ['800', '1000', 'down', '20%'],
+        ['1000', '1000', 'same', '0%'],
+        ['300', '0', 'new', 'Baru'],
+        ['0', '0', 'same', '0%'],
+        ['0', '250', 'down', '100%'],
+        ['12', null, 'unavailable', 'Belum ada pembanding'],
+        [null, '10', 'missing', 'Belum ada data'],
+        ['1000000.000001', '1000000', 'up', '<0,01%'],
+    ] as [$forecastValue, $forecastPrevious, $forecastDirection, $forecastLabel]) {
+        $forecastIndicator = BomConversionService::forecastChange($forecastValue, $forecastPrevious);
+        $check(
+            $forecastIndicator['direction'] === $forecastDirection &&
+                $forecastIndicator['label'] === $forecastLabel,
+            'Forecast badge must correctly show '.$forecastDirection.' for '.($forecastPrevious ?? 'unknown').
+                ' to '.($forecastValue ?? 'missing').'.',
+        );
+    }
+} finally {
+    DB::rollBack();
+    Carbon::setTestNow($forecastClock);
+    $app->instance('env', $forecastEnvironment);
     auth()->guard('web')->setUser($user->fresh());
 }

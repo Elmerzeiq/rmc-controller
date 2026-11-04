@@ -120,6 +120,7 @@ class SalesOrderManualService
                 $context = $this->validate($data);
                 ['old' => $old, 'fields' => $fields, 'periods' => $periods, 'quantities' => $quantities] = $context;
                 $before = $old ? ['order' => $old->toArray(), 'quantities' => $context['current']] : null;
+                $forecastBefore = app(BomConversionService::class)->forecastSnapshot($cycle, $periods->pluck('id')->all());
                 $oldBatchIds = SalesOrderRow::whereKey($context['rowIds'])->pluck('import_batch_id')->unique();
                 if ($old) {
                     SalesOrderQuantity::current()->whereIn('sales_order_row_id', $context['rowIds'])
@@ -151,6 +152,7 @@ class SalesOrderManualService
                     'header_mapping' => app(ExcelHeaderMapper::class)->map($headers, 'SO', array_keys($months))['mapping'],
                     'summary' => [
                         'manual' => true, 'previous_item_id' => $old?->id,
+                        'forecast_before' => $forecastBefore,
                         'months' => array_keys($months), 'errors' => [], 'ignored_headers' => [],
                         'removed_rows' => [], 'totals' => [],
                     ],

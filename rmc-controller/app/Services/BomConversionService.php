@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\ImportBatch;
 use App\Models\PlanningCycle;
 use App\Models\SalesOrderQuantity;
 use Illuminate\Database\Query\Builder;
@@ -153,5 +155,187 @@ class BomConversionService
             'unmatched' => $unmatched,
             'missing_period_ids' => array_values(array_diff($periodIds, $covered->all())),
         ];
+    }
+
+    public function forecastSnapshot(PlanningCycle $cycle, array $periodIds): array
+    {
+        $months = $cycle->periods()->whereIn('id', $periodIds)->pluck('month', 'id');
+        $before = [];
+        foreach ($months as $month) {
+            $before[$month->format('Y-m-d')] = [];
+        }
+        $quantities = DB::table('sales_order_quantities as quantity')
+            ->join('sales_order_rows as so', 'so.id', '=', 'quantity.sales_order_row_id')
+            ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
+            ->where('so.planning_cycle_id', $cycle->id)
+            ->where('batch.type', 'SO')
+            ->whereNotNull('batch.committed_at')
+            ->whereNull('quantity.superseded_at')
+            ->whereIn('quantity.planning_period_id', $periodIds)
+            ->select('so.erp_no', 'quantity.planning_period_id', 'quantity.quantity')
+            ->get();
+        foreach ($quantities as $quantity) {
+            $month = $months[$quantity->planning_period_id]->format('Y-m-d');
+            $code = $quantity->erp_no;
+            $before[$month][$code] = bcadd($before[$month][$code] ?? '0', $quantity->quantity, 6);
+        }
+
+        return $before;
+    }
+
+    public function previousForecastQuantities(PlanningCycle $cycle, array $periodIds): array
+    {
+        // Revision numbers disambiguate saves committed within the same second.
+        // Joining actual quantities skips blank months in a partial SO upsert.
+        $history = DB::table('sales_order_quantities as quantity')
+            ->join('sales_order_rows as so', 'so.id', '=', 'quantity.sales_order_row_id')
+            ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
+            ->where('so.planning_cycle_id', $cycle->id)
+            ->where('batch.type', 'SO')
+            ->whereNotNull('batch.committed_at')
+            ->whereIn('quantity.planning_period_id', $periodIds)
+            ->select('quantity.planning_period_id', 'batch.id', 'batch.cycle_revision', 'batch.committed_at')
+            ->distinct()
+            ->orderByDesc('batch.cycle_revision')
+            ->orderByDesc('batch.committed_at')
+            ->orderByDesc('batch.id')
+            ->get();
+        $latest = [];
+        foreach ($history as $entry) {
+            $latest[$entry->planning_period_id] ??= $entry->id;
+        }
+        if (! $latest) {
+            return [];
+        }
+
+        $batches = ImportBatch::whereKey(array_unique($latest))->get()->keyBy('id');
+        $months = $cycle->periods()->whereIn('id', array_keys($latest))->get()->keyBy('id');
+        $previous = [];
+        $current = null;
+        $deletions = null;
+        foreach ($latest as $periodId => $batchId) {
+            $batch = $batches[$batchId];
+            $month = $months[$periodId]->month->format('Y-m-d');
+            $stored = $batch->summary['forecast_before'] ?? [];
+            if (array_key_exists($month, $stored)) {
+                $previous[$periodId] = $stored[$month];
+
+                continue;
+            }
+
+            // Old batches can be recovered from their recorded before/after diff.
+            // A full replacement with removed rows has an incomplete legacy diff.
+            if ($batch->mode === 'revise' && ! empty($batch->summary['removed_rows'])) {
+                continue;
+            }
+            $deletions ??= AuditLog::where('action', 'so.delete')
+                ->where('before->cycle_id', $cycle->id)->get(['before']);
+            $deletedSinceSave = $deletions->contains(fn ($log) => (int) ($log->before['cycle_revision'] ?? -1) > (int) $batch->cycle_revision &&
+                in_array($month, $log->before['months'] ?? [], true));
+            if ($deletedSinceSave) {
+                continue;
+            }
+            $current ??= $this->forecastSnapshot($cycle, $periodIds);
+            $before = $current[$month] ?? [];
+            $batch->loadMissing('rows');
+            $recoverable = true;
+            foreach ($batch->rows as $row) {
+                $incoming = $row->normalized_values['months'][$month]['quantity'] ?? null;
+                if ($incoming === null) {
+                    continue;
+                }
+                $code = $row->normalized_values['erp_no'];
+                $before[$code] = bcsub($before[$code] ?? '0', $incoming, 6);
+                if ($batch->mode === 'manual') {
+                    $old = $row->differences['before'] ?? null;
+                    if ($old === null && ! empty($batch->summary['previous_item_id'])) {
+                        $recoverable = false;
+                        break;
+                    }
+                    $oldCode = $old['order']['erp_no'] ?? $code;
+                    $oldQuantity = $old['quantities'][$periodId] ?? '0';
+                } else {
+                    $oldCode = $code;
+                    $oldQuantity = $row->differences[$month]['before']['quantity'] ?? '0';
+                }
+                $before[$oldCode] = bcadd($before[$oldCode] ?? '0', $oldQuantity, 6);
+            }
+            if ($recoverable && ! collect($before)->contains(fn ($quantity) => bccomp($quantity, '0', 6) < 0)) {
+                $previous[$periodId] = $before;
+            }
+        }
+
+        return $previous;
+    }
+
+    public function withForecastChanges(Collection $rows, PlanningCycle $cycle, array $periodIds): Collection
+    {
+        if ($rows->isEmpty()) {
+            return $rows;
+        }
+        $previous = $this->previousForecastQuantities($cycle, $periodIds);
+
+        return $rows->map(function (array $row) use ($previous, $periodIds) {
+            $row['previous_months'] = [];
+            foreach ($periodIds as $periodId) {
+                $row['previous_months'][$periodId] = isset($previous[$periodId])
+                    ? bcmul($previous[$periodId][$row['bom']->part_no_fg_erp] ?? '0', $row['bom']->use, 6)
+                    : null;
+            }
+
+            return $row;
+        });
+    }
+
+    public static function forecastChange(?string $value, ?string $previous = null): array
+    {
+        $direction = 'unavailable';
+        $label = 'Belum ada pembanding';
+        $description = 'Riwayat sebelum penyimpanan SO terakhir belum tersedia.';
+        if ($value === null) {
+            $direction = 'missing';
+            $label = 'Belum ada data';
+            $description = 'SO bulan ini belum tersedia.';
+        } elseif ($previous !== null) {
+            $delta = bcsub((string) $value, (string) $previous, 6);
+            $comparison = bccomp($delta, '0', 6);
+            $description = 'Sebelumnya '.number_format((float) $previous, 2, ',', '.').
+                ' → Sekarang '.number_format((float) $value, 2, ',', '.').
+                '. Pembanding: SO sebelum penyimpanan terakhir pada bulan yang sama.';
+            if ($comparison === 0) {
+                $direction = 'same';
+                $label = '0%';
+            } elseif (bccomp((string) $previous, '0', 6) === 0) {
+                $direction = 'new';
+                $label = 'Baru';
+            } else {
+                $direction = $comparison > 0 ? 'up' : 'down';
+                $absolute = $comparison > 0 ? $delta : bcsub('0', $delta, 6);
+                $percentage = bcdiv(bcmul($absolute, '100', 10), (string) $previous, 8);
+                $label = bccomp($percentage, '0.005', 8) < 0
+                    ? '<0,01%'
+                    : rtrim(rtrim(number_format((float) $percentage, 2, ',', '.'), '0'), ',').'%';
+            }
+        }
+        $color = match ($direction) {
+            'up' => 'text-success',
+            'down' => 'text-danger',
+            'new' => 'text-primary',
+            default => 'text-secondary',
+        };
+        $symbol = match ($direction) {
+            'up' => '↑',
+            'down' => '↓',
+            'same' => '—',
+            default => '',
+        };
+        $accessible = match ($direction) {
+            'up' => 'Naik '.$label,
+            'down' => 'Turun '.$label,
+            'same' => 'Tetap 0%',
+            default => $label,
+        };
+
+        return compact('direction', 'label', 'description', 'color', 'symbol', 'accessible');
     }
 }

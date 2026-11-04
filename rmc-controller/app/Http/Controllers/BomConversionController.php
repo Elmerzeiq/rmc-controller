@@ -70,7 +70,9 @@ class BomConversionController extends Controller
         ];
         $rows = $query ? $query->paginate(20)->withQueryString() : new LengthAwarePaginator([], 0, 20);
         if ($query) {
-            $rows->setCollection($conversion->convert($rows->getCollection(), $cycle, $periodIds));
+            $rows->setCollection($conversion->withForecastChanges(
+                $conversion->convert($rows->getCollection(), $cycle, $periodIds), $cycle, $periodIds,
+            ));
         }
         $coverage = $cycle
             ? $conversion->coverage($cycle, $periodIds)
