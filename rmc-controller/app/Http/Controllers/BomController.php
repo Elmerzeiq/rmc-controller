@@ -27,7 +27,7 @@ class BomController extends Controller
         ['cycles' => $cycles, 'cycle' => $cycle] = $this->soValidationContext($request);
         $master = app(BomMasterService::class);
         $masterRevision = $master->revision();
-        $query = BomMaster::query()->search($request->q, ['part_no_fg_erp', 'part_no_erp', 'customer', 'supplier_raw']);
+        $query = BomMaster::query()->search($request->q, ['part_no_fg_erp', 'part_no_erp', 'part_name', 'specification', 'customer', 'supplier_raw']);
         if ($request->active === '0') {
             $query->where(fn ($q) => $q->where('is_current', false)->orWhere('is_active', false));
         } else {
@@ -42,7 +42,7 @@ class BomController extends Controller
                 array_keys(ExcelHeaderMapper::BOM),
                 $master->withSoValidation($query->orderBy('id')->get(), $cycle)
                     ->map(fn ($item) => array_map(fn ($field) => $item->$field, array_values(ExcelHeaderMapper::BOM))),
-                [13, 14, 15],
+                ExcelHeaderMapper::bomNumericColumns(),
             );
         }
         $records = $query->orderBy('part_no_fg_erp')->orderBy('part_no_erp')->paginate(15)->withQueryString();

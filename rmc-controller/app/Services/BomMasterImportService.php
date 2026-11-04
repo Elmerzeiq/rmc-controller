@@ -60,7 +60,7 @@ class BomMasterImportService
                 }
                 $field = $map['field'];
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
-                $values[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
+                $values[$field] = in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
                     ? $this->validator->number($value, $map['header'], $errors, $field !== 'use', true)
                     : $this->validator->text(
                         is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
@@ -69,6 +69,7 @@ class BomMasterImportService
                         $map['header'],
                         $errors,
                         in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                        $field === 'specification' ? 1000 : 255,
                     );
             }
             $values['validasi_so'] = null;
@@ -83,6 +84,12 @@ class BomMasterImportService
             }
             $seen[$key] = $row['line'];
             $old = $existing[$key] ?? null;
+            // Older files may omit material details already entered in the master.
+            foreach (['part_name', 'specification', 'price'] as $field) {
+                if (! array_key_exists($field, $values)) {
+                    $values[$field] = $old?->$field;
+                }
+            }
             // Legacy workbooks without UNIT retain the unit already assigned to this identity.
             $values['unit'] = array_key_exists('unit', $values)
                 ? ($values['unit'] === null ? null : strtoupper($values['unit']))

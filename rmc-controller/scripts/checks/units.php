@@ -1,15 +1,23 @@
 <?php
 
+use App\Http\Controllers\BomController;
+use App\Http\Requests\BomRequest;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\Unit;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
+use App\Services\ImportService;
+use App\Services\ReportExportService;
 use App\Services\UnitManagementService;
 use Database\Seeders\UnitSeeder;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 // Included by check-bom-master.php; all checks use its in-memory database and transaction.
@@ -175,10 +183,10 @@ try {
     $unitBook = IOFactory::load($unitExportPath);
     $unitSheet = $unitBook->getActiveSheet();
     $check(
-        $unitSheet->getCell('Q1')->getValue() === 'UNIT' &&
-            $unitSheet->getCell('Q2')->getValue() === 'M' &&
-            $unitSheet->getCell('Q2')->getDataType() === 's' &&
-            $unitSheet->getCell('R2')->getDataType() === 'n',
+        $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 1])->getValue() === 'UNIT' &&
+            $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 2])->getValue() === 'M' &&
+            $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 2])->getDataType() === 's' &&
+            $unitSheet->getCell([count(ExcelHeaderMapper::BOM) + 1, 2])->getDataType() === 'n',
         'Conversion export must include Unit as text before numeric monthly requirements.',
     );
     $unitBook->disconnectWorksheets();
@@ -199,5 +207,119 @@ try {
 } finally {
     DB::rollBack();
     $app->instance('env', $unitEnvironment);
+    auth()->guard('web')->setUser($user->fresh());
+}
+
+// Material details are tested here to keep all changes in existing files.
+$detailEnvironment = $app->environment();
+$detailRequest = app('request');
+$app->instance('env', 'testing');
+DB::beginTransaction();
+try {
+    auth()->guard('web')->setUser($user->fresh());
+    app(UnitSeeder::class)->run();
+    $detailRows = BomMaster::count();
+    Schema::table('bom_master', function (Blueprint $table) {
+        $table->dropColumn(['part_name', 'specification', 'price']);
+    });
+    $check(Artisan::call('rmc:upgrade-bom-details') === 0 &&
+        Schema::hasColumns('bom_master', ['part_name', 'specification', 'price']) &&
+        BomMaster::count() === $detailRows, 'Existing schema upgrade must add nullable fields without losing BOM rows.');
+    $check(Artisan::call('rmc:upgrade-bom-details') === 0 &&
+        BomMaster::count() === $detailRows, 'Repeating the schema upgrade must be safe.');
+    $detailMaster = app(BomMasterService::class);
+    $detailManager = app(BomManagementService::class);
+    $detailImports = app(ImportService::class);
+    $detailFields = [
+        'part_no_fg_erp' => 'TEST-DETAIL-FG', 'part_no_erp' => 'TEST-DETAIL-MATERIAL',
+        'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1', 'unit' => 'PCS',
+        'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm", 'price' => '1500,50',
+    ];
+    $detailItem = $detailManager->save($detailFields, $detailMaster->revision());
+    $check($detailItem->part_name === 'Baut M10' && $detailItem->specification === $detailFields['specification'] &&
+        $detailItem->price === '1500.500000', 'Manual BOM must retain name, multiline specification, and comma-decimal price.');
+    $check(BomMaster::formatPrice($detailItem->price) === '1.500,50' &&
+        BomMaster::formatPrice('0.000001') === '0,000001' &&
+        BomMaster::formatPrice('999999999999.123456') === '999.999.999.999,123456' &&
+        BomMaster::formatPrice(null) === null, 'Price formatting must retain precision and distinguish missing values.');
+    $detailRequestRules = new class extends BomRequest
+    {
+        public function normalizePrice(): void
+        {
+            $this->prepareForValidation();
+        }
+    };
+    $detailRequestRules->initialize([], $detailFields);
+    $detailRequestRules->setMethod('POST');
+    $detailRequestRules->normalizePrice();
+    $check($detailRequestRules->input('price') === '1500.50' &&
+        Validator::make($detailRequestRules->all(), $detailRequestRules->rules())->passes(),
+        'HTTP requests must normalize comma-decimal prices.');
+    foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
+        $reject(fn () => $detailMaster->values([...$detailFields, 'price' => $badPrice]), 'Malformed or negative prices must be rejected.');
+    }
+    $check($detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1000)])['specification'] === str_repeat('S', 1000),
+        'Specifications must support one thousand characters.');
+    $reject(fn () => $detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1001)]),
+        'Specifications above one thousand characters must be rejected.');
+    $detailLegacy = array_filter(ExcelHeaderMapper::BOM, fn ($field) => ! in_array($field, ['part_name', 'specification', 'price'], true));
+    $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys($detailLegacy),
+        [array_map(fn ($field) => $detailFields[$field] ?? null, array_values($detailLegacy))]));
+    $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1500.500000',
+        'Legacy Excel must retain the existing material price.');
+    $detailImports->commit($detailPreview);
+    $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
+    $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
+        $detailCurrent->specification === $detailFields['specification'], 'Legacy import must preserve every material detail.');
+    $detailNewFields = [...$detailFields, 'part_name' => 'Baut M10 baru', 'price' => '1750,25'];
+    $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => $detailNewFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1750.250000',
+        'New Excel must import the optional material fields and decimal price.');
+    $detailImports->commit($detailPreview);
+    $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
+    $detailController = app(BomController::class);
+    $detailListRequest = Request::create('/bom', 'GET', ['q' => 'TEST-DETAIL-MATERIAL']);
+    $app->instance('request', $detailListRequest);
+    $detailList = $detailController->index($detailListRequest, app(ReportExportService::class))->render();
+    $detailDom = new DOMDocument;
+    @$detailDom->loadHTML($detailList);
+    $detailXpath = new DOMXPath($detailDom);
+    $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1.750,25') &&
+        $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="SPESIFIKASI"]')->length === 1 &&
+        $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="PART NAME"]')->length === 1 &&
+        $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="HARGA"]')->length === 1,
+        'Master BOM must display all new headers and the formatted price.');
+    $check($detailController->index(Request::create('/bom', 'GET', ['q' => 'Stainless steel']),
+        app(ReportExportService::class))->getData()['records']->getCollection()->contains('id', $detailCurrent->id),
+        'BOM global search must find material specifications.');
+    $detailExport = $detailController->index(Request::create('/bom', 'GET', ['q' => 'TEST-DETAIL-MATERIAL', 'export' => 1]),
+        app(ReportExportService::class));
+    ob_start();
+    $detailExport->sendContent();
+    $detailExportPath = $temp.'/bom-material-details.xlsx';
+    file_put_contents($detailExportPath, ob_get_clean());
+    $detailBook = IOFactory::load($detailExportPath);
+    $detailSheet = $detailBook->getActiveSheet();
+    $detailPriceColumn = array_search('price', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $detailNameColumn = array_search('part_name', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $check($detailSheet->getCell([$detailPriceColumn, 2])->getDataType() === 'n' &&
+        (float) $detailSheet->getCell([$detailPriceColumn, 2])->getValue() === 1750.25 &&
+        $detailSheet->getCell([$detailNameColumn, 2])->getValue() === 'Baut M10 baru',
+        'Excel must export part names as text and prices as numeric values.');
+    $detailBook->disconnectWorksheets();
+    $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null];
+    $detailBlank = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => $detailBlankFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $detailImports->commit($detailBlank);
+    $detailCleared = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
+    $check($detailCleared->price === null && $detailCleared->part_name === null && $detailCleared->specification === null,
+        'Explicit empty fields in new workbooks must clear optional material details.');
+    $detailZero = $detailManager->save([...$detailFields, 'bom_id' => $detailCleared->id, 'price' => '0'], $detailMaster->revision());
+    $check($detailZero->price === '0.000000', 'Zero must be preserved as a valid price.');
+} finally {
+    DB::rollBack();
+    $app->instance('env', $detailEnvironment);
+    $app->instance('request', $detailRequest);
     auth()->guard('web')->setUser($user->fresh());
 }

@@ -38,7 +38,12 @@
             @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
                 <dt class="col-6 text-secondary small mb-2">{{ $header }}</dt>
                 <dd class="col-6 small mb-2">
-                    @if ($field === 'validasi_so')
+                    @if ($field === 'price')
+                        {{ $bom->price === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($bom->price) }}
+                        @if ($bom->price !== null && $bom->unit)
+                            <span class="text-secondary">/ {{ $bom->unit }}</span>
+                        @endif
+                    @elseif ($field === 'validasi_so')
                         <x-status-badge :status="$bom->validasi_so" />
                     @else
                         {{ $bom->$field ?? '—' }}

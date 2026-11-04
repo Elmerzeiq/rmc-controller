@@ -105,6 +105,37 @@
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
+                        name="part_name"
+                        label="PART NAME"
+                        :value="$bom->part_name"
+                        maxlength="255"
+                        placeholder="Nama material"
+                    />
+                </div>
+                <div class="col-md-12 col-xl-6">
+                    <x-form.textarea
+                        name="specification"
+                        label="SPESIFIKASI"
+                        :value="$bom->specification"
+                        rows="2"
+                        maxlength="1000"
+                        placeholder="Ukuran, bahan, tipe, atau spesifikasi material"
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
+                        name="price"
+                        label="HARGA"
+                        :value="$bom->price"
+                        inputmode="decimal"
+                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        placeholder="1500,00"
+                        help="Rupiah per UNIT. Tanpa pemisah ribuan; desimal boleh koma atau titik."
+                    />
+                </div>
+
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
                         name="part_no_old"
                         label="PART NO OLD"
                         :value="$bom->part_no_old"

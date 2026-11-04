@@ -58,9 +58,7 @@ class BomConversionController extends Controller
             })();
 
             return $exports->download('bom-conversion-cycle-'.$cycle->id, $headers, $rows, [
-                13,
-                14,
-                15,
+                ...ExcelHeaderMapper::bomNumericColumns(),
                 ...count($headers) > count($bomFields) ? range(count($bomFields), count($headers) - 1) : [],
             ]);
         }

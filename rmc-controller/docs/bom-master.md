@@ -1,6 +1,6 @@
 # Satu tabel BOM Master
 
-Data BOM disimpan pada **`bom_master`**. Tujuh belas kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NO OLD, SNP, USE, RASIO NG, UNIT. Daftar nama kolom database tersedia pada [migration](migrations.md).
+Data BOM disimpan pada **`bom_master`**. Dua puluh kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NAME, SPESIFIKASI, HARGA, PART NO OLD, SNP, USE, RASIO NG, UNIT. Daftar nama kolom database tersedia pada [migration](migrations.md).
 
 FG, material, dan supplier disimpan sebagai teks pada baris BOM tersebut. Tidak ada tabel master terpisah atau ID relasi ke ketiganya. Satu FG boleh mempunyai banyak baris material dengan USE masing-masing. ERP FG, ERP material, SOURCE, dan supplier menentukan satu identitas komposisi. SOURCE/supplier berbeda tetap menjadi baris terpisah.
 
@@ -8,13 +8,21 @@ Enam kolom teknis menyimpan ID, batch import, versi/status aktif, dan waktu peru
 
 ## Import dan input manual
 
-Import dan form manual menggunakan 16 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
+Import dan form manual menggunakan 19 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
 
 SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh `2,344` disimpan sebagai `2.344000`. Angka negatif, pemisah campuran, atau lebih dari enam desimal ditolak. Kode mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi yang membingungkan ditolak pada validasi.
 
 Supplier/FG/material pada satu baris dapat direvisi melalui form BOM. Perubahan nama/kode hanya berlaku pada versi baris tersebut; baris lain mempertahankan nilai sumbernya. Perubahan supplier/SOURCE melalui file membentuk identitas lain, sehingga nonaktifkan identitas lama bila perubahan itu merupakan penggantian.
 
 VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung dari SO yang sudah disimpan dan masih memiliki qty aktif pada planning cycle terpilih. Kecocokan PART NO FG ERP dengan SO.Erp No menghasilkan **OK** pada seluruh baris material FG tersebut; tanpa kecocokan menghasilkan **CEK**. Qty nol tetap dianggap data SO. Preview yang belum dikonfirmasi, SO tersisih, SO terhapus, dan SO siklus lain tidak membuat status menjadi OK. Jika siklus tidak dipilih, tampilan memakai siklus aktif terbaru yang tersedia.
+
+## Detail dan harga material
+
+PART NAME, SPESIFIKASI, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
+
+File lama tanpa ketiga kolom tersebut tetap mempertahankan detail yang sudah tersimpan. Kolom baru yang sengaja dikosongkan akan mengosongkan nilainya. Template berisi 19 kolom input; export berisi 20 kolom termasuk VALIDASI SO otomatis.
+
+Untuk database yang sudah terpasang, jalankan php artisan rmc:upgrade-bom-details dari folder aplikasi. Perintah ini hanya menambahkan kolom yang belum ada dan dapat dijalankan ulang. Instalasi baru langsung mendapat kolom tersebut dari migration dasar yang sudah ada.
 
 ## Unit material
 
@@ -32,7 +40,7 @@ Dialog konfirmasi menyebut FG, material, dan SOURCE yang dipilih. Backend memeri
 
 SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum upload. `SO.Erp No` harus persis cocok dengan `bom_master.part_no_fg_erp` pada baris aktif; tidak ada ID FG tambahan. ERP tanpa BOM aktif ditolak pada preview dan commit SO. Customer Code dan Customer Name SO langsung disimpan pada baris SO, tanpa tabel/opsi pembentukan master customer. CUSTOMER pada BOM tetap mengikuti nilai sumber BOM dan tidak ditimpa oleh import SO.
 
-Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu mengalikannya dengan USE setiap baris BOM. Tabel dan export menampilkan 17 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. RASIO NG dan SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
+Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu mengalikannya dengan USE setiap baris BOM. Tabel dan export menampilkan 20 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. RASIO NG dan SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
 
 Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 

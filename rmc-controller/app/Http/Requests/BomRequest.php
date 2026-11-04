@@ -18,9 +18,9 @@ class BomRequest extends BaseRequest
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
             $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
-            $rules[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
+            $rules[$field] = in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
                 ? [$required ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6']
-                : [$required ? 'required' : 'nullable', 'string', 'max:255'];
+                : [$required ? 'required' : 'nullable', 'string', $field === 'specification' ? 'max:1000' : 'max:255'];
         }
         $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
         $rules['unit'] = ['nullable', 'string', 'max:32', Rule::exists('units', 'code')->where('is_active', true)];
@@ -40,7 +40,7 @@ class BomRequest extends BaseRequest
                 $this->merge([$field => in_array($field, ['source', 'unit'], true) ? strtoupper(trim($value)) : trim($value)]);
             }
         }
-        foreach (['snp', 'use', 'rasio_ng'] as $field) {
+        foreach (['snp', 'use', 'rasio_ng', 'price'] as $field) {
             if ($this->has($field)) {
                 $this->merge([
                     $field => app(ImportValidationService::class)->normalizeDecimal($this->input($field), true),

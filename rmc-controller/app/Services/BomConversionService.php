@@ -71,6 +71,8 @@ class BomConversionService
                         'bom.status',
                         'bom.category',
                         'bom.part_no_erp',
+                        'bom.part_name',
+                        'bom.specification',
                         'bom.part_no_old',
                     ] as $column
                 ) {

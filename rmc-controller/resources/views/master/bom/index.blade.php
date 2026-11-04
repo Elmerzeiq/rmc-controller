@@ -42,7 +42,7 @@
                     name="q"
                     id="q"
                     value="{{ request('q') }}"
-                    placeholder="Cari kode atau nama"
+                    placeholder="Cari kode, nama material, spesifikasi, atau supplier"
                 />
             </div>
             <button class="btn btn-primary" type="submit">Terapkan</button>
@@ -52,8 +52,8 @@
                 <x-table data-bom-master-table>
                     <thead>
                         <tr>
-                            @foreach (array_keys(\App\Services\ExcelHeaderMapper::BOM) as $header)
-                                <th>{{ $header }}</th>
+                            @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
+                                <th @class(['numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng'], true)])>{{ $header }}</th>
                             @endforeach
                             <th data-column-filter-skip>Aksi</th>
                         </tr>
@@ -63,9 +63,24 @@
                             <tr>
                                 @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
                                     <td
-                                        class="{{ in_array($field, ['part_no_fg_erp', 'part_no_erp']) ? 'code fw-semibold' : '' }}"
+                                        @class([
+                                            'code fw-semibold' => in_array($field, ['part_no_fg_erp', 'part_no_erp'], true),
+                                            'numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng'], true),
+                                            'wrap' => in_array($field, ['part_name', 'specification'], true)
+                                        ])
                                     >
-                                        @if (in_array($field, ['source', 'validasi_so'], true))
+                                        @if ($field === 'price')
+                                            @if ($bom->price !== null)
+                                                <span data-column-value>Rp {{ \App\Models\BomMaster::formatPrice($bom->price) }}</span>
+                                                @if ($bom->unit)
+                                                    <span class="d-block small text-secondary">/ {{ $bom->unit }}</span>
+                                                @endif
+                                            @else
+                                                —
+                                            @endif
+                                        @elseif (in_array($field, ['part_name', 'specification'], true))
+                                            <span class="d-block" style="max-width: 320px; white-space: pre-line; overflow-wrap: anywhere">{{ $bom->$field ?? '—' }}</span>
+                                        @elseif (in_array($field, ['source', 'validasi_so'], true))
                                             <x-status-badge :status="$bom->$field" />
                                         @else
                                             {{ $bom->$field ?? '—' }}
@@ -123,5 +138,6 @@
         ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua siklus.
         VALIDASI SO otomatis: OK jika FG memiliki SO aktif pada siklus {{ $cycle?->name ?? 'yang dipilih' }},
         CEK jika belum ada. Semua baris material dengan PART NO FG ERP yang sama mengikuti status FG tersebut.
+        HARGA ditampilkan dalam Rupiah per UNIT material.
     </div>
 @endsection

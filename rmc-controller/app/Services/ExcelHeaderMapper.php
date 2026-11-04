@@ -29,6 +29,9 @@ class ExcelHeaderMapper
         'STATUS' => 'status',
         'CATEGORY' => 'category',
         'PART NO ERP' => 'part_no_erp',
+        'PART NAME' => 'part_name',
+        'SPESIFIKASI' => 'specification',
+        'HARGA' => 'price',
         'PART NO OLD' => 'part_no_old',
         'SNP' => 'snp',
         'USE' => 'use',
@@ -39,6 +42,14 @@ class ExcelHeaderMapper
     public static function bomInputFields(): array
     {
         return array_filter(self::BOM, fn ($field) => $field !== 'validasi_so');
+    }
+
+    public static function bomNumericColumns(): array
+    {
+        return array_keys(array_filter(
+            array_values(self::BOM),
+            fn ($field) => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true),
+        ));
     }
 
     public function normalize(string $header): string
@@ -159,7 +170,7 @@ class ExcelHeaderMapper
             }
         }
         foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so'], true))) {
+            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so', 'part_name', 'specification', 'price'], true))) {
                 $errors[] = "Header wajib tidak ditemukan: $original.";
             }
         }

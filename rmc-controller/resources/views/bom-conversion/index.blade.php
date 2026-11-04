@@ -122,7 +122,7 @@
                         <thead>
                             <tr>
                                 @foreach ($bomFields as $label => $field)
-                                    <th @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true)])>
+                                    <th @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)])>
                                         {{ $label }}
                                     </th>
                                 @endforeach
@@ -138,15 +138,17 @@
                                     @foreach ($bomFields as $field)
                                         <td
                                             @class([
-                                                'numeric' => in_array($field, ['snp', 'use', 'rasio_ng'], true),
+                                                'numeric' => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true),
                                                 'code' => in_array($field, ['part_no_fg', 'part_no_fg_erp', 'part_no_erp', 'part_no_old'], true),
-                                                'wrap' => in_array($field, ['customer', 'model_name', 'supplier_raw'], true)
+                                                'wrap' => in_array($field, ['customer', 'model_name', 'supplier_raw', 'part_name', 'specification'], true)
                                             ])
                                         >
-                                            @if (in_array($field, ['snp', 'use', 'rasio_ng'], true))
+                                            @if ($field === 'price')
+                                                <span data-column-value>{{ $bom->price === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($bom->price) }}</span>
+                                            @elseif (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true))
                                                 @number($bom->$field)
                                             @elseif (in_array($field, ['source', 'validasi_so'], true))
-                                                <x-status-badge :status="$bom->source" />
+                                                <x-status-badge :status="$bom->$field" />
                                             @else
                                                 {{ $bom->$field ?? '—' }}
                                             @endif
@@ -195,7 +197,7 @@
             Setiap baris mengikuti satu relasi material BOM. Qty SO dengan ERP FG yang sama dijumlahkan per bulan, lalu
             dikalikan USE. Kolom bulan langsung berisi kebutuhan material hasil konversi. Hasil memakai SO aktif dan
             master BOM terbaru; revisi otomatis tercermin di sini. Tanda — berarti data SO bulan tersebut belum
-            tersedia. Tabel dan export Excel memakai 17 kolom BOM diikuti satu kolom hasil per bulan forecast.
+            tersedia. Tabel dan export Excel memakai 20 kolom BOM diikuti satu kolom hasil per bulan forecast.
             Panah dan persentase membandingkan SO sebelum penyimpanan terakhir pada bulan yang sama,
             menggunakan komposisi BOM saat ini. Arahkan kursor ke indikator untuk melihat nilai sebelumnya.
         </div>

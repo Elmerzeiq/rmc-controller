@@ -113,13 +113,14 @@ class BomMasterService
         $errors = [];
         $validator = app(ImportValidationService::class);
         foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
-            $fields[$field] = in_array($field, ['snp', 'use', 'rasio_ng'], true)
+            $fields[$field] = in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
                 ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
                 : $validator->text(
                     $data[$field] ?? null,
                     $label,
                     $errors,
                     in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                    $field === 'specification' ? 1000 : 255,
                 );
         }
         $fields['source'] = strtoupper($fields['source'] ?? '');

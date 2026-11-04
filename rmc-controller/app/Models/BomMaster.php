@@ -21,6 +21,9 @@ class BomMaster extends DomainModel
         'status',
         'category',
         'part_no_erp',
+        'part_name',
+        'specification',
+        'price',
         'part_no_old',
         'snp',
         'use',
@@ -31,12 +34,24 @@ class BomMaster extends DomainModel
         'is_active',
     ];
 
+    public static function formatPrice(?string $price): ?string
+    {
+        if ($price === null) {
+            return null;
+        }
+        [$whole, $fraction] = array_pad(explode('.', $price, 2), 2, '');
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+
+        return $whole.','.str_pad(rtrim($fraction, '0'), 2, '0');
+    }
+
     protected function casts(): array
     {
         return [
             'snp' => 'decimal:6',
             'use' => 'decimal:6',
             'rasio_ng' => 'decimal:6',
+            'price' => 'decimal:6',
             'is_current' => 'boolean',
             'is_active' => 'boolean',
         ];

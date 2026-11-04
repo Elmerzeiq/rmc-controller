@@ -5,8 +5,8 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 ## Fitur yang terhubung
 
 - Login/logout, pembatasan percobaan login, akun aktif/nonaktif, pengguna, role, dan permission. RBAC internal memakai tabel relasional; tidak ada Spatie atau sistem izin kedua.
-- Satu tabel `bom_master` berisi 17 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
-- BOM Conversion: 17 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
+- Satu tabel `bom_master` berisi 20 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
+- BOM Conversion: 20 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
 - Calculation Local: kebutuhan material LOCAL, input stok/PO dan hari kerja, perhitungan bulanan, saran SNP, serta export Excel. Panduan: [Calculation Local](docs/calculation-local.md).
 - Planning cycle independen, periode `YYYY-MM-01`, lanjut berurutan, revisi sebagian rentang bulan, dan siklus baru.
@@ -62,6 +62,7 @@ Atau gunakan helper idempoten yang hanya membuat database tersebut:
 ```powershell
 php scripts/create-database.php
 php artisan migrate --seed
+php artisan rmc:upgrade-bom-details
 php artisan rmc:admin
 php scripts/publish-assets.php
 php artisan serve --host=127.0.0.1 --port=8000 --no-reload
@@ -192,6 +193,7 @@ Instalasi pada database kosong:
 
 ```powershell
 php artisan migrate --seed
+php artisan rmc:upgrade-bom-details
 ```
 
 Database lokal sudah dipindahkan: seluruh 11 baris BOM mempertahankan 16 nilai sumber, ID, versi, dan timestamps. SO mempertahankan data sumber dan kuantitasnya; matching memakai ERP FG langsung tanpa foreign key ke tabel FG. Hasil conversion pada seluruh siklus tetap sama. Skema ini dilanjutkan oleh dua migration Unit; ditambah satu migration Calculation Local, total 18 migration aktif.

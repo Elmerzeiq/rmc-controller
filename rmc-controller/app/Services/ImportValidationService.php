@@ -39,7 +39,7 @@ class ImportValidationService
         return bcadd((string) $value, '0', 6);
     }
 
-    public function text(mixed $value, string $header, array &$errors, bool $required = false): ?string
+    public function text(mixed $value, string $header, array &$errors, bool $required = false, int $maxLength = 255): ?string
     {
         if (is_array($value) || is_object($value)) {
             $errors[] = "$header: format teks tidak valid.";
@@ -50,8 +50,8 @@ class ImportValidationService
         if ($required && $text === '') {
             $errors[] = "$header wajib diisi.";
         }
-        if (mb_strlen($text) > 255) {
-            $errors[] = "$header lebih dari 255 karakter.";
+        if (mb_strlen($text) > $maxLength) {
+            $errors[] = "$header lebih dari $maxLength karakter.";
         }
 
         return $text === '' ? null : $text;

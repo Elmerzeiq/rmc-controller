@@ -47,6 +47,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -178,7 +179,7 @@ try {
     );
     $check(
         $columns === array_values(ExcelHeaderMapper::BOM),
-        'The single BOM table must contain exactly the seventeen source fields plus version and import metadata.',
+        'The single BOM table must contain exactly the twenty source fields plus version and import metadata.',
     );
     $check(
         ! Schema::hasColumn('sales_order_rows', 'part_fg_id'),
@@ -308,6 +309,9 @@ try {
         'STATUS',
         'CATEGORY',
         'PART NO ERP',
+        'PART NAME',
+        'SPESIFIKASI',
+        'HARGA',
         'PART NO OLD',
         'SNP',
         'USE',
@@ -316,8 +320,12 @@ try {
     ];
     $check(
         array_keys(ExcelHeaderMapper::BOM) === $expectedHeaders,
-        'BOM headers must match the exact 17 columns and order requested by the user.',
+        'BOM headers must match the exact 20 columns and order requested by the user.',
     );
+    $bomUseColumn = array_search('use', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $bomUnitColumn = array_search('unit', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $bomMonthColumn = count(ExcelHeaderMapper::BOM) + 1;
+
     $expectedSoHeaders = [
         'Customer Code',
         'Customer Name',
@@ -349,7 +357,7 @@ try {
         $reprocessed->status === 'preview' &&
             $reprocessed->mode === 'master' &&
             $reprocessed->planning_cycle_id === null,
-        'BOM reprocess must create a preview using only the sixteen source fields.',
+        'BOM reprocess must create a preview using only the current BOM input fields.',
     );
     $check($master->revision() === $afterImportRevision, 'Creating a BOM preview must not change the master revision.');
     $check(
@@ -977,14 +985,14 @@ try {
                 route('bom.preview').
                 '"]//input[not(@type="hidden")]|//form[@action="'.
                 route('bom.preview').
-                '"]//select',
+                '"]//select|//form[@action="'.route('bom.preview').'"]//textarea',
         ) as $field
     ) {
         $fieldNames[] = $field->getAttribute('name');
     }
     $check(
         $fieldNames === array_values(ExcelHeaderMapper::bomInputFields()),
-        'Manual BOM form must display sixteen editable fields and omit automatic VALIDASI SO.',
+        'Manual BOM form must display nineteen editable fields and omit automatic VALIDASI SO.',
     );
     $soController = app(SoImportController::class);
     $check(
@@ -1075,18 +1083,18 @@ try {
         file_put_contents($path, $binary);
         $book = IOFactory::load($path);
         $sheet = $book->getActiveSheet();
-        $last = $exportIndex === 0 ? 'P' : 'Q';
+        $last = Coordinate::stringFromColumnIndex(count($exportIndex === 0 ? ExcelHeaderMapper::bomInputFields() : ExcelHeaderMapper::BOM));
         $headers = $sheet->rangeToArray('A1:'.$last.'1', null, false, false)[0];
         $expected = $exportIndex === 0
             ? array_values(array_diff($expectedHeaders, ['VALIDASI SO']))
             : $expectedHeaders;
         $check(
             $sheet->getHighestDataColumn() === $last && $headers === $expected,
-            'BOM input template must omit automatic validation; exports must retain seventeen output columns.',
+            'BOM input template must omit automatic validation; exports must retain twenty output columns.',
         );
         if ($sheet->getHighestDataRow() > 1) {
             $check(
-                $sheet->getCell('O2')->getDataType() === 'n',
+                $sheet->getCell([$bomUseColumn, 2])->getDataType() === 'n',
                 'Exported USE must remain numeric in the new column position.',
             );
         }
@@ -1121,7 +1129,7 @@ try {
     }
     $check(
         $tableHeaders === [...$expectedHeaders, 'Nov-26', 'Dec-26'],
-        'Conversion table must contain exactly the seventeen BOM columns followed by one result column per forecast month.',
+        'Conversion table must contain exactly the twenty BOM columns followed by one result column per forecast month.',
     );
     $check(
         $conversionXpath->query(
@@ -1176,10 +1184,11 @@ try {
     $book = IOFactory::load($exportPath);
     $sheet = $book->getActiveSheet();
     $exportHeaders = [...$expectedHeaders, 'Dec-26'];
+    $exportLast = Coordinate::stringFromColumnIndex(count($exportHeaders));
     $check(
-        $sheet->getHighestDataColumn() === 'R' &&
-            $sheet->rangeToArray('A1:R1', null, false, false)[0] === $exportHeaders,
-        'Conversion export must contain exactly the seventeen BOM headers and selected month result columns.',
+        $sheet->getHighestDataColumn() === $exportLast &&
+            $sheet->rangeToArray('A1:'.$exportLast.'1', null, false, false)[0] === $exportHeaders,
+        'Conversion export must contain exactly the twenty BOM headers and selected month result columns.',
     );
     $check(
         $sheet->getHighestDataRow() === 2 && $sheet->getCell('L2')->getValue() === 'MAT-L2',
@@ -1187,10 +1196,10 @@ try {
     );
     $check(
         $sheet->getCell('F2')->getDataType() === 's' &&
-            $sheet->getCell('O2')->getDataType() === 'n' &&
-            $sheet->getCell('Q2')->getDataType() !== 'n' &&
-            $sheet->getCell('R2')->getDataType() === 'n' &&
-            (float) $sheet->getCell('R2')->getValue() === 5.0,
+            $sheet->getCell([$bomUseColumn, 2])->getDataType() === 'n' &&
+            $sheet->getCell([$bomUnitColumn, 2])->getDataType() !== 'n' &&
+            $sheet->getCell([$bomMonthColumn, 2])->getDataType() === 'n' &&
+            (float) $sheet->getCell([$bomMonthColumn, 2])->getValue() === 5.0,
         'Export must retain ERP codes as text and preserve numeric USE and total converted demand.',
     );
     $book->disconnectWorksheets();
@@ -1314,7 +1323,7 @@ try {
     }
     $check(
         $horizonHeaders === [...$expectedHeaders, ...$horizonLabels],
-        'Conversion must display the requested seventeen BOM columns followed by Oct-26 through Feb-27 in order.',
+        'Conversion must display the requested twenty BOM columns followed by Oct-26 through Feb-27 in order.',
     );
     $horizonExport = Request::create('/bom-conversion', 'GET', ['cycle' => $horizon->planning_cycle_id, 'export' => 1]);
     $app->instance('request', $horizonExport);
@@ -1327,13 +1336,13 @@ try {
     $book = IOFactory::load($horizonPath);
     $sheet = $book->getActiveSheet();
     $check(
-        $sheet->getHighestDataColumn() === 'V' &&
-            $sheet->rangeToArray('A1:V1', null, false, false)[0] === [...$expectedHeaders, ...$horizonLabels] &&
+        $sheet->getHighestDataColumn() === Coordinate::stringFromColumnIndex(count($expectedHeaders) + count($horizonLabels)) &&
+            $sheet->rangeToArray('A1:'.$sheet->getHighestDataColumn().'1', null, false, false)[0] === [...$expectedHeaders, ...$horizonLabels] &&
             $sheet->getHighestDataRow() === 4,
         'Full-horizon Excel must match the table layout and keep one row per active BOM relation.',
     );
     $horizonValues = [];
-    foreach ($sheet->rangeToArray('A2:V4', null, false, false) as $values) {
+    foreach ($sheet->rangeToArray('A2:'.$sheet->getHighestDataColumn().'4', null, false, false) as $values) {
         $horizonValues[$values[11]] = array_map('floatval', array_slice($values, count(ExcelHeaderMapper::BOM)));
     }
     $check(

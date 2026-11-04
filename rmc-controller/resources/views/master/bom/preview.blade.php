@@ -27,8 +27,13 @@
                     @foreach (\App\Services\ExcelHeaderMapper::bomInputFields() as $header => $field)
                         <tr>
                             <td>{{ $header }}</td>
-                            <td>{{ $old?->$field ?? '—' }}</td>
-                            <td>{{ $fields[$field] ?? '—' }}</td>
+                            @if ($field === 'price')
+                                <td>{{ $old?->price === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($old->price) }}</td>
+                                <td>{{ ($fields['price'] ?? null) === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($fields['price']) }}</td>
+                            @else
+                                <td>{{ $old?->$field ?? '—' }}</td>
+                                <td>{{ $fields[$field] ?? '—' }}</td>
+                            @endif
                         </tr>
                     @endforeach
                 </tbody>

@@ -22,6 +22,9 @@ return new class extends Migration
             $table->string('status')->nullable();
             $table->string('category')->nullable();
             $table->string('part_no_erp')->index();
+            $table->string('part_name')->nullable();
+            $table->text('specification')->nullable();
+            $table->decimal('price', 20, 6)->nullable();
             $table->string('part_no_old')->nullable();
             $table->decimal('snp', 20, 6)->nullable();
             $table->decimal('use', 20, 6);

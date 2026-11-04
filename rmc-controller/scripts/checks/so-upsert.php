@@ -323,9 +323,9 @@ try {
     }
     $soAutoBomPreview = $soAutoImports->preview('BOM', [], $workbook(array_keys($soAutoInput), $soAutoBomValues));
     $check(
-        count($soAutoInput) === 16 && ! in_array('validasi_so', $soAutoInput, true) &&
+        count($soAutoInput) === 19 && ! in_array('validasi_so', $soAutoInput, true) &&
             $soAutoBomPreview->status === 'preview',
-        'BOM input must accept sixteen columns without a manual VALIDASI SO value.',
+        'BOM input must accept nineteen columns without a manual VALIDASI SO value.',
     );
     $soAutoImports->commit($soAutoBomPreview);
     $soAutoCycleA = PlanningCycle::create([
@@ -450,7 +450,7 @@ try {
     $check(
         $sheet->getCell('G1')->getValue() === 'VALIDASI SO' &&
             array_count_values($soAutoExported) === ['OK' => 7, 'CEK' => 10],
-        'BOM export must include seventeen columns with computed validation values for every row.',
+        'BOM export must include twenty columns with computed validation values for every row.',
     );
     $book->disconnectWorksheets();
     $soAutoPeriodId = $soAutoCycleA->periods()->firstOrFail()->id;
