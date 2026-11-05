@@ -25,7 +25,7 @@ class UnitController extends Controller
 
     public function create()
     {
-        return view('master.units.form', ['unit' => new Unit(['is_active' => true])]);
+        return view('master.units.create', ['unit' => new Unit(['is_active' => true])]);
     }
 
     public function store(UnitRequest $request, UnitManagementService $service)
@@ -37,7 +37,7 @@ class UnitController extends Controller
 
     public function edit(Unit $unit)
     {
-        return view('master.units.form', compact('unit'));
+        return view('master.units.edit', compact('unit'));
     }
 
     public function update(UnitRequest $request, Unit $unit, UnitManagementService $service)

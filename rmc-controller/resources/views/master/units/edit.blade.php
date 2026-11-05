@@ -1,18 +1,16 @@
 @extends('layouts.app')
-@section('title', $unit->exists ? 'Edit unit' : 'Tambah unit')
+@section('title', 'Edit unit')
 @section('content')
     <x-page-header
-        :title="$unit->exists ? 'Edit unit' : 'Tambah unit'"
+        title="Edit unit"
         section="Master data"
         subtitle="Daftarkan satuan untuk material pada BOM Master."
     >
-        <a class="btn btn-light" href="{{ route('units.index') }}">Kembali</a>
+        <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('units.index') : url()->previous(route('units.create')) }}">Kembali</a>
     </x-page-header>
-    <form method="POST" action="{{ $unit->exists ? route('units.update', $unit) : route('units.store') }}">
+    <form method="POST" action="{{ route('units.update', $unit) }}">
         @csrf
-        @if ($unit->exists)
-            @method('PUT')
-        @endif
+        @method('PUT')
         <x-card title="Data unit">
             <div class="row g-3">
                 <div class="col-md-4">

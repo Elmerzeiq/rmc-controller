@@ -20,7 +20,7 @@ class CategoryController extends Controller
 
     public function create()
     {
-        return view('master.categories.form', ['category' => new Category]);
+        return view('master.categories.create', ['category' => new Category]);
     }
 
     public function store(CategoryRequest $request, CategoryManagementService $service)
@@ -32,7 +32,7 @@ class CategoryController extends Controller
 
     public function edit(Category $category)
     {
-        return view('master.categories.form', compact('category'));
+        return view('master.categories.edit', compact('category'));
     }
 
     public function update(CategoryRequest $request, Category $category, CategoryManagementService $service)

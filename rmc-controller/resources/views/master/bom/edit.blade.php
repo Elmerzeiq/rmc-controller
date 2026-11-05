@@ -5,7 +5,12 @@
         :title="'Revisi BOM · ' . $bom->part_no_fg_erp"
         section="Master BOM"
         :subtitle="$bom->part_no_erp . ' / ' . $bom->source"
-    />
+    >
+        <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('bom.index') : url()->previous(route('bom.create')) }}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>
+            Kembali
+        </a>
+    </x-page-header>
     <form method="POST" action="{{ route('bom.preview') }}">
         @csrf
         <input type="hidden" name="bom_id" value="{{ $bom->id }}" />

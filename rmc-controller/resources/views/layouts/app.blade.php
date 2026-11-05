@@ -15,6 +15,7 @@
     <aside class="sidebar" aria-label="Navigasi utama">
         <nav class="sidebar-scroll">
             @php
+
                 $navigation = [
                     [
                         'Workspace',
@@ -42,10 +43,9 @@
                     [
                         'Master data',
                         [
-                            ['bom.index', 'master.view', 'diagram-3', 'BOM Master'],
+                            ['bom.index', ['master.view', 'import.view', 'import.manage'], 'diagram-3', 'BOM Master'],
                             ['units.index', 'master.view', 'rulers', 'Unit'],
                             ['categories.index', 'master.view', 'tags', 'Kategori'],
-                            ['imports.bom.history', 'import.view', 'cloud-arrow-up', 'Import BOM'],
                         ],
                     ],
                     ['Monitoring', [['audit.index', 'audit.view', 'clock-history', 'Audit aktivitas']]],
@@ -54,10 +54,15 @@
             @foreach ($navigation as [$section, $links])
                 <div class="nav-section">{{ $section }}</div>
                 @foreach ($links as [$name, $permission, $icon, $label])
-                    @can($permission)
+                    @canany((array) $permission)
                         @php
                             $pattern = $name === 'dashboard' ? 'dashboard' : substr($name, 0, strrpos($name, '.')) . '.*';
+                            $target = $name;
+                            if ($name === 'bom.index' && !auth()->user()->can('master.view')) {
+                                $target = auth()->user()->can('import.manage') ? 'imports.bom.index' : 'imports.bom.history';
+                            }
                             $active = match ($name) {
+                                'bom.index' => request()->routeIs('bom.*', 'imports.bom.*'),
                                 'sales-orders.index' => request()->routeIs('sales-orders.index', 'sales-orders.edit'),
                                 'sales-orders.create' => request()->routeIs(
                                     'sales-orders.create',
@@ -76,10 +81,11 @@
                                 ),
                                 default => request()->routeIs($pattern),
                             };
+
                         @endphp
                         <a
                             class="nav-link {{ $active ? 'active' : '' }}"
-                            href="{{ route($name) }}"
+                            href="{{ route($target) }}"
                             @if ($active)
                                 aria-current="page"
                             @endif
@@ -87,7 +93,7 @@
                             <i class="bi bi-{{ $icon }}"></i>
                             {{ $label }}
                         </a>
-                    @endcan
+                    @endcanany
                 @endforeach
             @endforeach
             @if (auth()->user()->hasRole('Admin'))
@@ -114,11 +120,13 @@
         </div>
     </aside>
     <div class="main-shell">
+
         <header class="topbar">
             <div class="d-flex align-items-center gap-3">
                 <button class="btn btn-light d-lg-none" data-sidebar-toggle aria-label="Buka navigasi">
                     <i class="bi bi-list"></i>
                 </button>
+
                 <div>
                     <div class="topbar-label">Manufacturing workspace</div>
                     <div class="topbar-title">Raw material control</div>

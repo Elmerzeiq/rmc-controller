@@ -5,7 +5,12 @@
         title="Tambah master BOM"
         section="Master BOM"
         subtitle="Isi data FG dan material penyusunnya. VALIDASI SO dihitung otomatis."
-    />
+    >
+        <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('bom.index') : url()->previous(route('bom.create')) }}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>
+            Kembali
+        </a>
+    </x-page-header>
     <form method="POST" action="{{ route('bom.preview') }}">
         @csrf
         <x-card title="Data master BOM">

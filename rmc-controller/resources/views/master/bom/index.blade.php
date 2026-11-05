@@ -12,6 +12,9 @@
         @can('import.manage')
             <a class="btn btn-light" href="{{ route('imports.bom.index') }}">Import BOM</a>
         @endcan
+        @can('import.view')
+            <a class="btn btn-light" href="{{ route('imports.bom.history') }}">Riwayat Import BOM</a>
+        @endcan
         @can('master.manage')
             <a class="btn btn-primary" href="{{ route('bom.create') }}">Tambah BOM</a>
         @endcan

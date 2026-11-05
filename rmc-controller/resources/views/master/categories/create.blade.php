@@ -1,18 +1,15 @@
 @extends('layouts.app')
-@section('title', $category->exists ? 'Edit kategori' : 'Tambah kategori')
+@section('title', 'Tambah kategori')
 @section('content')
     <x-page-header
-        :title="$category->exists ? 'Edit kategori' : 'Tambah kategori'"
+        title="Tambah kategori"
         section="Master data"
         subtitle="Isi nama kategori."
     >
-        <a class="btn btn-light" href="{{ route('categories.index') }}">Kembali</a>
+        <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('categories.index') : url()->previous(route('categories.create')) }}">Kembali</a>
     </x-page-header>
-    <form method="POST" action="{{ $category->exists ? route('categories.update', $category) : route('categories.store') }}">
+    <form method="POST" action="{{ route('categories.store') }}">
         @csrf
-        @if ($category->exists)
-            @method('PUT')
-        @endif
         <x-card title="Data kategori">
             <x-form.input
                 name="name"

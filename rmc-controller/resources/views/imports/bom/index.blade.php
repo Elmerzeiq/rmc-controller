@@ -6,7 +6,7 @@
         section="Master data"
         subtitle="Komposisi material per FG yang dipakai ulang oleh SO di seluruh bulan dan siklus."
     >
-        <a class="btn btn-light" href="{{ route('bom.index') }}">Master BOM</a>
+        <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('bom.index') : (auth()->user()->can('import.view') ? route('imports.bom.history') : url()->previous(route('sales-orders.create'))) }}">Kembali</a>
         <a class="btn btn-light" href="{{ route($routeKey . '.history') }}">Riwayat import</a>
     </x-page-header>
     <div class="row g-4">
