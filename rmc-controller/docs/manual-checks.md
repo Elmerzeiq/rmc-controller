@@ -1,3 +1,25 @@
+# Verifikasi transaksi stok harian - 5 November 2026
+
+- **365 pemeriksaan integrasi lulus**, mencakup saldo awal, mutasi harian, masuk/keluar/penyesuaian, saldo negatif, transaksi mundur, koreksi/hapus, kirim ganda, revision, audit rollback, pagination, export, permission, dan hubungan saldo aktual ke Calculation Import.
+- Saldo aktual diuji melintasi pergantian tahun. Bulan yang belum berjalan tetap memakai proyeksi, dan pencatatan di tengah bulan tidak mengarang saldo bulan sebelumnya.
+- **9 pemeriksaan halaman/export MySQL lulus**, termasuk menu stok, form kosong, Calculation Import, Calculation Local, dan kategori.
+- Migration 000007 diterapkan setelah backup. Fingerprint **22 tabel lama tetap sama**; stock_accounts dan stock_movements dimulai kosong.
+- Pemeriksaan baca/export mempertahankan seluruh **25 tabel**. Tidak ada transaksi atau saldo contoh pada database operasional.
+- Pint, kompilasi Blade, dan git diff --check lulus.
+
+---
+
+# Verifikasi Calculation Import bulanan - 5 November 2026
+
+- **289 pemeriksaan integrasi lulus**, termasuk RM minimum, target kategori, input awal manual, carry-over lintas tahun, forecast kosong/nol, isolasi UNIT, revisi SO/BOM, stok desimal, konflik kategori, transaksi rollback, export bulanan, dan permission.
+- **6 pemeriksaan MySQL HTTP/export lulus**, meliputi bulan terpilih, header RM/forecast, pengaturan kategori, stok awal, master kategori, dan Calculation Local.
+- Migration 000006 sudah diterapkan setelah backup. Fingerprint **19 tabel lama tetap sama**. Tabel target dan stok awal baru dimulai kosong; singleton revision teknis diinisialisasi.
+- Pemeriksaan baca/export setelah migrasi mempertahankan fingerprint seluruh **23 tabel**.
+- PHP syntax, Pint, kompilasi Blade, dan git diff --check lulus.
+- Contoh teruji: stok sebelumnya 50, forecast berjalan 100, forecast berikutnya 120, target 1,5 → RM 230, end stock 180, level 1,5.
+
+---
+
 # Verifikasi header Calculation Import - 5 November 2026
 
 - **230 pemeriksaan integrasi lulus** melalui `php scripts/check-bom-master.php`, termasuk 34 pemeriksaan Calculation Import.

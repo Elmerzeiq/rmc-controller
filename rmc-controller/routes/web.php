@@ -11,6 +11,8 @@ Route::model('batch', M\ImportBatch::class);
 Route::model('user', M\User::class);
 Route::model('role', M\Role::class);
 Route::model('salesOrder', M\SalesOrderRow::class);
+Route::model('stockAccount', M\StockAccount::class);
+Route::model('stockMovement', M\StockMovement::class);
 Route::middleware('guest')->group(function () {
     Route::get('/login', [C\AuthController::class, 'create'])->name('login');
     Route::post('/login', [C\AuthController::class, 'store'])->name('login.store');
@@ -76,8 +78,28 @@ Route::middleware('auth')->group(function () {
     Route::get('material-accumulation', [C\MaterialAccumulationController::class, 'index'])
         ->middleware('can:import.view')
         ->name('material-accumulation.index');
+    Route::get('stock-transactions', [C\StockTransactionController::class, 'index'])->middleware('can:import.view')->name('stock-transactions.index');
+    Route::middleware('can:import.manage')->group(function () {
+        Route::get('stock-transactions/create', [C\StockTransactionController::class, 'create'])->name('stock-transactions.create');
+        Route::get('stock-transactions/opening/create', [C\StockTransactionController::class, 'openingCreate'])->name('stock-transactions.opening.create');
+        Route::post('stock-transactions/opening', [C\StockTransactionController::class, 'openingStore'])->name('stock-transactions.opening.store');
+        Route::get('stock-transactions/accounts/{stockAccount}/opening/edit', [C\StockTransactionController::class, 'openingEdit'])->whereNumber('stockAccount')->name('stock-transactions.opening.edit');
+        Route::put('stock-transactions/accounts/{stockAccount}/opening', [C\StockTransactionController::class, 'openingUpdate'])->whereNumber('stockAccount')->name('stock-transactions.opening.update');
+        Route::post('stock-transactions', [C\StockTransactionController::class, 'store'])->name('stock-transactions.store');
+        Route::get('stock-transactions/movements/{stockMovement}/edit', [C\StockTransactionController::class, 'edit'])->whereNumber('stockMovement')->name('stock-transactions.edit');
+        Route::put('stock-transactions/movements/{stockMovement}', [C\StockTransactionController::class, 'update'])->whereNumber('stockMovement')->name('stock-transactions.update');
+    });
+    Route::delete('stock-transactions/movements/{stockMovement}', [C\StockTransactionController::class, 'destroy'])->middleware('can:admin')->whereNumber('stockMovement')->name('stock-transactions.destroy');
+    Route::get('stock-transactions/{stockAccount}', [C\StockTransactionController::class, 'show'])->middleware('can:import.view')->whereNumber('stockAccount')->name('stock-transactions.show');
+
     Route::get('calculation-import', [C\ImportCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-import.index');
+    Route::middleware('can:import.manage')->group(function () {
+        Route::get('calculation-import/targets', [C\ImportCalculationController::class, 'targets'])->name('calculation-import.targets');
+        Route::put('calculation-import/targets', [C\ImportCalculationController::class, 'updateTargets'])->name('calculation-import.targets.update');
+        Route::get('calculation-import/{key}/edit', [C\ImportCalculationController::class, 'edit'])->name('calculation-import.edit');
+        Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])->name('calculation-import.store');
+    });
     Route::get('calculation-local', [C\LocalCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-local.index');
     Route::get('calculation-local/{key}/edit', [C\LocalCalculationController::class, 'edit'])

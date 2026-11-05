@@ -22,7 +22,7 @@ try {
     $emptyImport = $http('GET', '/calculation-import');
     $emptyXpath = $importXpath($emptyImport);
     $check($emptyImport->getStatusCode() === 200 && str_contains($emptyImport->getContent(), 'Belum ada material IMPORT'), 'Calculation Import must render before any import material exists.');
-    $check(array_map(fn ($node) => trim($node->textContent), iterator_to_array($emptyXpath->query('//*[@data-calculation-import-table]//thead//th'))) === $expectedImportHeaders, 'Empty Calculation Import shows the requested ten headers in order.');
+    $check(array_slice(array_map(fn ($node) => trim($node->textContent), iterator_to_array($emptyXpath->query('//*[@data-calculation-import-table]//thead//th'))), 0, 10) === $expectedImportHeaders, 'Empty Calculation Import shows the requested ten headers in order.');
     $check($emptyXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Import"]')->length === 1, 'Calculation Import has exactly one active sidebar entry.');
     $importFields = [
         'part_no_fg_erp' => 'SYNTH-CALC-FG-A', 'part_no_erp' => '000123', 'part_no_old' => '000009',
@@ -52,8 +52,8 @@ try {
         'part_name' => null, 'specification' => null, 'status' => null, 'supplier_raw' => null, 'category' => null, 'snp' => null, 'unit' => null, 'price' => null]);
     $populatedImport = $http('GET', '/calculation-import', ['q' => '000123']);
     $populatedXpath = $importXpath($populatedImport);
-    $check($populatedImport->getStatusCode() === 200 && $populatedXpath->query('//*[@data-calculation-import-table]//tbody/tr')->length === 4, 'Calculation Import renders distinct matching material rows.');
-    $check(array_map(fn ($node) => trim($node->textContent), iterator_to_array($populatedXpath->query('//*[@data-calculation-import-table]//thead//th'))) === $expectedImportHeaders, 'Populated table keeps exactly the requested header order.');
+    $check($populatedImport->getStatusCode() === 200 && $populatedXpath->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2, 'Calculation Import renders one shared stock row per material and UNIT.');
+    $check(array_slice(array_map(fn ($node) => trim($node->textContent), iterator_to_array($populatedXpath->query('//*[@data-calculation-import-table]//thead//th'))), 0, 10) === $expectedImportHeaders, 'Populated table keeps exactly the requested header order.');
     $check(trim($populatedXpath->query('//*[@data-calculation-import-table]//tbody/tr[1]/td[8]')->item(0)->textContent) === '25', 'SNP displays as an integer.');
     $check(str_contains($populatedImport->getContent(), '1.500,500001') && str_contains($populatedImport->getContent(), '0,00') && str_contains($populatedImport->getContent(), 'CALC BOLT'), 'Price precision, zero prices and uppercase category are preserved.');
     $blankImport = $http('GET', '/calculation-import', ['q' => 'CALC-BLANK']);
@@ -79,7 +79,7 @@ try {
     };
     $importBook = $readImportExport(['q' => '000123'], 'calculation-import-material');
     $importSheet = $importBook->getActiveSheet();
-    $check($importSheet->rangeToArray('A1:J1')[0] === $expectedImportHeaders && $importSheet->getHighestRow() === 5, 'Export uses all ten headers and matching distinct rows.');
+    $check($importSheet->rangeToArray('A1:J1')[0] === $expectedImportHeaders && $importSheet->getHighestRow() === 3, 'Export uses all ten headers and matching distinct rows.');
     $check($importSheet->getCell('A2')->getValue() === '000123' && $importSheet->getCell('B2')->getValue() === '000009' &&
         $importSheet->getCell('A2')->getDataType() === 's', 'Export preserves leading zeros in part identifiers.');
     $check($importSheet->getCell('H2')->getDataType() === 'n' && $importSheet->getStyle('H2')->getNumberFormat()->getFormatCode() === '#,##0', 'Export SNP is numeric with integer formatting.');
@@ -91,9 +91,10 @@ try {
             $importSheet->getStyle('J'.$exportRow)->getNumberFormat()->getFormatCode() === '#,##0.00####') {
             $zeroPriceExported = true;
         }
+        $zeroPriceExported = $zeroPriceExported || (is_string($priceCell->getValue()) && str_contains($priceCell->getValue(), '0.000000 / 1500.500001'));
         $precisePriceExported = $precisePriceExported || abs((float) $priceCell->getValue() - 1500.500001) < 0.0000001;
     }
-    $check($zeroPriceExported, 'Export preserves zero price as a number with price formatting.');
+    $check($zeroPriceExported, 'Export preserves all differing prices without choosing one arbitrarily.');
     $check($precisePriceExported, 'Export preserves price precision beyond two decimal places.');
     $importBook->disconnectWorksheets();
     $importPageBook = $readImportExport(['q' => 'SYNTH-CALC-PAD', 'page' => 2], 'calculation-import-all-pages');

@@ -42,6 +42,12 @@
                         ],
                     ],
                     [
+                        'Stok',
+                        [
+                            ['stock-transactions.index', 'import.view', 'arrow-left-right', 'Transaksi Stok'],
+                        ],
+                    ],
+                    [
                         'Master data',
                         [
                             ['bom.index', ['master.view', 'import.view', 'import.manage'], 'diagram-3', 'BOM Master'],
