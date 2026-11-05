@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **18 migration (15 awal, 2 penambahan Unit, dan 1 Calculation Local)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **19 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **19 migration (15 awal, 2 penambahan Unit, 1 Calculation Local, dan 1 Master Kategori)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **20 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -24,6 +24,7 @@ Folder `database/migrations` berisi **18 migration (15 awal, 2 penambahan Unit, 
 | 16 | [2026_11_03_000001_create_units_table.php](../database/migrations/2026_11_03_000001_create_units_table.php) | `units` | Kode unik satuan, nama, status aktif, dan timestamps. |
 | 17 | [2026_11_03_000002_add_unit_to_bom_master_table.php](../database/migrations/2026_11_03_000002_add_unit_to_bom_master_table.php) | `bom_master` | Kolom unit nullable dengan foreign key ke `units.code`. |
 | 18 | [2026_11_03_000003_create_local_calculation_tables.php](../database/migrations/2026_11_03_000003_create_local_calculation_tables.php) | `local_calculation_plans`, `local_calculation_inputs` | Draft hari kerja dan stok/PO material LOCAL per periode. |
+| 19 | [2026_11_05_000004_create_category_name_master.php](../database/migrations/2026_11_05_000004_create_category_name_master.php) | `categories` | Master nama kategori tanpa kode, status, atau data bawaan. |
 
 ## Tujuh belas kolom data BOM
 

@@ -69,8 +69,16 @@ class BomMasterImportService
                         $map['header'],
                         $errors,
                         in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
-                        $field === 'specification' ? 1000 : 255,
+                        match ($field) {
+                            'specification' => 1000,
+                            'category' => 100,
+                            default => 255,
+                        },
                     );
+            }
+            $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
+            if ($values['category'] !== null && mb_strlen($values['category']) > 100) {
+                $errors[] = 'CATEGORY lebih dari 100 karakter.';
             }
             $values['validasi_so'] = null;
             $values['source'] = strtoupper(trim($values['source'] ?? ''));

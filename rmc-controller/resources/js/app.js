@@ -96,3 +96,32 @@ document.querySelectorAll('[data-cycle-reload]').forEach((el) =>
     }),
 );
 document.querySelectorAll('[data-bs-toggle=tooltip]').forEach((el) => new bootstrap.Tooltip(el));
+
+function uppercaseInput(input) {
+    const uppercase = input.value.toUpperCase();
+    if (uppercase === input.value) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = uppercase;
+    if (start !== null && end !== null) input.setSelectionRange(start, end);
+}
+
+document.querySelectorAll('input[data-uppercase]').forEach(uppercaseInput);
+['input', 'change'].forEach((eventName) => {
+    document.addEventListener(eventName, (event) => {
+        if (!event.isComposing && event.target instanceof HTMLInputElement && event.target.matches('[data-uppercase]')) {
+            uppercaseInput(event.target);
+        }
+    });
+});
+
+document.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-category-option]');
+    if (!option) return;
+    const input = option.closest('[data-category-combobox]')?.querySelector('[name="category"]');
+    if (!input) return;
+    input.value = option.dataset.categoryOption;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus();
+});

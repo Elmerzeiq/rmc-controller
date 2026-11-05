@@ -11,6 +11,7 @@ use App\Http\Requests\BomRequest;
 use App\Http\Requests\ImportPreviewRequest;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\Permission;
 use App\Models\PlanningCycle;
@@ -157,9 +158,10 @@ try {
         'New baseline migrations must run without any previous migration files.',
     );
     $check(
-        DB::table('migrations')->count() === 18 && count(Schema::getTableListing(null, false)) === 19,
-        'Schema must contain 18 migrations and 19 tables including Unit and Calculation Local.',
+        DB::table('migrations')->count() === 19 && count(Schema::getTableListing(null, false)) === 20,
+        'Schema must contain 19 migrations and 20 tables including Unit, Category and Calculation Local.',
     );
+    $check(Category::count() === 0, 'Fresh migration must not insert default categories.');
     foreach ($removedTables as $table) {
         $check(! Schema::hasTable($table), 'Baseline must not create '.$table.'.');
     }
@@ -2614,6 +2616,8 @@ try {
     }
 
     require __DIR__.'/checks/units.php';
+    require __DIR__.'/checks/categories.php';
+    require __DIR__.'/checks/bom-categories.php';
     require __DIR__.'/checks/so-upsert.php';
     require __DIR__.'/checks/material-accumulation.php';
     require __DIR__.'/checks/local-calculation.php';

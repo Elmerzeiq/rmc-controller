@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 Route::model('cycle', M\PlanningCycle::class);
 Route::model('bom', M\BomMaster::class);
 Route::model('unit', M\Unit::class);
+Route::model('category', M\Category::class);
 Route::model('batch', M\ImportBatch::class);
 Route::model('user', M\User::class);
 Route::model('role', M\Role::class);
@@ -40,6 +41,17 @@ Route::middleware('auth')->group(function () {
     Route::delete('units/{unit}', [C\UnitController::class, 'destroy'])
         ->middleware('can:admin')
         ->name('units.destroy');
+    Route::resource('categories', C\CategoryController::class)
+        ->parameters(['categories' => 'category'])
+        ->only(['index'])
+        ->middleware('can:master.view');
+    Route::resource('categories', C\CategoryController::class)
+        ->parameters(['categories' => 'category'])
+        ->only(['create', 'store', 'edit', 'update'])
+        ->middleware('can:master.manage');
+    Route::delete('categories/{category}', [C\CategoryController::class, 'destroy'])
+        ->middleware('can:admin')
+        ->name('categories.destroy');
     Route::middleware('can:master.manage')->group(function () {
         Route::get('bom/create', [C\BomController::class, 'create'])->name('bom.create');
         Route::get('bom/{bom}/edit', [C\BomController::class, 'edit'])->name('bom.edit');

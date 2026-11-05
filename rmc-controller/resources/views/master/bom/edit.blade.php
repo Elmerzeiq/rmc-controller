@@ -87,12 +87,7 @@
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.input
-                        name="category"
-                        label="CATEGORY"
-                        :value="$bom->category"
-                        maxlength="255"
-                    />
+                    <x-form.category-input :options="$categories" :value="$bom->category" />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input

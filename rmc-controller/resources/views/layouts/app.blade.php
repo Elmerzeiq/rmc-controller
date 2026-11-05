@@ -44,6 +44,7 @@
                         [
                             ['bom.index', 'master.view', 'diagram-3', 'BOM Master'],
                             ['units.index', 'master.view', 'rulers', 'Unit'],
+                            ['categories.index', 'master.view', 'tags', 'Kategori'],
                             ['imports.bom.history', 'import.view', 'cloud-arrow-up', 'Import BOM'],
                         ],
                     ],

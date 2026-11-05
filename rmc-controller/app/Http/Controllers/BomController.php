@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\BomRequest;
 use App\Http\Requests\RevisionCommitRequest;
 use App\Models\BomMaster;
+use App\Models\Category;
 use App\Models\PlanningCycle;
 use App\Models\Unit;
 use App\Services\BomManagementService;
@@ -148,6 +149,7 @@ class BomController extends Controller
     {
         return [
             'bom' => $bom ?? new BomMaster,
+            'categories' => Category::orderBy('name')->pluck('name')->all(),
             'units' => Unit::active()->orderBy('code')->get()
                 ->mapWithKeys(fn ($unit) => [$unit->code => $unit->code.' - '.$unit->name])->all(),
         ];

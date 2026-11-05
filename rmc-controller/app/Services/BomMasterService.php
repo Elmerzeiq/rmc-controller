@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\PlanningCycle;
 use App\Models\Unit;
@@ -120,12 +121,20 @@ class BomMasterService
                     $label,
                     $errors,
                     in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
-                    $field === 'specification' ? 1000 : 255,
+                    match ($field) {
+                        'specification' => 1000,
+                        'category' => 100,
+                        default => 255,
+                    },
                 );
         }
         $fields['source'] = strtoupper($fields['source'] ?? '');
         if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {
             $errors[] = 'SOURCE harus LOCAL atau IMPORT.';
+        }
+        $fields['category'] = isset($fields['category']) ? mb_strtoupper($fields['category']) : null;
+        if ($fields['category'] !== null && mb_strlen($fields['category']) > 100) {
+            $errors[] = 'CATEGORY lebih dari 100 karakter.';
         }
         $fields['unit'] = isset($fields['unit']) ? strtoupper($fields['unit']) : null;
         $references = $this->caseReferences();
@@ -140,6 +149,12 @@ class BomMasterService
     public function saveImported(ImportBatch $batch, array $values): BomMaster
     {
         $values = $this->values($values);
+        if ($values['category'] !== null) {
+            $category = Category::firstOrCreate(['name' => $values['category']]);
+            if ($category->wasRecentlyCreated) {
+                app(AuditLogService::class)->record('category.create', $category, null, $category->toArray());
+            }
+        }
         $old = BomMaster::where('is_current', true);
         foreach (['part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw'] as $field) {
             $old->where($field, $values[$field]);
