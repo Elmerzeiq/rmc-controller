@@ -1,8 +1,8 @@
 # Daftar file proyek
 
-Lingkup satu rencana aktif, SO, BOM Master, conversion, dan Calculation Local. Vendor, runtime, serta rahasia tidak dicantumkan.
+Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Local, dan Calculation Import. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file: **170**.
+Jumlah file: **175**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -18,6 +18,7 @@ Jumlah file: **170**.
 - [app/Http/Controllers/BomImportController.php](../app/Http/Controllers/BomImportController.php)
 - [app/Http/Controllers/Controller.php](../app/Http/Controllers/Controller.php)
 - [app/Http/Controllers/DashboardController.php](../app/Http/Controllers/DashboardController.php)
+- [app/Http/Controllers/ImportCalculationController.php](../app/Http/Controllers/ImportCalculationController.php)
 - [app/Http/Controllers/ImportController.php](../app/Http/Controllers/ImportController.php)
 - [app/Http/Controllers/RolePermissionController.php](../app/Http/Controllers/RolePermissionController.php)
 - [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php)
@@ -51,6 +52,7 @@ Jumlah file: **170**.
 - [app/Services/BomMasterImportService.php](../app/Services/BomMasterImportService.php)
 - [app/Services/BomMasterService.php](../app/Services/BomMasterService.php)
 - [app/Services/ExcelHeaderMapper.php](../app/Services/ExcelHeaderMapper.php)
+- [app/Services/ImportCalculationService.php](../app/Services/ImportCalculationService.php)
 - [app/Services/ImportDiffService.php](../app/Services/ImportDiffService.php)
 - [app/Services/ImportService.php](../app/Services/ImportService.php)
 - [app/Services/ImportValidationService.php](../app/Services/ImportValidationService.php)
@@ -100,6 +102,7 @@ Jumlah file: **170**.
 - [database/seeders/RolePermissionSeeder.php](../database/seeders/RolePermissionSeeder.php)
 - [docs/architecture.md](../docs/architecture.md)
 - [docs/bom-master.md](../docs/bom-master.md)
+- [docs/calculation-import.md](../docs/calculation-import.md)
 - [docs/FILES.md](../docs/FILES.md)
 - [docs/manual-checks.md](../docs/manual-checks.md)
 - [docs/migrations.md](../docs/migrations.md)
@@ -126,6 +129,7 @@ Jumlah file: **170**.
 - [resources/js/bootstrap.js](../resources/js/bootstrap.js)
 - [resources/views/auth/login.blade.php](../resources/views/auth/login.blade.php)
 - [resources/views/bom-conversion/index.blade.php](../resources/views/bom-conversion/index.blade.php)
+- [resources/views/calculation-import/index.blade.php](../resources/views/calculation-import/index.blade.php)
 - [resources/views/components/alert.blade.php](../resources/views/components/alert.blade.php)
 - [resources/views/components/card.blade.php](../resources/views/components/card.blade.php)
 - [resources/views/components/confirm-modal.blade.php](../resources/views/components/confirm-modal.blade.php)
@@ -169,6 +173,7 @@ Jumlah file: **170**.
 - [routes/web.php](../routes/web.php)
 - [scripts/backup-database.php](../scripts/backup-database.php)
 - [scripts/check-bom-master.php](../scripts/check-bom-master.php)
+- [scripts/checks/calculation-import.php](../scripts/checks/calculation-import.php)
 - [scripts/configure-local.php](../scripts/configure-local.php)
 - [scripts/create-database.php](../scripts/create-database.php)
 - [scripts/create-dummy-workbooks.php](../scripts/create-dummy-workbooks.php)

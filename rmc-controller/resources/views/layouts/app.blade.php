@@ -38,6 +38,7 @@
                         'Perencanaan',
                         [
                             ['calculation-local.index', 'import.view', 'calculator', 'Calculation Local'],
+                            ['calculation-import.index', 'import.view', 'globe2', 'Calculation Import'],
                         ],
                     ],
                     [

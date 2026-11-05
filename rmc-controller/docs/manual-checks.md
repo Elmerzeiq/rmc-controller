@@ -1,3 +1,13 @@
+# Verifikasi header Calculation Import - 5 November 2026
+
+- **230 pemeriksaan integrasi lulus** melalui `php scripts/check-bom-master.php`, termasuk 34 pemeriksaan Calculation Import.
+- Halaman menampilkan sepuluh header sesuai permintaan, mengambil material aktif SOURCE IMPORT dari BOM Master, tanpa memerlukan SO atau pilihan bulan.
+- Pengujian mencakup pemakaian material pada beberapa FG, perbedaan supplier/unit/harga, versi BOM, pencarian literal, nilai kosong/nol, pagination, format SNP/harga, export seluruh hasil, serta permission.
+- Pemeriksaan MySQL lokal: halaman HTTP 200, sepuluh header berurutan, satu entri sidebar aktif, satu baris material IMPORT, dan export XLSX berhasil. Fingerprint **10 tabel bisnis tetap sama** setelah pemeriksaan baca/ekspor.
+- Halaman ini menampilkan atribut material sebagai tahap awal Calculation Import.
+
+---
+
 # Verifikasi satu rencana aktif - 5 November 2026
 
 - `php scripts/check-bom-master.php`: **196 pemeriksaan lulus** pada SQLite di memori, mencakup migrasi baru/rollback/upgrade, konflik rencana lama, tiga mode SO, input manual, revision, rollback transaksi, Calculation Local lintas tahun, export, permission, kategori, dan unit.

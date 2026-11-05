@@ -325,6 +325,7 @@ try {
     require __DIR__.'/checks/categories.php';
     require __DIR__.'/checks/bom-categories.php';
     require __DIR__.'/checks/units.php';
+    require __DIR__.'/checks/calculation-import.php';
     echo 'Single active planning / BOM: '.$checks." checks passed.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, get_class($e).': '.$e->getMessage()."\n".$e->getTraceAsString()."\n");

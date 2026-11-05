@@ -11,10 +11,10 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ReportExportService
 {
-    public function download(string $name, array $headers, iterable $rows, array $numericColumns = [])
+    public function download(string $name, array $headers, iterable $rows, array $numericColumns = [], array $numberFormats = [])
     {
         return response()->streamDownload(
-            function () use ($headers, $rows, $numericColumns) {
+            function () use ($headers, $rows, $numericColumns, $numberFormats) {
                 $book = new Spreadsheet;
                 $sheet = $book->getActiveSheet();
                 $sheet->setTitle('RMC Control');
@@ -38,7 +38,7 @@ class ReportExportService
                             $sheet
                                 ->getStyle([$i + 1, $r])
                                 ->getNumberFormat()
-                                ->setFormatCode('#,##0.000000;[Red]-#,##0.000000');
+                                ->setFormatCode($numberFormats[$i] ?? '#,##0.000000;[Red]-#,##0.000000');
                         }
                     }
                     $r++;
