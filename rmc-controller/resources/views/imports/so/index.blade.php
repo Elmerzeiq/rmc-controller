@@ -1,16 +1,13 @@
 @extends('layouts.app')
 @section('title', 'Input SO')
 @section('content')
-    @php
-        $selectedCycleId = old('planning_cycle_id', request('cycle', $cycles->first()?->id));
-    @endphp
     <x-page-header
         title="Input SO"
         section="Data SO"
         subtitle="Import Excel: pilih bulan forecast, lalu unggah SO dan periksa preview."
     >
         @can('import.view')
-            <a class="btn btn-light" href="{{ route('sales-orders.index', request('cycle') ? ['cycle' => request('cycle')] : []) }}">
+            <a class="btn btn-light" href="{{ route('sales-orders.index') }}">
                 <i class="bi bi-table"></i>
                 Data SO
             </a>
@@ -27,7 +24,7 @@
         </a>
     </x-page-header>
 
-    <x-so-input-method active="import" :cycle-id="$selectedCycleId" />
+    <x-so-input-method active="import" />
 
     <form
         method="POST"
@@ -70,40 +67,21 @@
                                 label="Mode import"
                                 :options="[
                                     'upsert' => 'Tambah/perbarui SO',
-                                    'new' => 'Buat siklus baru',
-                                    'continue' => 'Lanjut periode baru',
-                                    'revise' => 'Revisi seluruh SO pada bulan terpilih',
+
+                                    'continue' => 'Tambah bulan',
+                                    'revise' => 'Revisi bulan',
                                 ]"
-                                :value="$cycles->isNotEmpty() ? 'upsert' : 'new'"
+                                :value="'upsert'"
                                 :placeholder="null"
                                 required
                             />
                         </div>
-                        <div class="col-md-6" data-existing-cycle>
-                            <x-form.select
-                                name="planning_cycle_id"
-                                label="Planning cycle"
-                                :options="$cycles->pluck('name', 'id')->all()"
-                                :value="$selectedCycleId"
-                            />
-                        </div>
-                        <div class="col-md-6" data-new-cycle>
-                            <x-form.input
-                                name="cycle_name"
-                                label="Nama siklus baru"
-                                placeholder="Nama siklus perencanaan"
-                                maxlength="255"
-                            />
-                        </div>
                     </div>
                     <div class="panel-note">
-                        <strong>Tambah/perbarui SO:</strong>
-                        hanya menyimpan SO dan qty bulan yang diisi pada file. SO lain tetap tersimpan;
-                        sel kosong dilewati dan 0 disimpan sebagai qty nol. Rentang siklus melebar otomatis.
-                        <strong>Siklus baru:</strong> membuat kelompok rencana terpisah.
-                        <strong>Lanjut:</strong> menambah bulan berurutan.
-                        <strong>Revisi seluruh SO:</strong> mengganti seluruh data pada bulan terpilih,
-                        termasuk mengeluarkan SO yang tidak ada di file. Versi sebelumnya tetap tersimpan.
+                        <strong>Tambah/perbarui SO:</strong> menyimpan SO dan qty yang diisi; kosong dilewati dan 0 tetap nol.
+                        <strong>Tambah bulan:</strong> mengisi bulan yang belum memiliki SO aktif.
+                        <strong>Revisi bulan:</strong> mengganti seluruh SO pada bulan terpilih, termasuk SO yang tidak ada di file.
+                        Versi sebelumnya tetap disimpan sebagai riwayat. Bulan lain tetap tersimpan.
                     </div>
                 </x-card>
 
@@ -114,7 +92,7 @@
                     </div>
                     <div class="small text-secondary mb-3" data-upload-hint>
                         <i class="bi bi-lock me-1"></i>
-                        Pilih bulan forecast dan lengkapi siklus di langkah 1 untuk membuka upload.
+                        Pilih periode dan mode pada langkah 1 untuk membuka upload.
                     </div>
                     <fieldset data-upload-fields disabled>
                         <div class="upload-zone mb-3">

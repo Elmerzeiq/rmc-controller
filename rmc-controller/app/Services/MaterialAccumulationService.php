@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\BomMaster;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use Illuminate\Support\Collection;
 
 class MaterialAccumulationService
@@ -11,19 +11,19 @@ class MaterialAccumulationService
     public function __construct(private BomConversionService $conversion) {}
 
     public function rows(
-        PlanningCycle $cycle,
+        PlanningState $planning,
         array $periodIds,
         ?string $source = null,
         ?string $search = null,
     ): Collection {
-        $query = $this->conversion->items($cycle, $periodIds, $source);
+        $query = $this->conversion->items($planning, $periodIds, $source);
         if ($search !== null && $search !== '') {
             $query->whereLike('bom.part_no_erp', '%'.$search.'%');
         }
 
         $groups = [];
         // Sum every conversion row before pagination so contributions on other pages are included.
-        foreach ($this->conversion->all($query, $cycle, $periodIds) as $row) {
+        foreach ($this->conversion->all($query, $planning, $periodIds) as $row) {
             $bom = $row['bom'];
             $key = json_encode([$bom->part_no_erp, $bom->source, $bom->unit], JSON_THROW_ON_ERROR);
             $groups[$key] ??= [
@@ -63,12 +63,12 @@ class MaterialAccumulationService
         return json_encode([$code, $source, $unit], JSON_THROW_ON_ERROR);
     }
 
-    public function withForecastChanges(Collection $rows, PlanningCycle $cycle, array $periodIds): Collection
+    public function withForecastChanges(Collection $rows, PlanningState $planning, array $periodIds): Collection
     {
         if ($rows->isEmpty()) {
             return $rows;
         }
-        $previous = $this->conversion->previousForecastQuantities($cycle, $periodIds);
+        $previous = $this->conversion->previousForecastQuantities($planning, $periodIds);
         $totals = [];
         $keys = $rows->mapWithKeys(fn ($row) => [
             $this->materialKey($row['part_no_erp'], $row['source'], $row['unit']) => true,

@@ -22,14 +22,13 @@ class ImportDiffService
         return hash('sha256', json_encode(array_map(fn ($k) => $values[$k] ?? null, $keys), JSON_UNESCAPED_UNICODE));
     }
 
-    public function existing(string $type, int $cycle, array $months): array
+    public function existing(string $type, array $months): array
     {
         if ($type !== 'SO') {
             throw ValidationException::withMessages(['import' => 'Perbandingan bulanan hanya tersedia untuk SO.']);
         }
         $items = SalesOrderQuantity::current()
             ->with(['row', 'period'])
-            ->whereHas('row', fn ($q) => $q->where('planning_cycle_id', $cycle))
             ->whereHas('period', fn ($q) => $q->whereIn('month', $months))
             ->get();
         $map = [];

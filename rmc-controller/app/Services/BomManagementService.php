@@ -36,7 +36,7 @@ class BomManagementService
 
     public function save(array $data, int $revision): BomMaster
     {
-        return app(CycleLockService::class)->masters(
+        return app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($data, $revision) {
                 $this->master->assertRevision($revision);
                 $ctx = $this->validate($data);
@@ -97,7 +97,7 @@ class BomManagementService
 
     public function delete(BomMaster $item, int $revision): void
     {
-        app(CycleLockService::class)->masters(
+        app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($item, $revision) {
                 $this->master->assertRevision($revision);
                 $item = BomMaster::lockForUpdate()->findOrFail($item->id);
@@ -111,7 +111,7 @@ class BomManagementService
 
     public function deactivate(BomMaster $item, int $revision): void
     {
-        app(CycleLockService::class)->masters(
+        app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($item, $revision) {
                 $this->master->assertRevision($revision);
                 $item = BomMaster::lockForUpdate()->findOrFail($item->id);

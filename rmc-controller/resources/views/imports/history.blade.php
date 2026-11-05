@@ -41,7 +41,6 @@
                 <thead>
                     <tr>
                         <th>File sumber</th>
-                        <th>Siklus</th>
                         <th>Periode</th>
                         <th>Mode</th>
                         <th>Status</th>
@@ -62,20 +61,13 @@
                             <td>
                                 {{
                                     $batch->mode === 'master'
-                                        ? 'Seluruh siklus'
-                                        : $batch->cycle?->name ?? ($batch->cycle_name ?? '—')
-                                }}
-                            </td>
-                            <td>
-                                {{
-                                    $batch->mode === 'master'
                                         ? 'Master tetap'
                                         : $batch->base_month?->format('M Y') . ' — ' . $batch->end_month?->format('M Y')
                                 }}
                             </td>
                             <td>
                                 {{
-                                    ['upsert' => 'Tambah/perbarui SO', 'revise' => 'Revisi seluruh SO'][$batch->mode]
+                                    ['upsert' => 'Tambah/perbarui SO', 'continue' => 'Tambah bulan', 'revise' => 'Revisi bulan', 'new' => 'Import awal', 'manual' => 'Input manual SO'][$batch->mode]
                                         ?? $batch->mode
                                 }}
                             </td>

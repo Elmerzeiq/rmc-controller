@@ -4,7 +4,7 @@
     <x-page-header
         title="Master BOM"
         section="Master data"
-        subtitle="Satu FG memiliki banyak material. Komposisi dan USE berlaku untuk seluruh bulan dan siklus."
+        subtitle="Satu FG memiliki banyak material. Komposisi dan USE berlaku untuk seluruh periode bulanan."
     >
         <a class="btn btn-light" href="{{ route('bom.index', [...request()->except('page'), 'export' => 1]) }}">
             Export Excel
@@ -21,7 +21,7 @@
     </x-page-header>
     <div class="card">
         <form method="GET" class="filter-bar">
-            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+
             <div>
                 <label class="form-label" for="source">SOURCE</label>
                 <select class="form-select" id="source" name="source">
@@ -94,7 +94,7 @@
                                 @endforeach
                                 <td>
                                     <div class="d-flex gap-1">
-                                        <a class="btn btn-light btn-sm" href="{{ route('bom.show', ['bom' => $bom, 'cycle' => $cycle?->id]) }}">Detail</a>
+                                        <a class="btn btn-light btn-sm" href="{{ route('bom.show', ['bom' => $bom, ]) }}">Detail</a>
                                         @can('master.manage')
                                             @if ($bom->is_current && $bom->is_active)
                                                 <a class="btn btn-light btn-sm" href="{{ route('bom.edit', $bom) }}">
@@ -106,7 +106,7 @@
                                             <form
                                                 method="POST"
                                                 action="{{ route('bom.destroy', $bom) }}"
-                                                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh siklus."
+                                                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh periode."
                                             >
                                                 @csrf
                                                 @method('DELETE')
@@ -140,8 +140,8 @@
     </div>
     <div class="panel-note mt-3">
         Kebutuhan material dihitung dari qty SO × USE, lalu dijumlahkan per material dan SOURCE. BOM tidak perlu diimpor
-        ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua siklus.
-        VALIDASI SO otomatis: OK jika FG memiliki SO aktif pada siklus {{ $cycle?->name ?? 'yang dipilih' }},
+        ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua periode.
+        VALIDASI SO otomatis: OK jika FG memiliki SO aktif pada rencana aktif {{ $planning?->name ?? 'yang dipilih' }},
         CEK jika belum ada. Semua baris material dengan PART NO FG ERP yang sama mengikuti status FG tersebut.
         HARGA ditampilkan dalam Rupiah per UNIT material.
     </div>

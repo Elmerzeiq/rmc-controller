@@ -4,7 +4,6 @@ use App\Http\Controllers as C;
 use App\Models as M;
 use Illuminate\Support\Facades\Route;
 
-Route::model('cycle', M\PlanningCycle::class);
 Route::model('bom', M\BomMaster::class);
 Route::model('unit', M\Unit::class);
 Route::model('category', M\Category::class);
@@ -19,17 +18,6 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [C\AuthController::class, 'destroy'])->name('logout');
     Route::get('/', C\DashboardController::class)->middleware('can:dashboard.view')->name('dashboard');
-    Route::delete('cycles/{cycle}', [C\PlanningCycleController::class, 'destroy'])
-        ->middleware('can:admin')
-        ->name('cycles.destroy');
-    Route::resource('cycles', C\PlanningCycleController::class)
-        ->parameters(['cycles' => 'cycle'])
-        ->only(['create', 'store', 'edit', 'update'])
-        ->middleware('can:planning.manage');
-    Route::resource('cycles', C\PlanningCycleController::class)
-        ->parameters(['cycles' => 'cycle'])
-        ->only(['index', 'show'])
-        ->middleware('can:planning.view');
     Route::resource('units', C\UnitController::class)
         ->parameters(['units' => 'unit'])
         ->only(['index'])

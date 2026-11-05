@@ -8,7 +8,6 @@ class SalesOrderRow extends DomainModel
 
     protected $fillable = [
         'import_batch_id',
-        'planning_cycle_id',
         'source_line',
         'customer_code',
         'customer_name',
@@ -32,11 +31,6 @@ class SalesOrderRow extends DomainModel
     public function batch()
     {
         return $this->belongsTo(ImportBatch::class, 'import_batch_id');
-    }
-
-    public function cycle()
-    {
-        return $this->belongsTo(PlanningCycle::class, 'planning_cycle_id');
     }
 
     public function quantities()

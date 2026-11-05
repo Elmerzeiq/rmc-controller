@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **19 migration (15 awal, 2 penambahan Unit, 1 Calculation Local, dan 1 Master Kategori)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **20 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **20 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, dan 1 perubahan ke satu rencana aktif)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **20 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -25,6 +25,7 @@ Folder `database/migrations` berisi **19 migration (15 awal, 2 penambahan Unit, 
 | 17 | [2026_11_03_000002_add_unit_to_bom_master_table.php](../database/migrations/2026_11_03_000002_add_unit_to_bom_master_table.php) | `bom_master` | Kolom unit nullable dengan foreign key ke `units.code`. |
 | 18 | [2026_11_03_000003_create_local_calculation_tables.php](../database/migrations/2026_11_03_000003_create_local_calculation_tables.php) | `local_calculation_plans`, `local_calculation_inputs` | Draft hari kerja dan stok/PO material LOCAL per periode. |
 | 19 | [2026_11_05_000004_create_category_name_master.php](../database/migrations/2026_11_05_000004_create_category_name_master.php) | `categories` | Master nama kategori tanpa kode, status, atau data bawaan. |
+| 20 | [2026_11_05_000005_use_single_active_planning.php](../database/migrations/2026_11_05_000005_use_single_active_planning.php) | `planning_state`, periode/SO/batch | Satu revision rencana, bulan global unik, arsip metadata cycle lama, dan penghapusan tabel cycle. |
 
 ## Tujuh belas kolom data BOM
 
@@ -73,3 +74,11 @@ Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. S
 Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit dan kolom nullable tanpa mengisi atau mengganti satuan pada BOM lama.
 
 Calculation Local memakai dua tabel baru dan tidak memakai tabel calculation/stok lama. Draft mengikuti periode; penghapusan periode menghapus draft terkait. Perubahan rentang siklus dilindungi agar tidak mengeluarkan bulan yang memiliki draft. Panduan lengkap: [Calculation Local](calculation-local.md).
+
+## Satu rencana aktif
+
+Migration `2026_11_05_000005_use_single_active_planning.php` mengganti `planning_cycles` dengan satu baris `planning_state`. Kolom cycle pada periode, SO, dan batch dihapus; `cycle_revision` menjadi `planning_revision`. Bulan periode unik secara global.
+
+SO, qty dan riwayatnya, input Calculation Local, serta sumber impor dipertahankan. Periode yang sama digabung dan referensi disesuaikan. Metadata cycle lama disimpan pada summary batch. Migrasi menolak SO aktif identik yang tumpang tindih antarcycle dan beberapa draft pada bulan yang sama sebelum perubahan skema.
+
+Rollback membentuk satu cycle pemulihan; pemisahan cycle lama tidak direkonstruksi. Cadangkan database sebelum upgrade. Migration awal yang membuat cycle tetap dipertahankan sebagai riwayat urutan migrasi, lalu diubah oleh migration ini.

@@ -1,126 +1,54 @@
 @extends('layouts.app')
 @section('title', 'Edit SO')
 @section('content')
-    <x-page-header
-        title="Edit sales order"
-        section="Data SO"
-        subtitle="Isi identitas SO dan qty pada bulan forecast dalam planning cycle."
-    >
-        <a class="btn btn-light" href="{{ route('sales-orders.index', ['cycle' => $cycle->id]) }}">Data SO</a>
-        <a class="btn btn-light" href="{{ route('imports.so.index') }}">
-            <i class="bi bi-file-earmark-excel"></i>
-            Import Excel
-        </a>
+    <x-page-header title="Edit SO" section="Data SO" subtitle="Satu rencana aktif dengan qty per bulan forecast.">
+        @can('import.view')
+            <a class="btn btn-light" href="{{ route('sales-orders.index') }}">Data SO</a>
+        @endcan
     </x-page-header>
-
-    @if ($cycle && $periods->isNotEmpty())
-        <form method="POST" action="{{ route('sales-orders.preview') }}">
-            @csrf
-            <input type="hidden" name="planning_cycle_id" value="{{ $cycle->id }}" />
-            <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
-            <input type="hidden" name="sales_order_id" value="{{ $order->id }}" />
-            <x-card title="Identitas sales order" class="mb-4">
-                <div class="panel-note mb-3">
-                    {{ $cycle->name }} · {{ $cycle->base_month->translatedFormat('F Y') }}
-                    sampai {{ $cycle->end_month->translatedFormat('F Y') }}.
-                    Erp No harus cocok persis dengan PART NO FG ERP pada master BOM aktif.
-                </div>
-                <div class="row g-3">
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="customer_code"
-                            label="Customer Code"
-                            :value="$order->customer_code"
-                            maxlength="255"
-                            required
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="customer_name"
-                            label="Customer Name"
-                            :value="$order->customer_name"
-                            maxlength="255"
-                            required
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="destination"
-                            label="Destination"
-                            :value="$order->destination"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="model_name"
-                            label="Model Name"
-                            :value="$order->model_name"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="model_code"
-                            label="Model Code"
-                            :value="$order->model_code"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="part_no"
-                            label="PART NO."
-                            :value="$order->part_no"
-                            maxlength="255"
-                        />
-                    </div>
-                    <div class="col-md-6 col-xl-3">
-                        <x-form.input
-                            name="erp_no"
-                            label="Erp No"
-                            :value="$order->erp_no"
-                            maxlength="255"
-                            required
-                        />
-                    </div>
-                </div>
-            </x-card>
-            <x-card title="Qty per bulan forecast" class="mb-4">
-                <p class="small text-secondary">
-                    Isi sedikitnya satu bulan. Isi 0 jika qty nol; kosong berarti bulan belum memiliki data.
-                    Qty yang sudah ada wajib tetap diisi. Perubahan akan menyimpan versi sebelumnya.
-                    Bulan setelah akhir planning cycle tidak ditampilkan.
-                </p>
-                <div class="row g-3">
-                    @foreach ($periods as $period)
-                        <div class="col-md-6 col-xl-3">
-                            <x-form.input
-                                :name="'quantities[' . $period->id . ']'"
-                                :label="$period->month->translatedFormat('F Y')"
-                                :value="$quantities[$period->id] ?? null"
-                                inputmode="decimal"
-                                placeholder="Belum ada data"
-                                :required="array_key_exists($period->id, $quantities)"
-                            />
-                        </div>
-                    @endforeach
-                </div>
-            </x-card>
-            <button class="btn btn-primary" type="submit">
-                <i class="bi bi-search"></i>
-                Periksa & preview
-            </button>
-            <a class="btn btn-light" href="{{ route('sales-orders.index', ['cycle' => $cycle->id]) }}">Batal</a>
-        </form>
-    @else
-        <div class="card">
-            <x-empty-state
-                icon="calendar3"
-                title="Pilih planning cycle aktif"
-                message="Buat atau pilih planning cycle yang memiliki periode bulanan sebelum mengisi SO."
-            />
+    <x-so-input-method active="manual" />
+    <form class="card mb-4" method="GET" action="{{ route('sales-orders.edit', $order) }}">
+        <div class="filter-bar border-0">
+            <div><x-form.month-picker name="base_month" label="Periode awal" :value="$baseMonth" /></div>
+            <div><x-form.month-picker name="end_month" label="Periode akhir" :value="$endMonth" /></div>
+            <div>
+                <x-form.select name="mode" label="Mode" :options="['upsert' => 'Tambah/perbarui SO', 'continue' => 'Tambah bulan', 'revise' => 'Revisi SO pada bulan terpilih']" :value="$mode" :placeholder="null" required />
+            </div>
+            <button class="btn btn-light" type="submit">Tampilkan bulan</button>
         </div>
-    @endif
+    </form>
+    <form method="POST" action="{{ route('sales-orders.preview') }}">
+        @csrf
+        <input type="hidden" name="revision" value="{{ $planning->revision }}" />
+        <input type="hidden" name="mode" value="{{ $mode }}" />
+        <input type="hidden" name="base_month" value="{{ $baseMonth }}" />
+        <input type="hidden" name="end_month" value="{{ $endMonth }}" />
+        <input type="hidden" name="sales_order_id" value="{{ $order->id }}" />
+        <x-card title="Identitas sales order" class="mb-4">
+            <p class="small text-secondary">Erp No harus cocok persis dengan PART NO FG ERP pada master BOM aktif.</p>
+            <div class="row g-3">
+                @foreach (\App\Services\ExcelHeaderMapper::SO as $label => $field)
+                    <div class="col-md-6 col-xl-3">
+                        <x-form.input :name="$field" :label="$label" :value="$order->$field" maxlength="255" :required="in_array($field, ['customer_code', 'customer_name', 'erp_no'], true)" />
+                    </div>
+                @endforeach
+            </div>
+        </x-card>
+        <x-card title="Qty per bulan forecast" class="mb-4">
+            <p class="small text-secondary">
+                Pada Tambah/perbarui SO, kosongkan qty yang ingin dipertahankan. Isi 0 untuk qty nol.
+                Tambah bulan dan Revisi SO memerlukan qty seluruh bulan terpilih. Versi sebelumnya tetap tersimpan.
+            </p>
+            <div class="row g-3">
+                @foreach ($periods as $period)
+                    @php $month = $period->month->format('Y-m-d'); @endphp
+                    <div class="col-md-6 col-xl-3">
+                        <x-form.input :name="'quantities[' . $month . ']'" :label="$period->month->translatedFormat('F Y')" :value="$quantities[$month] ?? null" inputmode="decimal" placeholder="Belum ada data" />
+                    </div>
+                @endforeach
+            </div>
+        </x-card>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-search"></i>Periksa & preview</button>
+        @can('import.view')<a class="btn btn-light" href="{{ route('sales-orders.index') }}">Batal</a>@endcan
+    </form>
 @endsection

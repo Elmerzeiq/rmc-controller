@@ -1,6 +1,6 @@
 <?php
 
-use App\Services\CycleLockService;
+use App\Services\PlanningLockService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -17,7 +17,7 @@ Artisan::command('rmc:upgrade-bom-details', function () {
         return 1;
     }
 
-    $added = app(CycleLockService::class)->masters(function () {
+    $added = app(PlanningLockService::class)->masters(function () {
         $added = [];
         foreach (['part_name', 'specification', 'price'] as $field) {
             if (Schema::hasColumn('bom_master', $field)) {

@@ -2,11 +2,11 @@
 @section('title', 'Input Calculation Local')
 @section('content')
     <x-page-header section="Calculation Local" title="Input stok dan rencana PO" subtitle="Input kuantitas dalam UNIT material, tanpa pemisah ribuan.">
-        <a class="btn btn-outline-secondary" href="{{ route('calculation-local.index', ['cycle' => $cycle->id, 'period' => $period->id]) }}">Kembali</a>
+        <a class="btn btn-outline-secondary" href="{{ route('calculation-local.index', ['period' => $period->id]) }}">Kembali</a>
     </x-page-header>
     <div class="panel-note mb-3">
         <strong>{{ $row['part_no_erp'] }} · LOCAL · {{ $row['unit'] ?? 'Unit belum ditentukan' }}</strong>
-        <div>{{ $cycle->name }} · {{ $period->month->translatedFormat('F Y') }}</div>
+        <div>{{ $planning->name }} · {{ $period->month->translatedFormat('F Y') }}</div>
         <div>SO/PLAN: @number($row['demand']) · FC+1: @number($row['fc1']) · FC+2: @number($row['fc2'])</div>
         <div>Stok harus merupakan stok awal bulan. Isi 0 jika tidak ada; kolom kosong tetap dianggap belum tersedia.</div>
         @if ($row['unit'] === null)
@@ -16,10 +16,10 @@
     <form method="POST" action="{{ route('calculation-local.store') }}" class="card">
         @csrf
         <input type="hidden" name="kind" value="material" />
-        <input type="hidden" name="cycle" value="{{ $cycle->id }}" />
+
         <input type="hidden" name="period" value="{{ $period->id }}" />
         <input type="hidden" name="revision" value="{{ $plan?->revision ?? 0 }}" />
-        <input type="hidden" name="cycle_revision" value="{{ $cycle->revision }}" />
+        <input type="hidden" name="planning_revision" value="{{ $planning->revision }}" />
         <input type="hidden" name="material_key" value="{{ $row['material_key'] }}" />
         <div class="card-body">
             <div class="row g-3">
@@ -60,7 +60,7 @@
         </div>
         <div class="card-footer d-flex gap-2">
             <button type="submit" class="btn btn-primary">Simpan &amp; hitung</button>
-            <a class="btn btn-light" href="{{ route('calculation-local.index', ['cycle' => $cycle->id, 'period' => $period->id]) }}">Batal</a>
+            <a class="btn btn-light" href="{{ route('calculation-local.index', ['period' => $period->id]) }}">Batal</a>
         </div>
     </form>
 @endsection

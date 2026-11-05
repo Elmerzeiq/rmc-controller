@@ -3,21 +3,13 @@
 @section('content')
     <x-page-header section="Material planning" title="Calculation Local" subtitle="Perencanaan pembelian bulanan untuk material SOURCE LOCAL.">
         @if ($period)
-            <a class="btn btn-outline-primary" href="{{ route('calculation-local.index', [...request()->except('page', 'export'), 'cycle' => $cycle->id, 'period' => $period->id, 'export' => 1]) }}">
+            <a class="btn btn-outline-primary" href="{{ route('calculation-local.index', [...request()->except('page', 'export'), 'period' => $period->id, 'export' => 1]) }}">
                 <i class="bi bi-download me-2"></i>Export Excel
             </a>
         @endif
     </x-page-header>
     <div class="card mb-4">
     <form method="GET" class="filter-bar border-0" action="{{ route('calculation-local.index') }}">
-        <div class="filter-item">
-            <label class="form-label" for="cycle">Planning cycle</label>
-            <select class="form-select" id="cycle" name="cycle" data-cycle-reload>
-                @foreach ($cycles as $option)
-                    <option value="{{ $option->id }}" @selected($cycle?->id === $option->id)>{{ $option->name }}</option>
-                @endforeach
-            </select>
-        </div>
         <div class="filter-item">
             <label class="form-label" for="period">Bulan perhitungan</label>
             <select class="form-select" id="period" name="period">
@@ -34,7 +26,7 @@
     </form>
     </div>
     @if (! $period)
-        <x-empty-state icon="calculator" title="Belum ada bulan perhitungan" message="Siapkan planning cycle dan data SO terlebih dahulu." />
+        <x-empty-state icon="calculator" title="Belum ada bulan perhitungan" message="Input atau import SO terlebih dahulu untuk menambahkan bulan perhitungan." />
     @else
         <div class="panel-note mb-3">
             <strong>Draft · {{ $period->month->translatedFormat('F Y') }} · SOURCE LOCAL</strong>
@@ -44,14 +36,14 @@
         <div class="card mb-3">
             <div class="card-body">
                 @can('import.manage')
-                    @if ($cycle->is_active)
+                    @if ($period)
                         <form method="POST" action="{{ route('calculation-local.store') }}" class="row g-3 align-items-end">
                             @csrf
                             <input type="hidden" name="kind" value="days" />
-                            <input type="hidden" name="cycle" value="{{ $cycle->id }}" />
+
                             <input type="hidden" name="period" value="{{ $period->id }}" />
                             <input type="hidden" name="revision" value="{{ $plan?->revision ?? 0 }}" />
-                            <input type="hidden" name="cycle_revision" value="{{ $cycle->revision }}" />
+                            <input type="hidden" name="planning_revision" value="{{ $planning->revision }}" />
                             <div class="col-sm-4 col-lg-3">
                                 <label class="form-label" for="working_days">Hari kerja bulan ini</label>
                                 <input class="form-control" type="number" id="working_days" name="working_days" min="1" max="31" required value="{{ old('working_days', $plan?->working_days) }}" />
@@ -60,7 +52,7 @@
                             <div class="col-lg text-secondary small">Berlaku untuk seluruh material pada bulan ini. USE/DAY dan level stok dihitung setelah hari kerja diisi.</div>
                         </form>
                     @else
-                        <span>Siklus nonaktif hanya dapat dilihat. Hari kerja: {{ $plan?->working_days ?? '—' }}.</span>
+                        <span>Rencana nonaktif hanya dapat dilihat. Hari kerja: {{ $plan?->working_days ?? '—' }}.</span>
                     @endif
                 @else
                     <span>Hari kerja bulan ini: {{ $plan?->working_days ?? 'Belum diisi' }}.</span>
@@ -80,7 +72,7 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between flex-wrap gap-2">
                 <span>{{ $rows->total() }} kelompok material LOCAL</span>
-                <span class="text-secondary small">Stok dan PO disimpan per siklus, bulan, material, dan UNIT</span>
+                <span class="text-secondary small">Stok dan PO disimpan per rencana aktif, bulan, material, dan UNIT</span>
             </div>
             @if ($rows->count())
                 <x-table data-calculation-local-table>
@@ -125,7 +117,7 @@
                                     <td>{{ implode(' / ', $row['metadata'][$field]) ?: '—' }}</td>
                                 @endforeach
                                 <td class="code fw-semibold">
-                                    <a href="{{ route('material-accumulation.index', ['cycle' => $cycle->id, 'period' => $period->id, 'source' => 'LOCAL', 'q' => $row['part_no_erp']]) }}">{{ $row['part_no_erp'] }}</a>
+                                    <a href="{{ route('material-accumulation.index', ['period' => $period->id, 'source' => 'LOCAL', 'q' => $row['part_no_erp']]) }}">{{ $row['part_no_erp'] }}</a>
                                 </td>
                                 <td>{{ implode(' / ', $row['metadata']['part_no_old']) ?: '—' }}</td>
                                 <td>{{ $row['input']?->part_name ?? '—' }}</td>
@@ -159,8 +151,8 @@
                                 @endforeach
                                 <td>
                                     @can('import.manage')
-                                        @if ($cycle->is_active)
-                                            <a class="btn btn-sm btn-outline-primary" href="{{ route('calculation-local.edit', ['key' => $row['material_key'], 'cycle' => $cycle->id, 'period' => $period->id]) }}">Input / ubah</a>
+                                        @if ($period)
+                                            <a class="btn btn-sm btn-outline-primary" href="{{ route('calculation-local.edit', ['key' => $row['material_key'], 'period' => $period->id]) }}">Input / ubah</a>
                                         @endif
                                     @endcan
                                 </td>
@@ -176,12 +168,12 @@
         <details class="panel-note mt-3">
             <summary>Dasar perhitungan</summary>
             <ul class="mb-0 mt-2">
-                <li>Persentase = (SO/PLAN − PO BEFORE) ÷ PO BEFORE × 100%. PO BEFORE otomatis dari total PO bulan sebelumnya (PO utama + ADD) pada siklus, material, dan UNIT yang sama. Input awal manual tersedia jika total bulan sebelumnya belum lengkap.</li>
+                <li>Persentase = (SO/PLAN − PO BEFORE) ÷ PO BEFORE × 100%. PO BEFORE otomatis dari total PO bulan sebelumnya (PO utama + ADD) pada rencana aktif, material, dan UNIT yang sama. Input awal manual tersedia jika total bulan sebelumnya belum lengkap.</li>
                 <li>Kekurangan sebelum PO = SO/PLAN − (WH1 + WH2). Nilai negatif berarti stok melebihi kebutuhan.</li>
                 <li>Total PO = PO utama + ADD. Estimasi stock end = WH1 + WH2 + Total PO − SO/PLAN.</li>
                 <li>USE/DAY = SO/PLAN ÷ hari kerja. Level stok = estimasi stock end ÷ kebutuhan harian, memakai presisi sebelum pembulatan.</li>
                 <li>Saran PO = kekurangan positif dibulatkan ke atas sesuai SNP. Jika SNP beragam atau kosong, tampilkan kekurangan positif tanpa pembulatan.</li>
-                <li>FC+1 dan FC+2 adalah bulan kalender berikutnya pada siklus yang sama. Data yang belum tersedia tetap kosong.</li>
+                <li>FC+1 dan FC+2 adalah bulan kalender berikutnya pada rencana aktif yang sama. Data yang belum tersedia tetap kosong.</li>
                 <li>Draft mengikuti perubahan SO/BOM. Halaman ini belum memiliki proses persetujuan atau penerbitan PO.</li>
             </ul>
         </details>

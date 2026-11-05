@@ -6,7 +6,7 @@ use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\Category;
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\Unit;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -15,25 +15,24 @@ use Illuminate\Validation\ValidationException;
 
 class BomMasterService
 {
-    public function withSoValidation(iterable $items, ?PlanningCycle $cycle): Collection
+    public function withSoValidation(iterable $items, ?PlanningState $planning): Collection
     {
         $items = collect($items);
         $codes = $items->pluck('part_no_fg_erp')->filter(fn ($code) => $code !== null && $code !== '')->uniqueStrict()->values();
         $matched = [];
-        if ($cycle && $codes->isNotEmpty()) {
+        if ($planning && $codes->isNotEmpty()) {
             $orders = DB::table('sales_order_rows as so')
                 ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
-                ->where('so.planning_cycle_id', $cycle->id)
+
                 ->where('batch.type', 'SO')
                 ->whereNotNull('batch.committed_at')
                 ->whereIn('so.erp_no', $codes)
-                ->whereExists(function (Builder $query) use ($cycle) {
+                ->whereExists(function (Builder $query) {
                     $query->selectRaw('1')
                         ->from('sales_order_quantities as quantity')
                         ->join('planning_periods as period', 'period.id', '=', 'quantity.planning_period_id')
                         ->whereColumn('quantity.sales_order_row_id', 'so.id')
-                        ->whereNull('quantity.superseded_at')
-                        ->where('period.planning_cycle_id', $cycle->id);
+                        ->whereNull('quantity.superseded_at');
                 })->pluck('so.erp_no');
             // Match exact ERP text even on databases with a case-insensitive collation.
             foreach ($orders as $code) {
@@ -65,7 +64,7 @@ class BomMasterService
     public function changed(): void
     {
         app(AuditLogService::class)->record('bom.master_changed', BomMaster::class);
-        app(CycleLockService::class)->invalidateAll();
+        app(PlanningLockService::class)->invalidateAll();
     }
 
     public function caseReferences(): array

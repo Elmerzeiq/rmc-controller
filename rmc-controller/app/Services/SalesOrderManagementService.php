@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
 use Illuminate\Support\Facades\DB;
@@ -15,24 +15,24 @@ class SalesOrderManagementService
 
     public function delete(SalesOrderRow $order, int $revision, ?int $periodId = null): void
     {
-        app(CycleLockService::class)->masters(
+        app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($order, $revision, $periodId) {
-                $cycle = PlanningCycle::lockForUpdate()->findOrFail($order->planning_cycle_id);
-                if ((int) $cycle->revision !== $revision) {
+                $planning = PlanningState::lockForUpdate()->findOrFail(1);
+                if ((int) $planning->revision !== $revision) {
                     throw ValidationException::withMessages([
                         'revision' => 'Data SO berubah sejak halaman ditampilkan. Muat ulang halaman sebelum menghapus.',
                     ]);
                 }
                 $order = SalesOrderRow::lockForUpdate()->findOrFail($order->id);
-                $periods = $cycle->periods()->orderBy('month')->get();
+                $periods = $planning->periods()->orderBy('month')->get();
                 if ($periodId !== null && ! $periods->contains('id', $periodId)) {
-                    throw ValidationException::withMessages(['period' => 'Bulan forecast bukan anggota siklus terpilih.']);
+                    throw ValidationException::withMessages(['period' => 'Bulan forecast tidak tersedia.']);
                 }
                 if ($periodId !== null) {
                     $periods = $periods->where('id', $periodId);
                 }
                 $periodIds = $periods->pluck('id')->all();
-                $rows = SalesOrderRow::whereIn('id', $this->data->identityRows($cycle, $order, $periodIds))
+                $rows = SalesOrderRow::whereIn('id', $this->data->identityRows($planning, $order, $periodIds))
                     ->lockForUpdate()->get();
                 if (! $rows->contains('id', $order->id)) {
                     throw ValidationException::withMessages([
@@ -44,8 +44,8 @@ class SalesOrderManagementService
                     ->whereIn('planning_period_id', $periodIds)
                     ->lockForUpdate()->get();
                 $before = [
-                    'cycle_id' => $cycle->id,
-                    'cycle_revision' => $cycle->revision,
+
+                    'planning_revision' => $planning->revision,
                     'months' => $periods->map(fn ($period) => $period->month->format('Y-m-d'))->values()->all(),
                     'rows' => $rows->toArray(),
                     'quantities' => $quantities->toArray(),
@@ -60,7 +60,7 @@ class SalesOrderManagementService
                         ->exists();
                     $batch->update(['status' => $active ? 'partially_superseded' : 'superseded']);
                 }
-                $cycle->increment('revision');
+                $planning->increment('revision');
                 $this->audit->record('so.delete', $order, $before, null);
             }, 3),
         );

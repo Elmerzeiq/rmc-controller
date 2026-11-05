@@ -4,7 +4,7 @@
     <x-page-header
         title="Import master BOM"
         section="Master data"
-        subtitle="Komposisi material per FG yang dipakai ulang oleh SO di seluruh bulan dan siklus."
+        subtitle="Komposisi material per FG yang dipakai ulang oleh SO di seluruh periode bulanan."
     >
         <a class="btn btn-light" href="{{ auth()->user()->can('master.view') ? route('bom.index') : (auth()->user()->can('import.view') ? route('imports.bom.history') : url()->previous(route('sales-orders.create'))) }}">Kembali</a>
         <a class="btn btn-light" href="{{ route($routeKey . '.history') }}">Riwayat import</a>
@@ -32,7 +32,7 @@
                 <ul class="small ps-3 mb-0">
                     <li>Gunakan worksheet pertama, header pada baris 1.</li>
                     <li>Gunakan 19 kolom input sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
-                    <li>VALIDASI SO dihitung otomatis per FG dan siklus. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
+                    <li>VALIDASI SO dihitung otomatis per FG dan rencana aktif. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
                     <li>Satu FG boleh memiliki banyak baris material dengan USE masing-masing.</li>
                     <li>PART NAME, SPESIFIKASI, dan HARGA per UNIT bersifat opsional. File lama yang tidak memuat kolom ini mempertahankan data material yang sudah ada.</li>
                     <li>
@@ -40,7 +40,7 @@
                         berarti 2.344.
                     </li>
                     <li>SOURCE wajib LOCAL atau IMPORT.</li>
-                    <li>Tidak perlu siklus, periode, forecast, atau kebutuhan material bulanan.</li>
+                    <li>Tidak perlu rencana aktif, periode, forecast, atau kebutuhan material bulanan.</li>
                     <li>Kolom tambahan dari file lama tetap diarsipkan sebagai sumber.</li>
                     <li>SO.Erp No dicocokkan dengan BOM.PART NO FG ERP.</li>
                 </ul>

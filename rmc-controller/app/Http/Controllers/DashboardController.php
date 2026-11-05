@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderRow;
 use App\Services\BomConversionService;
 use Illuminate\Http\Request;
@@ -13,42 +13,20 @@ class DashboardController extends Controller
 {
     public function __invoke(Request $request, BomConversionService $conversion)
     {
-        $request->validate(['cycle' => 'nullable|integer|exists:planning_cycles,id']);
-        $cycles = PlanningCycle::latest()->get();
-        $cycle = $request->filled('cycle')
-            ? $cycles->firstWhere('id', $request->integer('cycle'))
-            : $cycles->firstWhere('is_active', true);
+        $planning = PlanningState::current();
+        $periods = $planning->periods()->orderBy('month')->get();
         $bom = BomMaster::currentMaster()->get();
         $counts = [
-            'materials' => $bom->pluck('part_no_erp')->unique()->count(),
-            'fgs' => $bom->pluck('part_no_fg_erp')->unique()->count(),
+            'materials' => $bom->pluck('part_no_erp')->unique()->count(), 'fgs' => $bom->pluck('part_no_fg_erp')->unique()->count(),
+            'local' => $bom->where('source', 'LOCAL')->pluck('part_no_erp')->unique()->count(),
+            'import' => $bom->where('source', 'IMPORT')->pluck('part_no_erp')->unique()->count(),
         ];
-        $counts['local'] = $bom->where('source', 'LOCAL')->pluck('part_no_erp')->unique()->count();
-        $counts['import'] = $bom->where('source', 'IMPORT')->pluck('part_no_erp')->unique()->count();
-        $batches = ImportBatch::with(['cycle', 'user'])
-            ->whereIn('type', ['SO', 'BOM'])
-            ->when(
-                $cycle,
-                fn ($q) => $q->where(fn ($q) => $q->where('planning_cycle_id', $cycle->id)->orWhere('type', 'BOM')),
-            )
-            ->latest()
-            ->limit(6)
-            ->get();
-        $periods = $cycle ? $cycle->periods()->orderBy('month')->get() : collect();
-        $coverage = $cycle
-            ? $conversion->coverage($cycle, $periods->pluck('id')->all())
-            : ['unmatched' => collect(), 'missing_period_ids' => []];
+        $batches = ImportBatch::with('user')->whereIn('type', ['SO', 'BOM'])->latest()->limit(6)->get();
+        $coverage = $conversion->coverage($planning, $periods->pluck('id')->all());
         $issueCount = $coverage['unmatched']->count() + count($coverage['missing_period_ids']);
-        $soRowCount = $cycle
-            ? SalesOrderRow::where('planning_cycle_id', $cycle->id)
-                ->whereHas('batch', fn ($q) => $q->where('type', 'SO')->whereNotNull('committed_at'))
-                ->whereHas('quantities', fn ($q) => $q->current())
-                ->count()
-            : 0;
+        $soRowCount = SalesOrderRow::whereHas('batch', fn ($query) => $query->where('type', 'SO')->whereNotNull('committed_at'))
+            ->whereHas('quantities', fn ($query) => $query->current())->count();
 
-        return view(
-            'dashboard.index',
-            compact('counts', 'cycles', 'cycle', 'batches', 'issueCount', 'periods', 'soRowCount'),
-        );
+        return view('dashboard.index', compact('counts', 'planning', 'batches', 'issueCount', 'periods', 'soRowCount'));
     }
 }

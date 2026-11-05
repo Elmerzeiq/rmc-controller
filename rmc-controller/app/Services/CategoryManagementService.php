@@ -9,7 +9,7 @@ class CategoryManagementService
 {
     public function save(array $data, ?Category $category = null): Category
     {
-        return app(CycleLockService::class)->masters(
+        return app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($data, $category) {
                 $category = $category ? Category::lockForUpdate()->findOrFail($category->id) : new Category;
                 $before = $category->exists ? $category->toArray() : null;
@@ -23,7 +23,7 @@ class CategoryManagementService
 
     public function delete(Category $category): void
     {
-        app(CycleLockService::class)->masters(
+        app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($category) {
                 $category = Category::lockForUpdate()->findOrFail($category->id);
                 $before = $category->toArray();

@@ -15,10 +15,10 @@ class LocalCalculationRequest extends BaseRequest
     public function rules(): array
     {
         $rules = [
-            'cycle' => ['required', 'integer', 'exists:planning_cycles,id'],
-            'period' => ['required', 'integer', Rule::exists('planning_periods', 'id')->where('planning_cycle_id', $this->integer('cycle'))],
+
+            'period' => ['required', 'integer', Rule::exists('planning_periods', 'id')],
             'revision' => ['required', 'integer', 'min:0'],
-            'cycle_revision' => ['required', 'integer', 'min:0'],
+            'planning_revision' => ['required', 'integer', 'min:0'],
             'kind' => ['required', Rule::in(['days', 'material'])],
         ];
         if ($this->input('kind') === 'days') {

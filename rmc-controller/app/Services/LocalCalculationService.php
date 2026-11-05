@@ -4,8 +4,8 @@ namespace App\Services;
 
 use App\Models\LocalCalculationInput;
 use App\Models\LocalCalculationPlan;
-use App\Models\PlanningCycle;
 use App\Models\PlanningPeriod;
+use App\Models\PlanningState;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,20 +23,20 @@ class LocalCalculationService
         return hash('sha256', json_encode([$erp, $unit], JSON_THROW_ON_ERROR));
     }
 
-    public function rows(PlanningCycle $cycle, PlanningPeriod $period, ?string $search = null): Collection
+    public function rows(PlanningState $planning, PlanningPeriod $period, ?string $search = null): Collection
     {
-        abort_unless($period->planning_cycle_id === $cycle->id, 422, 'Bulan bukan anggota siklus terpilih.');
+
         $months = collect(range(0, 2))->map(fn ($offset) => $period->month->copy()->addMonths($offset)->format('Y-m-d'));
-        $periodIds = $cycle->periods()->whereIn('month', $months)->pluck('id', 'month');
+        $periodIds = $planning->periods()->whereIn('month', $months)->pluck('id', 'month');
         $ids = $periodIds->values()->all();
         $plan = LocalCalculationPlan::where('planning_period_id', $period->id)->first();
         $inputs = $plan?->inputs()->get()->keyBy('material_key') ?? collect();
         $previousMonth = $period->month->copy()->subMonth();
-        $previousPeriod = $cycle->periods()->where('month', $previousMonth->format('Y-m-d'))->first();
+        $previousPeriod = $planning->periods()->where('month', $previousMonth->format('Y-m-d'))->first();
         $previousPlan = $previousPeriod ? LocalCalculationPlan::where('planning_period_id', $previousPeriod->id)->first() : null;
         $previousInputs = $previousPlan?->inputs()->get()->keyBy('material_key') ?? collect();
         $metadata = [];
-        foreach ($this->conversion->items($cycle, $ids, 'LOCAL')->select('bom.*')->cursor() as $bom) {
+        foreach ($this->conversion->items($planning, $ids, 'LOCAL')->select('bom.*')->cursor() as $bom) {
             $key = $this->key($bom->part_no_erp, $bom->unit);
             foreach (['supplier_raw', 'div', 'status', 'category', 'part_no_old', 'snp'] as $field) {
                 if ($bom->$field !== null && $bom->$field !== '') {
@@ -46,7 +46,7 @@ class LocalCalculationService
             }
         }
 
-        return $this->accumulation->rows($cycle, $ids, 'LOCAL', $search)->map(function ($row) use ($inputs, $metadata, $periodIds, $months, $plan, $previousInputs, $previousMonth) {
+        return $this->accumulation->rows($planning, $ids, 'LOCAL', $search)->map(function ($row) use ($inputs, $metadata, $periodIds, $months, $plan, $previousInputs, $previousMonth) {
             $key = $this->key($row['part_no_erp'], $row['unit']);
             $input = $inputs->get($key);
             $meta = $metadata[$key] ?? [];
@@ -113,12 +113,12 @@ class LocalCalculationService
 
     public function save(array $data): LocalCalculationPlan
     {
-        return app(CycleLockService::class)->masters(fn () => DB::transaction(function () use ($data) {
-            $cycle = PlanningCycle::lockForUpdate()->findOrFail($data['cycle']);
-            $period = $cycle->periods()->findOrFail($data['period']);
-            abort_unless($cycle->is_active, 422, 'Siklus nonaktif hanya dapat dilihat.');
+        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($data) {
+            $planning = PlanningState::lockForUpdate()->findOrFail(1);
+            $period = $planning->periods()->findOrFail($data['period']);
+
             $plan = LocalCalculationPlan::firstOrCreate(['planning_period_id' => $period->id]);
-            if ($plan->revision !== (int) $data['revision'] || (int) $cycle->revision !== (int) $data['cycle_revision']) {
+            if ($plan->revision !== (int) $data['revision'] || (int) $planning->revision !== (int) $data['planning_revision']) {
                 throw ValidationException::withMessages(['revision' => 'Data berubah sejak halaman dibuka. Muat ulang halaman sebelum menyimpan.']);
             }
             if ($data['kind'] === 'days') {
@@ -128,7 +128,7 @@ class LocalCalculationService
 
                 return $plan->fresh();
             }
-            $row = $this->rows($cycle, $period)->firstWhere('material_key', $data['material_key']);
+            $row = $this->rows($planning, $period)->firstWhere('material_key', $data['material_key']);
             abort_unless($row, 422, 'Material LOCAL sudah tidak tersedia pada periode ini.');
             $supplier = $data['supplier'] ?? null;
             if (($row['metadata']['supplier_raw'] && $supplier === null) ||

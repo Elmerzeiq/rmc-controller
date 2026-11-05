@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportValidationService;
+use Illuminate\Validation\Rule;
 
 class SalesOrderRequest extends BaseRequest
 {
@@ -16,17 +17,15 @@ class SalesOrderRequest extends BaseRequest
     {
         $rules = [
             'sales_order_id' => ['nullable', 'integer', 'exists:sales_order_rows,id'],
-            'planning_cycle_id' => ['required', 'integer', 'exists:planning_cycles,id'],
             'revision' => ['required', 'integer', 'min:0'],
+            'mode' => ['required', Rule::in(['upsert', 'continue', 'revise'])],
+            'base_month' => ['required', 'date_format:Y-m'],
+            'end_month' => ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
             'quantities' => ['required', 'array', 'min:1', 'max:120'],
             'quantities.*' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6'],
         ];
         foreach (ExcelHeaderMapper::SO as $field) {
-            $rules[$field] = [
-                in_array($field, ['customer_code', 'customer_name', 'erp_no'], true) ? 'required' : 'nullable',
-                'string',
-                'max:255',
-            ];
+            $rules[$field] = [in_array($field, ['customer_code', 'customer_name', 'erp_no'], true) ? 'required' : 'nullable', 'string', 'max:255'];
         }
 
         return $rules;
@@ -34,20 +33,15 @@ class SalesOrderRequest extends BaseRequest
 
     public function attributes(): array
     {
-        return [
-            ...array_flip(ExcelHeaderMapper::SO),
-            'planning_cycle_id' => 'Planning cycle',
-            'quantities' => 'Qty bulanan',
-            'quantities.*' => 'Qty bulanan',
-        ];
+        return [...array_flip(ExcelHeaderMapper::SO), 'quantities' => 'Qty bulanan', 'quantities.*' => 'Qty bulanan'];
     }
 
     protected function prepareForValidation(): void
     {
-        $quantities = $this->input('quantities');
-        if (is_array($quantities)) {
-            foreach ($quantities as $period => $quantity) {
-                $quantities[$period] = app(ImportValidationService::class)->normalizeDecimal($quantity, true);
+        $this->merge(['mode' => $this->input('mode', 'upsert'), 'end_month' => $this->input('end_month') ?: $this->input('base_month')]);
+        if (is_array($quantities = $this->input('quantities'))) {
+            foreach ($quantities as $month => $quantity) {
+                $quantities[$month] = app(ImportValidationService::class)->normalizeDecimal($quantity, true);
             }
             $this->merge(['quantities' => $quantities]);
         }

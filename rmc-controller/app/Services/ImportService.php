@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
 use Illuminate\Http\UploadedFile;
@@ -57,26 +57,19 @@ class ImportService
             ]);
         }
         $months = $this->periods->range($data['base_month'], $data['end_month']);
-        $cycle = empty($data['planning_cycle_id']) ? null : PlanningCycle::findOrFail($data['planning_cycle_id']);
+        $planning = PlanningState::current();
         $header = $this->mapper->map($book['headers'], $type, $months);
-        $errors = [...$header['errors'], ...$this->periods->validateMode($type, $data, $cycle)];
+        $errors = [...$header['errors'], ...$this->periods->validateMode($type, $data)];
         $hash = hash_file('sha256', $path);
-        $duplicate = $cycle
-            ? ImportBatch::where('planning_cycle_id', $cycle->id)
-                ->where('type', $type)
-                ->where('file_hash', $hash)
-                ->whereDate('base_month', $months[0])
-                ->whereDate('end_month', end($months))
-                ->whereNotNull('committed_at')
-                ->exists()
-            : false;
+        $duplicate = ImportBatch::where('type', $type)->where('file_hash', $hash)
+            ->whereDate('base_month', $months[0])->whereDate('end_month', end($months))->whereNotNull('committed_at')->exists();
         $allowDuplicate = in_array($data['mode'], ['upsert', 'revise'], true) && ! empty($data['allow_duplicate']);
         if ($duplicate && ! $allowDuplicate) {
             $errors[] =
                 'File dan rentang ini sudah diimpor. Untuk memakai ulang file, pilih Tambah/perbarui SO atau Revisi seluruh data dan izinkan file yang sama secara eksplisit.';
         }
         $bomFgs = BomMaster::currentMaster()->get()->groupBy('part_no_fg_erp');
-        $old = $cycle ? $this->diff->existing($type, $cycle->id, $months) : [];
+        $old = $this->diff->existing($type, $months);
         $seen = [];
         $rows = [];
         $valid = 0;
@@ -200,20 +193,10 @@ class ImportService
             'allow_duplicate' => $allowDuplicate,
             'duplicate_detected' => $duplicate,
             'sheet' => 'Worksheet pertama; header pada baris 1.',
-            'cycle_range' => [
-                'before' => $cycle ? [
-                    'start' => $cycle->base_month->format('Y-m-d'),
-                    'end' => $cycle->end_month->format('Y-m-d'),
-                ] : null,
-                'after' => [
-                    'start' => $cycle ? min($cycle->base_month->format('Y-m-d'), $months[0]) : $months[0],
-                    'end' => $cycle ? max($cycle->end_month->format('Y-m-d'), end($months)) : end($months),
-                ],
-            ],
             'roll_forward_affected' => $data['mode'] === 'upsert'
                 ? $months
-                : ($cycle
-                ? $cycle
+                : ($planning
+                ? $planning
                     ->periods()
                     ->where('month', '>=', $months[0])
                     ->orderBy('month')
@@ -230,7 +213,7 @@ class ImportService
         }
         try {
             return DB::transaction(function () use (
-                $cycle,
+                $planning,
                 $type,
                 $data,
                 $months,
@@ -245,18 +228,18 @@ class ImportService
                 $bomRevision,
             ) {
                 $batch = ImportBatch::create([
-                    'planning_cycle_id' => $cycle?->id,
+
                     'user_id' => auth()->id(),
                     'type' => $type,
                     'mode' => $data['mode'],
                     'status' => $summary['errors'] || $valid !== count($rows) ? 'invalid' : 'preview',
                     'base_month' => $months[0],
                     'end_month' => end($months),
-                    'cycle_name' => $data['cycle_name'] ?? null,
+
                     'filename' => $filename,
                     'stored_path' => $stored,
                     'file_hash' => $hash,
-                    'cycle_revision' => $cycle?->revision,
+                    'planning_revision' => $planning?->revision,
                     'headers' => $book['headers'],
                     'header_mapping' => $header['mapping'],
                     'summary' => $summary,
@@ -293,15 +276,9 @@ class ImportService
             throw ValidationException::withMessages(['import' => 'Jenis import yang tersedia hanya SO dan BOM.']);
         }
         try {
-            return app(CycleLockService::class)->masters(
+            return app(PlanningLockService::class)->masters(
                 fn () => DB::transaction(function () use ($batch) {
-                    // Lock the cycle before the batch: all writes share this ordering.
-                    $cycle = $batch->planning_cycle_id
-                        ? PlanningCycle::lockForUpdate()->find($batch->planning_cycle_id)
-                        : null;
-                    if ($batch->planning_cycle_id && ! $cycle) {
-                        throw ValidationException::withMessages(['import' => 'Planning cycle telah dihapus. Unggah ulang SO ke siklus lain.']);
-                    }
+                    $planning = PlanningState::lockForUpdate()->findOrFail(1);
                     $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
                     if ($batch->status !== 'preview') {
                         throw ValidationException::withMessages([
@@ -313,7 +290,7 @@ class ImportService
                             $batch->bom_revision === null ? null : (int) $batch->bom_revision,
                         );
                     }
-                    if ($cycle && (int) $cycle->revision !== (int) $batch->cycle_revision) {
+                    if ($batch->planning_revision === null || (int) $planning->revision !== (int) $batch->planning_revision) {
                         throw ValidationException::withMessages([
                             'import' => 'Data berubah setelah preview. Lakukan reprocess untuk preview terbaru.',
                         ]);
@@ -322,33 +299,22 @@ class ImportService
                         'mode' => $batch->mode,
                         'base_month' => $batch->base_month->format('Y-m-d'),
                         'end_month' => $batch->end_month->format('Y-m-d'),
-                        'cycle_name' => $batch->cycle_name,
+
                     ];
-                    if ($errors = $this->periods->validateMode($batch->type, $data, $cycle)) {
+                    if ($errors = $this->periods->validateMode($batch->type, $data)) {
                         throw ValidationException::withMessages(['import' => $errors]);
                     }
-                    if (! $cycle) {
-                        $cycle = PlanningCycle::create([
-                            'name' => $batch->cycle_name,
-                            'base_month' => $batch->base_month,
-                            'end_month' => $batch->end_month,
-                            'created_by' => auth()->id(),
-                        ]);
-                    }
                     $months = $batch->summary['months'];
-                    $this->periods->extend($cycle, $months);
-                    $periods = $cycle
+                    $this->periods->extend($months);
+                    $periods = $planning
                         ->periods()
                         ->whereIn('month', $months)
                         ->get()
                         ->keyBy(fn ($p) => $p->month->format('Y-m-d'));
-                    $forecastBefore = app(BomConversionService::class)->forecastSnapshot($cycle, $periods->pluck('id')->all());
+                    $forecastBefore = app(BomConversionService::class)->forecastSnapshot($planning, $periods->pluck('id')->all());
                     $oldBatchIds = [];
                     if ($batch->mode === 'revise') {
-                        $old = SalesOrderQuantity::current()->whereHas(
-                            'row',
-                            fn ($q) => $q->where('planning_cycle_id', $cycle->id),
-                        );
+                        $old = SalesOrderQuantity::current();
                         $old->whereIn('planning_period_id', $periods->pluck('id'));
                         $oldBatchIds = SalesOrderRow::whereIn('id', (clone $old)->select('sales_order_row_id'))
                             ->pluck('import_batch_id')
@@ -362,13 +328,13 @@ class ImportService
                         $v = $row->normalized_values;
                         $raw = $row->raw_values;
                         if ($batch->mode === 'upsert') {
-                            $oldBatchIds = [...$oldBatchIds, ...$this->supersedeSo($cycle, $periods, $v)];
+                            $oldBatchIds = [...$oldBatchIds, ...$this->supersedeSo($planning, $periods, $v)];
                         }
-                        $this->saveSo($batch, $cycle, $periods, $row->line_number, $v, $raw);
+                        $this->saveSo($batch, $planning, $periods, $row->line_number, $v, $raw);
                         $row->update(['status' => 'committed']);
                     }
                     $batch->update([
-                        'planning_cycle_id' => $cycle->id,
+
                         'status' => 'committed',
                         'summary' => [...$batch->summary, 'forecast_before' => $forecastBefore],
                         'committed_at' => now(),
@@ -381,9 +347,8 @@ class ImportService
                             ->exists();
                         $oldBatch->update(['status' => $active ? 'partially_superseded' : 'superseded']);
                     }
-                    $cycle->increment('revision');
+                    $planning->increment('revision');
                     $this->audit->record('import.commit', $batch, null, [
-                        'cycle' => $cycle->id,
                         'mode' => $batch->mode,
                         'superseded_batches' => array_values(array_unique($oldBatchIds)),
                         'months' => $months,
@@ -408,11 +373,11 @@ class ImportService
         }
     }
 
-    protected function supersedeSo(PlanningCycle $cycle, $periods, array $values): array
+    protected function supersedeSo(PlanningState $planning, $periods, array $values): array
     {
         $periodIds = $periods->toBase()->only(array_keys($values['months']))->pluck('id')->all();
         $rowIds = app(SalesOrderDataService::class)
-            ->identityRows($cycle, new SalesOrderRow($values), $periodIds)
+            ->identityRows($planning, new SalesOrderRow($values), $periodIds)
             ->pluck('so.id');
         $old = SalesOrderQuantity::current()
             ->whereIn('sales_order_row_id', $rowIds)
@@ -424,7 +389,7 @@ class ImportService
         return $batchIds;
     }
 
-    protected function saveSo($batch, $cycle, $periods, int $line, array $v, array $raw): void
+    protected function saveSo($batch, $planning, $periods, int $line, array $v, array $raw): void
     {
         if (
             ! BomMaster::currentMaster()
@@ -439,7 +404,7 @@ class ImportService
         $row = SalesOrderRow::create([
             ...collect($v)->except('months')->all(),
             'import_batch_id' => $batch->id,
-            'planning_cycle_id' => $cycle->id,
+
             'source_line' => $line,
             'raw_values' => $raw,
         ]);
@@ -451,11 +416,6 @@ class ImportService
     public function reprocess(ImportBatch $batch): ImportBatch
     {
         $batch = $batch->fresh() ?? $batch;
-        if ($batch->type === 'SO' && isset($batch->summary['deleted_cycle'])) {
-            throw ValidationException::withMessages([
-                'import' => 'Planning cycle telah dihapus. Unduh file sumber lalu unggah ulang SO ke siklus lain.',
-            ]);
-        }
         if (! $batch->stored_path || ! Storage::disk('local')->exists($batch->stored_path)) {
             throw ValidationException::withMessages(['import' => 'Berkas sumber tidak tersedia. Upload ulang.']);
         }
@@ -463,7 +423,7 @@ class ImportService
             return $this->preview('BOM', [], Storage::disk('local')->path($batch->stored_path), $batch->filename);
         }
         $mode = $batch->mode;
-        if ($batch->committed_at && in_array($mode, ['new', 'continue'], true)) {
+        if ($mode === 'new' || ($batch->committed_at && $mode === 'continue')) {
             $mode = 'upsert';
         }
 
@@ -471,10 +431,10 @@ class ImportService
             $batch->type,
             [
                 'mode' => $mode,
-                'planning_cycle_id' => $batch->planning_cycle_id,
+
                 'base_month' => $batch->base_month->format('Y-m-d'),
                 'end_month' => $batch->end_month->format('Y-m-d'),
-                'cycle_name' => $batch->cycle_name,
+
                 'allow_duplicate' => (bool) $batch->committed_at || ($batch->summary['allow_duplicate'] ?? false),
             ],
             Storage::disk('local')->path($batch->stored_path),

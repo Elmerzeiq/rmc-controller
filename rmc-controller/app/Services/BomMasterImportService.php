@@ -178,7 +178,7 @@ class BomMasterImportService
 
     public function commit(ImportBatch $batch): ImportBatch
     {
-        return app(CycleLockService::class)->masters(
+        return app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($batch) {
                 $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
                 if ($batch->type !== 'BOM' || $batch->mode !== 'master' || $batch->status !== 'preview') {

@@ -4,13 +4,13 @@
     <x-page-header
         :title="$data ? 'Preview master BOM' : 'Preview nonaktifkan BOM'"
         section="Master BOM"
-        subtitle="Berlaku untuk perhitungan aktif di seluruh siklus"
+        subtitle="Berlaku untuk perhitungan aktif di seluruh periode"
     />
     <x-alert :type="$data ? 'info' : 'warning'">
         {{
             $data
                 ? 'Periksa atribut sebelum menyimpan versi master baru.'
-                : 'Relasi material ini akan dinonaktifkan di seluruh siklus. Tinjau dampaknya terhadap kelengkapan BOM FG.'
+                : 'Relasi material ini akan dinonaktifkan di seluruh periode. Tinjau dampaknya terhadap kelengkapan BOM FG.'
         }}
     </x-alert>
     @if ($data)
@@ -50,7 +50,7 @@
     <form
         method="POST"
         action="{{ route('bom.commit') }}"
-        data-confirm="Simpan perubahan master BOM untuk seluruh siklus?"
+        data-confirm="Simpan perubahan master BOM untuk seluruh periode?"
     >
         @csrf
         <input type="hidden" name="token" value="{{ $token }}" />

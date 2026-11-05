@@ -184,8 +184,8 @@
         </x-card>
         <div class="panel-note mt-4">
             Satu baris menghubungkan satu FG dengan satu material. Tambahkan baris lain untuk material berikutnya pada FG yang
-            sama. VALIDASI SO dihitung otomatis dari SO aktif pada siklus yang dipilih. Gunakan koma atau titik untuk desimal, tanpa
-            pemisah ribuan; contoh USE 2,344 berarti 2.344. Master BOM ini dipakai ulang oleh SO pada seluruh bulan dan siklus.
+            sama. VALIDASI SO dihitung otomatis dari SO aktif pada rencana aktif yang dipilih. Gunakan koma atau titik untuk desimal, tanpa
+            pemisah ribuan; contoh USE 2,344 berarti 2.344. Master BOM ini dipakai ulang oleh SO pada seluruh periode bulanan.
         </div>
         <div class="d-flex gap-2 mt-4">
             <button class="btn btn-primary" type="submit">Preview BOM</button>

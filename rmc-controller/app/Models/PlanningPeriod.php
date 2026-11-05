@@ -6,7 +6,7 @@ class PlanningPeriod extends DomainModel
 {
     protected $table = 'planning_periods';
 
-    protected $fillable = ['planning_cycle_id', 'month'];
+    protected $fillable = ['month'];
 
     protected function casts(): array
     {
@@ -16,11 +16,6 @@ class PlanningPeriod extends DomainModel
     public function localCalculationPlan()
     {
         return $this->hasOne(LocalCalculationPlan::class);
-    }
-
-    public function cycle()
-    {
-        return $this->belongsTo(PlanningCycle::class, 'planning_cycle_id');
     }
 
     public function salesQuantities()

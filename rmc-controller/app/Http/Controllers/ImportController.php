@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ImportCommitRequest;
 use App\Http\Requests\ImportPreviewRequest;
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
 use App\Services\PlanningPeriodService;
@@ -33,7 +32,7 @@ abstract class ImportController extends Controller
         return view('imports.'.strtolower($this->type).'.index', [
             'type' => $this->type,
             'routeKey' => $this->routeKey(),
-            'cycles' => PlanningCycle::active()->with('periods')->latest()->get(),
+
         ]);
     }
 
@@ -47,7 +46,7 @@ abstract class ImportController extends Controller
     public function show(ImportBatch $batch)
     {
         $this->check($batch);
-        $batch->load(['cycle', 'user']);
+        $batch->load(['user']);
         $rows = $batch
             ->rows()
             ->when(request('status'), fn ($q) => $q->where('status', request('status')))
@@ -86,14 +85,14 @@ abstract class ImportController extends Controller
             ->with(
                 'success',
                 $this->type === 'BOM'
-                    ? 'Master BOM diperbarui untuk seluruh siklus. Riwayat tetap tersimpan.'
+                    ? 'Master BOM diperbarui untuk seluruh periode. Riwayat tetap tersimpan.'
                     : 'Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.',
             );
     }
 
     public function history(Request $request)
     {
-        $batches = ImportBatch::with(['cycle', 'user'])
+        $batches = ImportBatch::with(['user'])
             ->where('type', $this->type)
             ->when($request->filled('q'), fn ($q) => $q->where('filename', 'like', '%'.$request->q.'%'))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))

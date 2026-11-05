@@ -4,19 +4,19 @@
     <x-page-header
         title="Akumulasi Material"
         section="Sales order"
-        subtitle="Total kebutuhan material per bulan dari seluruh FG pada planning cycle terpilih."
+        subtitle="Total kebutuhan material per bulan dari seluruh FG pada rencana aktif terpilih."
     >
-        @if ($cycle)
+        @if ($planning)
             <a
                 class="btn btn-light"
-                href="{{ route('bom-conversion.index', [...request()->only('period', 'source'), 'cycle' => $cycle->id]) }}"
+                href="{{ route('bom-conversion.index', [...request()->only('period', 'source'), ]) }}"
             >
                 <i class="bi bi-diagram-3"></i>
                 BOM Conversion
             </a>
             <a
                 class="btn btn-primary"
-                href="{{ route('material-accumulation.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"
+                href="{{ route('material-accumulation.index', [...request()->except('page'), 'export' => 1]) }}"
             >
                 <i class="bi bi-download"></i>
                 Export Excel
@@ -25,11 +25,11 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('material-accumulation.index') }}">
-            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
                 <select class="form-select" name="period" id="period">
-                    <option value="">Semua bulan dalam siklus</option>
+                    <option value="">Semua bulan dalam rencana aktif</option>
                     @foreach ($periods as $period)
                         <option value="{{ $period->id }}" @selected(request('period') == $period->id)>
                             {{ $period->month->translatedFormat('F Y') }}
@@ -59,17 +59,17 @@
             <button class="btn btn-primary" type="submit">Tampilkan</button>
             <a
                 class="btn btn-light"
-                href="{{ route('material-accumulation.index', $cycle ? ['cycle' => $cycle->id] : []) }}"
+                href="{{ route('material-accumulation.index', []) }}"
             >
                 Reset filter
             </a>
         </form>
     </div>
-    @if (!$cycle)
+    @if (!$planning)
         <div class="card">
             <x-empty-state
                 icon="collection"
-                title="Belum ada planning cycle"
+                title="Belum ada rencana aktif"
                 message="Import SO dan konfirmasi penyimpanannya untuk melihat akumulasi material."
             />
         </div>
@@ -107,7 +107,7 @@
         @endif
         <div class="card">
             <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
-                <span>Total kebutuhan material · {{ $cycle->name }}</span>
+                <span>Total kebutuhan material · {{ $planning->name }}</span>
                 <span class="small text-secondary">Akumulasi per PART NO ERP, SOURCE, dan UNIT</span>
             </div>
             @if ($rows->count())
@@ -128,7 +128,7 @@
                             @foreach ($rows as $row)
                                 <tr>
                                     <td class="code fw-semibold">
-                                        <a href="{{ route('bom-conversion.index', ['cycle' => $cycle->id, 'period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
+                                        <a href="{{ route('bom-conversion.index', ['period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
                                             {{ $row['part_no_erp'] }}
                                         </a>
                                     </td>

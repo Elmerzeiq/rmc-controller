@@ -6,7 +6,7 @@
         section="Master BOM"
         :subtitle="'Sumber ' . $bom->source"
     >
-        <a class="btn btn-light" href="{{ route('bom.index', ['cycle' => $cycle?->id]) }}">Kembali</a>
+        <a class="btn btn-light" href="{{ route('bom.index', []) }}">Kembali</a>
         @can('master.manage')
             @if ($bom->is_current && $bom->is_active)
                 <a class="btn btn-primary" href="{{ route('bom.edit', $bom) }}">Edit BOM</a>
@@ -20,7 +20,7 @@
             <form
                 method="POST"
                 action="{{ route('bom.destroy', $bom) }}"
-                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh siklus."
+                data-confirm="Hapus permanen BOM {{ $bom->part_no_fg_erp }} → {{ $bom->part_no_erp }} ({{ $bom->source }})? Penghapusan master aktif memengaruhi perhitungan seluruh periode."
             >
                 @csrf
                 @method('DELETE')
@@ -61,7 +61,7 @@
         </div>
     </x-card>
     <div class="panel-note mt-4">
-        Master aktif dipakai ulang oleh seluruh bulan dan siklus. Kebutuhan material = qty SO × USE. RASIO NG tidak
-        diterapkan. VALIDASI SO mengikuti data SO aktif pada siklus {{ $cycle?->name ?? 'yang dipilih' }}.
+        Master aktif dipakai ulang oleh seluruh periode bulanan. Kebutuhan material = qty SO × USE. RASIO NG tidak
+        diterapkan. VALIDASI SO mengikuti data SO aktif pada rencana aktif {{ $planning?->name ?? 'yang dipilih' }}.
     </div>
 @endsection

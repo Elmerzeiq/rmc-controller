@@ -7,23 +7,23 @@
         subtitle="Data sales order yang sudah dikonfirmasi, dengan qty per bulan forecast."
     >
         @can('import.manage')
-            <a class="btn btn-primary" href="{{ route('sales-orders.create', $cycle ? ['cycle' => $cycle->id] : []) }}">
+            <a class="btn btn-primary" href="{{ route('sales-orders.create', []) }}">
                 <i class="bi bi-plus-lg"></i>
                 Tambah SO
             </a>
-            <a class="btn btn-light" href="{{ route('imports.so.index', $cycle ? ['cycle' => $cycle->id] : []) }}">
+            <a class="btn btn-light" href="{{ route('imports.so.index', []) }}">
                 <i class="bi bi-file-earmark-excel"></i>
                 Import Excel
             </a>
         @endcan
-        @if ($cycle)
-            <a class="btn btn-light" href="{{ route('bom-conversion.index', ['cycle' => $cycle->id]) }}">
+        @if ($planning)
+            <a class="btn btn-light" href="{{ route('bom-conversion.index', []) }}">
                 <i class="bi bi-diagram-3"></i>
                 BOM Conversion
             </a>
             <a
                 class="btn btn-primary"
-                href="{{ route('sales-orders.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"
+                href="{{ route('sales-orders.index', [...request()->except('page'), 'export' => 1]) }}"
             >
                 <i class="bi bi-download"></i>
                 Export Excel
@@ -32,11 +32,11 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('sales-orders.index') }}">
-            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
                 <select class="form-select" name="period" id="period">
-                    <option value="">Semua bulan dalam siklus</option>
+                    <option value="">Semua bulan dalam rencana aktif</option>
                     @foreach ($periods as $period)
                         <option value="{{ $period->id }}" @selected(request('period') == $period->id)>
                             {{ $period->month->translatedFormat('F Y') }}
@@ -55,17 +55,17 @@
                 />
             </div>
             <button class="btn btn-primary" type="submit">Tampilkan</button>
-            <a class="btn btn-light" href="{{ route('sales-orders.index', $cycle ? ['cycle' => $cycle->id] : []) }}">
+            <a class="btn btn-light" href="{{ route('sales-orders.index', []) }}">
                 Reset filter
             </a>
         </form>
     </div>
-    @if (!$cycle)
+    @if (!$planning)
         <div class="card">
             <x-empty-state
                 icon="table"
-                title="Belum ada planning cycle"
-                message="Buat planning cycle, lalu tambah SO manual atau import Excel untuk mulai menampilkan data."
+                title="Belum ada rencana aktif"
+                message="Tambah SO manual atau import Excel untuk mulai menampilkan data."
             />
         </div>
     @else
@@ -85,7 +85,7 @@
         </div>
         <div class="card">
             <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
-                <span>SO aktif · {{ $cycle->name }}</span>
+                <span>SO aktif · {{ $planning->name }}</span>
                 <span class="small text-secondary">Qty per bulan forecast</span>
             </div>
             @if ($rows->count())
@@ -139,11 +139,11 @@
                                                 <form
                                                     method="POST"
                                                     action="{{ route('sales-orders.destroy', $order) }}"
-                                                    data-confirm="Hapus SO customer {{ $order->customer_code }}, ERP {{ $order->erp_no }}, part {{ $order->part_no ?? '—' }}, destination {{ $order->destination ?? '—' }} pada {{ $deleteScope }} di siklus {{ $cycle->name }}? Qty pada periode tersebut akan dihapus."
+                                                    data-confirm="Hapus SO customer {{ $order->customer_code }}, ERP {{ $order->erp_no }}, part {{ $order->part_no ?? '—' }}, destination {{ $order->destination ?? '—' }} pada {{ $deleteScope }} di rencana aktif {{ $planning->name }}? Qty pada periode tersebut akan dihapus."
                                                 >
                                                     @csrf
                                                     @method('DELETE')
-                                                    <input type="hidden" name="revision" value="{{ $cycle->revision }}" />
+                                                    <input type="hidden" name="revision" value="{{ $planning->revision }}" />
                                                     <input type="hidden" name="confirmed" value="1" />
                                                     <input type="hidden" name="q" value="{{ request('q') }}" />
                                                     @if (request()->filled('period'))
@@ -171,7 +171,7 @@
                 <x-empty-state
                     icon="table"
                     title="Belum ada data SO untuk pilihan ini"
-                    message="Pastikan SO sudah dikonfirmasi dan pilihan siklus, bulan, serta pencarian sesuai data."
+                    message="Pastikan SO sudah dikonfirmasi dan pilihan rencana aktif, bulan, serta pencarian sesuai data."
                 />
             @endif
         </div>
@@ -181,7 +181,7 @@
             Export Excel mengikuti filter dan mencakup seluruh hasil.
             @can('admin')
                 Hapus mengikuti bulan yang ditampilkan: pilih satu bulan untuk menghapus qty bulan tersebut,
-                atau semua bulan untuk menghapus baris SO pada seluruh periode dalam siklus ini.
+                atau semua bulan untuk menghapus baris SO pada seluruh periode dalam rencana aktif ini.
             @endcan
         </div>
     @endif

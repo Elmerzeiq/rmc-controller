@@ -2,10 +2,10 @@
 
 namespace App\Services;
 
-use App\Models\PlanningCycle;
 use App\Models\PlanningPeriod;
 use App\Models\SalesOrderQuantity;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class PlanningPeriodService
@@ -17,99 +17,57 @@ class PlanningPeriodService
         if ($last->lt($first) || $first->diffInMonths($last) > 119) {
             throw ValidationException::withMessages(['end_month' => 'Rentang harus berurutan, maksimal 120 bulan.']);
         }
-        $result = [];
-        for ($m = $first; $m->lte($last); $m = $m->addMonth()) {
-            $result[] = $m->format('Y-m-d');
+        $months = [];
+        for ($month = $first; $month->lte($last); $month = $month->addMonth()) {
+            $months[] = $month->format('Y-m-d');
         }
 
-        return $result;
+        return $months;
     }
 
-    public function currentMonths(string $type, int $cycle): array
+    public function selected(string $start, string $end): Collection
+    {
+        $months = $this->range($start, $end);
+        $existing = PlanningPeriod::whereIn('month', $months)->get()->keyBy(fn ($period) => $period->month->format('Y-m-d'));
+
+        return collect($months)->map(fn ($month) => $existing->get($month) ?? new PlanningPeriod(['month' => $month]));
+    }
+
+    public function currentMonths(string $type = 'SO'): array
     {
         if ($type !== 'SO') {
             throw ValidationException::withMessages(['import' => 'Hanya SO yang memiliki periode bulanan.']);
         }
-        $q = SalesOrderQuantity::current()->whereHas('row', fn ($q) => $q->where('planning_cycle_id', $cycle));
+        $quantities = SalesOrderQuantity::current()->whereHas('row.batch', fn ($query) => $query->where('type', 'SO')->whereNotNull('committed_at'));
 
-        return PlanningPeriod::whereIn('id', $q->select('planning_period_id')->distinct())
-            ->orderBy('month')
-            ->pluck('month')
-            ->map(fn ($m) => $m->format('Y-m-d'))
-            ->all();
+        return PlanningPeriod::whereIn('id', $quantities->select('planning_period_id')->distinct())
+            ->orderBy('month')->pluck('month')->map(fn ($month) => $month->format('Y-m-d'))->all();
     }
 
-    public function validateMode(string $type, array $data, ?PlanningCycle $cycle): array
+    public function validateMode(string $type, array $data): array
     {
-        if (! in_array($data['mode'], ['new', 'upsert', 'continue', 'revise'], true)) {
-            return ['Mode import SO tidak valid.'];
+        if ($type !== 'SO' || ! in_array($data['mode'] ?? null, ['upsert', 'continue', 'revise'], true)) {
+            return ['Mode SO tidak valid.'];
         }
-        $errors = [];
         $months = $this->range($data['base_month'], $data['end_month']);
-        if ($data['mode'] === 'new') {
-            if ($cycle) {
-                $errors[] = 'Siklus baru tidak boleh memakai siklus yang sudah ada.';
+        $current = $this->currentMonths();
+        $errors = [];
+        foreach ($months as $month) {
+            if ($data['mode'] === 'continue' && in_array($month, $current, true)) {
+                $errors[] = "Bulan $month sudah memiliki SO aktif. Gunakan Tambah/perbarui SO atau Revisi bulan.";
             }
-            if (PlanningCycle::where('name', $data['cycle_name'] ?? '')->exists()) {
-                $errors[] = 'Nama siklus sudah dipakai.';
+            if ($data['mode'] === 'revise' && ! in_array($month, $current, true)) {
+                $errors[] = "Bulan $month belum memiliki SO aktif. Gunakan Tambah bulan atau Tambah/perbarui SO.";
             }
-
-            return $errors;
-        }
-        if (! $cycle || ! $cycle->is_active) {
-            return ['Pilih siklus aktif.'];
-        }
-        try {
-            $this->range(
-                min($cycle->base_month->format('Y-m-d'), $months[0]),
-                max($cycle->end_month->format('Y-m-d'), end($months)),
-            );
-        } catch (ValidationException) {
-            return ['Rentang gabungan planning cycle maksimal 120 bulan.'];
-        }
-        if ($data['mode'] === 'upsert') {
-            return [];
-        }
-        if ($months[0] < $cycle->base_month->format('Y-m-d')) {
-            $errors[] = 'Periode tidak boleh mendahului Base Month siklus.';
-        }
-        $current = $this->currentMonths($type, $cycle->id);
-        if ($data['mode'] === 'revise') {
-            foreach ($months as $m) {
-                if (! in_array($m, $current, true)) {
-                    $errors[] = "Revisi $type tidak tersedia pada $m; gunakan lanjut periode untuk data baru.";
-                }
-            }
-        } else {
-            foreach ($months as $m) {
-                if (in_array($m, $current, true)) {
-                    $errors[] = "Data $type untuk $m sudah ada. Gunakan mode revisi.";
-                }
-            }
-            $expected = count($current)
-                ? CarbonImmutable::parse(end($current))->addMonth()->format('Y-m-d')
-                : $cycle->base_month->format('Y-m-d');
-            if ($months[0] !== $expected) {
-                $errors[] = "Periode $type harus berurutan mulai $expected.";
-            }
-        }
-        $last = $cycle->periods()->orderByDesc('month')->first();
-        if ($last && $months[0] > $last->month->addMonth()->format('Y-m-d')) {
-            $errors[] = 'Rentang melompati periode siklus.';
         }
 
-        return array_unique($errors);
+        return $errors;
     }
 
-    public function extend(PlanningCycle $cycle, array $months): void
+    public function extend(array $months): void
     {
-        $all = $this->range(
-            min($cycle->base_month->format('Y-m-d'), $months[0]),
-            max($cycle->end_month->format('Y-m-d'), end($months)),
-        );
-        foreach ($all as $m) {
-            $cycle->periods()->firstOrCreate(['month' => $m]);
+        foreach ($months as $month) {
+            PlanningPeriod::firstOrCreate(['month' => $month]);
         }
-        $cycle->update(['base_month' => $all[0], 'end_month' => end($all)]);
     }
 }

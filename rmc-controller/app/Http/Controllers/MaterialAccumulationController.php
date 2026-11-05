@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Services\BomConversionService;
 use App\Services\MaterialAccumulationService;
 use App\Services\ReportExportService;
@@ -18,32 +18,29 @@ class MaterialAccumulationController extends Controller
         ReportExportService $exports,
     ) {
         $data = $request->validate([
-            'cycle' => 'nullable|integer|exists:planning_cycles,id',
+
             'period' => 'nullable|integer|exists:planning_periods,id',
             'source' => 'nullable|in:LOCAL,IMPORT',
             'q' => 'nullable|string|max:255',
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
-        $cycles = PlanningCycle::orderByDesc('id')->get();
-        $cycle = $request->filled('cycle')
-            ? $cycles->firstWhere('id', $request->integer('cycle'))
-            : $cycles->firstWhere('is_active', true) ?? $cycles->first();
-        $periods = $cycle ? $cycle->periods()->orderBy('month')->get() : collect();
+        $planning = PlanningState::current();
+        $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
             abort_unless(
                 $periods->contains('id', $request->integer('period')),
                 422,
-                'Bulan forecast bukan anggota siklus terpilih.',
+                'Bulan forecast tidak tersedia.',
             );
         }
         $selectedPeriods = $request->filled('period') ? $periods->where('id', $request->integer('period')) : $periods;
         $periodIds = $selectedPeriods->pluck('id')->all();
         $source = $data['source'] ?? null;
-        $allRows = $cycle ? $accumulation->rows($cycle, $periodIds, $source, $data['q'] ?? null) : collect();
+        $allRows = $planning ? $accumulation->rows($planning, $periodIds, $source, $data['q'] ?? null) : collect();
 
         if ($request->boolean('export')) {
-            abort_unless($cycle, 422, 'Pilih planning cycle terlebih dahulu.');
+            abort_unless($planning, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
                 'PART NO ERP', 'SOURCE', 'UNIT', 'JUMLAH FG',
                 ...$selectedPeriods->map(fn ($period) => $period->month->format('M-y'))->all(),
@@ -58,7 +55,7 @@ class MaterialAccumulationController extends Controller
             });
 
             return $exports->download(
-                'akumulasi-material-cycle-'.$cycle->id,
+                'akumulasi-material',
                 $headers,
                 $exportRows,
                 range(3, count($headers) - 1),
@@ -78,15 +75,15 @@ class MaterialAccumulationController extends Controller
             $page,
             ['path' => $request->url(), 'query' => $request->except('page')],
         );
-        if ($cycle) {
-            $rows->setCollection($accumulation->withForecastChanges($rows->getCollection(), $cycle, $periodIds));
+        if ($planning) {
+            $rows->setCollection($accumulation->withForecastChanges($rows->getCollection(), $planning, $periodIds));
         }
-        $coverage = $cycle
-            ? $conversion->coverage($cycle, $periodIds)
+        $coverage = $planning
+            ? $conversion->coverage($planning, $periodIds)
             : ['unmatched' => collect(), 'missing_period_ids' => []];
 
         return view('material-accumulation.index', compact(
-            'cycles', 'cycle', 'periods', 'selectedPeriods', 'source', 'summary', 'rows', 'coverage',
+            'planning', 'periods', 'selectedPeriods', 'source', 'summary', 'rows', 'coverage',
         ));
     }
 }

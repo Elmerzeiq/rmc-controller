@@ -42,24 +42,24 @@
             </x-card>
         </div>
     </div>
-    @if ($type === 'SO' && $batch->committed_at && $batch->planning_cycle_id)
+    @if ($type === 'SO' && $batch->committed_at)
         @can('import.view')
             <x-alert type="info">
                 <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
                     <span>
-                        Lihat data SO yang sudah dikonfirmasi atau kebutuhan material dari BOM Conversion untuk siklus ini.
+                        Lihat data SO yang sudah dikonfirmasi atau kebutuhan material dari BOM Conversion untuk rencana aktif ini.
                     </span>
                     <div class="d-flex gap-2 flex-wrap">
                         <a
                             class="btn btn-light btn-sm"
-                            href="{{ route('sales-orders.index', ['cycle' => $batch->planning_cycle_id]) }}"
+                            href="{{ route('sales-orders.index', []) }}"
                         >
                             <i class="bi bi-table"></i>
                             Lihat Data SO
                         </a>
                         <a
                             class="btn btn-primary btn-sm"
-                            href="{{ route('bom-conversion.index', ['cycle' => $batch->planning_cycle_id]) }}"
+                            href="{{ route('bom-conversion.index', []) }}"
                         >
                             <i class="bi bi-diagram-3"></i>
                             Lihat BOM Conversion
@@ -84,24 +84,13 @@
     @endif
     @if ($type === 'BOM' && $batch->mode !== 'master')
         <x-alert type="info">
-            Arsip BOM dengan format periode lama. Reprocess akan membuat preview master BOM tetap untuk dipakai lintas
-            siklus.
+            Arsip BOM dengan format periode lama. Reprocess akan membuat preview master BOM tetap untuk dipakai pada seluruh periode.
         </x-alert>
     @endif
     <div class="card mb-4">
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-3">
-                    <div class="eyebrow mb-2">Planning cycle</div>
-                    <strong>
-                        {{
-                            $batch->mode === 'master'
-                                ? 'Seluruh siklus'
-                                : $batch->cycle?->name ?? $batch->cycle_name
-                        }}
-                    </strong>
-                </div>
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <div class="eyebrow mb-2">Periode terpilih</div>
                     {{
                         $batch->mode === 'master'
@@ -109,20 +98,20 @@
                             : $batch->base_month?->format('M Y') . ' — ' . $batch->end_month?->format('M Y')
                     }}
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <div class="eyebrow mb-2">Mode / pengguna</div>
                     {{
                         [
                             'master' => 'Tambah / perbarui master',
                             'manual' => 'Input manual SO',
-                            'new' => 'Siklus baru',
+                            'new' => 'Import awal',
                             'upsert' => 'Tambah/perbarui SO',
-                            'continue' => 'Lanjut periode',
-                            'revise' => 'Revisi seluruh SO pada bulan terpilih',
+                            'continue' => 'Tambah bulan',
+                            'revise' => 'Revisi bulan',
                         ][$batch->mode] ?? $batch->mode
                     }} · {{ $batch->user->name }}
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-4">
                     <div class="eyebrow mb-2">Diunggah</div>
                     {{ $batch->created_at->format('d M Y H:i') }}
                 </div>
@@ -149,13 +138,6 @@
         <x-alert type="info">
             Hanya SO dan bulan dengan qty yang diisi pada file ini yang ditambah atau diperbarui.
             SO lain dan bulan yang kosong tetap tersimpan. Qty 0 disimpan sebagai nol.
-            @if (($batch->summary['cycle_range']['before'] ?? null) !== ($batch->summary['cycle_range']['after'] ?? null))
-                <div class="mt-2">
-                    Rentang planning cycle setelah disimpan:
-                    {{ \Carbon\Carbon::parse($batch->summary['cycle_range']['after']['start'])->format('M Y') }}
-                    sampai {{ \Carbon\Carbon::parse($batch->summary['cycle_range']['after']['end'])->format('M Y') }}.
-                </div>
-            @endif
         </x-alert>
     @endif
     @if (in_array($batch->mode, ['upsert', 'revise'], true))
@@ -218,7 +200,7 @@
     @if ($batch->mode === 'master')
         <x-alert type="info">
             Import menambah atau memperbarui master BOM. Relasi yang tidak ada di file tetap aktif. Perubahan berlaku
-            pada perhitungan aktif seluruh siklus.
+            pada perhitungan aktif seluruh periode.
         </x-alert>
     @endif
     <div class="card mb-4">
@@ -292,7 +274,7 @@
     </div>
     @can('import.manage')
         <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
-            @if ($batch->stored_path && ($type !== 'SO' || ! isset($batch->summary['deleted_cycle'])))
+            @if ($batch->stored_path)
                 <form method="POST" action="{{ route($routeKey . '.reprocess', $batch) }}">
                     @csrf
                     <button class="btn btn-light" type="submit">
@@ -305,7 +287,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="Commit {{ $batch->total_rows }} baris {{ $type === 'BOM' ? 'master BOM untuk seluruh siklus' : 'untuk periode terpilih' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
+                    data-confirm="Commit {{ $batch->total_rows }} baris {{ $type === 'BOM' ? 'master BOM untuk seluruh periode' : 'untuk periode terpilih' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

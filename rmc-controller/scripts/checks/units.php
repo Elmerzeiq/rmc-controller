@@ -174,7 +174,7 @@ try {
     $currentUnitBom = BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->firstOrFail();
     $check($currentUnitBom->unit === 'M', 'Import commit must store the selected Unit.');
 
-    $unitExport = $unitHttp('GET', route('bom-conversion.index'), ['cycle' => $cycle->id, 'q' => 'UNIT-CHECK-MAT', 'export' => 1]);
+    $unitExport = $unitHttp('GET', route('bom-conversion.index'), ['q' => 'UNIT-CHECK-MAT', 'export' => 1]);
     ob_start();
     $unitExport->sendContent();
     $unitBinary = ob_get_clean();

@@ -7,18 +7,16 @@ class ImportBatch extends DomainModel
     protected $table = 'import_batches';
 
     protected $fillable = [
-        'planning_cycle_id',
         'user_id',
         'type',
         'mode',
         'status',
         'base_month',
         'end_month',
-        'cycle_name',
         'filename',
         'stored_path',
         'file_hash',
-        'cycle_revision',
+        'planning_revision',
         'bom_revision',
         'headers',
         'header_mapping',
@@ -40,11 +38,6 @@ class ImportBatch extends DomainModel
             'summary' => 'array',
             'committed_at' => 'datetime',
         ];
-    }
-
-    public function cycle()
-    {
-        return $this->belongsTo(PlanningCycle::class, 'planning_cycle_id');
     }
 
     public function user()

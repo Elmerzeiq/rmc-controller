@@ -1,3 +1,16 @@
+# Verifikasi satu rencana aktif - 5 November 2026
+
+- `php scripts/check-bom-master.php`: **196 pemeriksaan lulus** pada SQLite di memori, mencakup migrasi baru/rollback/upgrade, konflik rencana lama, tiga mode SO, input manual, revision, rollback transaksi, Calculation Local lintas tahun, export, permission, kategori, dan unit.
+- **29 pemeriksaan HTTP dan export MySQL lulus** dengan data lokal. Halaman tidak lagi memuat pemilihan cycle; route `/cycles` menghasilkan 404.
+- **10 pemeriksaan JavaScript form import lulus**: upload terkunci sebelum periode dipilih, bulan akhir otomatis, rentang khusus, tiga mode, dan tautan template.
+- Syntax **98 file PHP** lulus, Blade berhasil dikompilasi, aset lokal diterbitkan, dan perubahan PHP lolos Pint.
+- Database dicadangkan sebelum migrasi. Fingerprint kolom bisnis pada **18 tabel cocok** sebelum/sesudah perubahan skema: **2 baris SO**, **10 qty termasuk riwayat (7 aktif)**, **22 baris BOM**, serta **7 periode** tetap tersedia. Revision rencana menjadi **22**.
+- `planning_cycles` diganti satu baris `planning_state`; bulan pada `planning_periods` unik secara global. Metadata cycle lama disimpan pada summary batch.
+
+Hasil di bawah merupakan riwayat pemeriksaan sebelum perubahan arsitektur ini.
+
+---
+
 # Verifikasi PO BEFORE otomatis - 3 November 2026
 
 - `php scripts/check-bom-master.php`: **580 pemeriksaan lulus** pada SQLite `:memory:` dengan fixture sintetis.

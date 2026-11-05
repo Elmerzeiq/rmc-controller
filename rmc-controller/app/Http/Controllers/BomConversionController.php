@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Services\BomConversionService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ReportExportService;
@@ -14,38 +14,35 @@ class BomConversionController extends Controller
     public function index(Request $request, BomConversionService $conversion, ReportExportService $exports)
     {
         $data = $request->validate([
-            'cycle' => 'nullable|integer|exists:planning_cycles,id',
+
             'period' => 'nullable|integer|exists:planning_periods,id',
             'source' => 'nullable|in:LOCAL,IMPORT',
             'q' => 'nullable|string|max:255',
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
-        $cycles = PlanningCycle::orderByDesc('id')->get();
-        $cycle = $request->filled('cycle')
-            ? $cycles->firstWhere('id', $request->integer('cycle'))
-            : $cycles->firstWhere('is_active', true) ?? $cycles->first();
-        $periods = $cycle ? $cycle->periods()->orderBy('month')->get() : collect();
+        $planning = PlanningState::current();
+        $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
             abort_unless(
                 $periods->contains('id', $request->integer('period')),
                 422,
-                'Bulan forecast bukan anggota siklus terpilih.',
+                'Bulan forecast tidak tersedia.',
             );
         }
         $selectedPeriods = $request->filled('period') ? $periods->where('id', $request->integer('period')) : $periods;
         $periodIds = $selectedPeriods->pluck('id')->all();
         $source = $data['source'] ?? null;
         $bomFields = ExcelHeaderMapper::BOM;
-        $query = $cycle ? $conversion->items($cycle, $periodIds, $source, $data['q'] ?? null) : null;
+        $query = $planning ? $conversion->items($planning, $periodIds, $source, $data['q'] ?? null) : null;
         if ($request->boolean('export')) {
-            abort_unless($query, 422, 'Pilih planning cycle terlebih dahulu.');
+            abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
                 ...array_keys($bomFields),
                 ...$selectedPeriods->map(fn ($period) => $period->month->format('M-y'))->all(),
             ];
-            $rows = (function () use ($conversion, $query, $cycle, $periodIds, $selectedPeriods, $bomFields) {
-                foreach ($conversion->all($query, $cycle, $periodIds) as $row) {
+            $rows = (function () use ($conversion, $query, $planning, $periodIds, $selectedPeriods, $bomFields) {
+                foreach ($conversion->all($query, $planning, $periodIds) as $row) {
                     $values = [];
                     foreach ($bomFields as $field) {
                         $values[] = $row['bom']->$field;
@@ -57,7 +54,7 @@ class BomConversionController extends Controller
                 }
             })();
 
-            return $exports->download('bom-conversion-cycle-'.$cycle->id, $headers, $rows, [
+            return $exports->download('bom-conversion', $headers, $rows, [
                 ...ExcelHeaderMapper::bomNumericColumns(),
                 ...count($headers) > count($bomFields) ? range(count($bomFields), count($headers) - 1) : [],
             ]);
@@ -69,18 +66,17 @@ class BomConversionController extends Controller
         $rows = $query ? $query->paginate(20)->withQueryString() : new LengthAwarePaginator([], 0, 20);
         if ($query) {
             $rows->setCollection($conversion->withForecastChanges(
-                $conversion->convert($rows->getCollection(), $cycle, $periodIds), $cycle, $periodIds,
+                $conversion->convert($rows->getCollection(), $planning, $periodIds), $planning, $periodIds,
             ));
         }
-        $coverage = $cycle
-            ? $conversion->coverage($cycle, $periodIds)
+        $coverage = $planning
+            ? $conversion->coverage($planning, $periodIds)
             : ['unmatched' => collect(), 'missing_period_ids' => []];
 
         return view(
             'bom-conversion.index',
             compact(
-                'cycles',
-                'cycle',
+                'planning',
                 'periods',
                 'selectedPeriods',
                 'source',

@@ -7,26 +7,26 @@
         subtitle="Gabungan SO dan master BOM berdasarkan Erp No = PART NO FG ERP, dihitung per bulan forecast."
     >
         @can('import.manage')
-            <a class="btn btn-light" href="{{ route('sales-orders.create', $cycle ? ['cycle' => $cycle->id] : []) }}">
+            <a class="btn btn-light" href="{{ route('sales-orders.create', []) }}">
                 <i class="bi bi-file-earmark-plus"></i>
                 Input SO
             </a>
         @endcan
-        @if ($cycle)
-            <a class="btn btn-light" href="{{ route('sales-orders.index', ['cycle' => $cycle->id]) }}">
+        @if ($planning)
+            <a class="btn btn-light" href="{{ route('sales-orders.index', []) }}">
                 <i class="bi bi-table"></i>
                 Data SO
             </a>
             <a
                 class="btn btn-light"
-                href="{{ route('material-accumulation.index', [...request()->only('period', 'source'), 'cycle' => $cycle->id]) }}"
+                href="{{ route('material-accumulation.index', [...request()->only('period', 'source'), ]) }}"
             >
                 <i class="bi bi-collection"></i>
                 Akumulasi Material
             </a>
             <a
                 class="btn btn-primary"
-                href="{{ route('bom-conversion.index', [...request()->except('page'), 'cycle' => $cycle->id, 'export' => 1]) }}"
+                href="{{ route('bom-conversion.index', [...request()->except('page'), 'export' => 1]) }}"
             >
                 <i class="bi bi-download"></i>
                 Export Excel
@@ -35,11 +35,11 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('bom-conversion.index') }}">
-            <x-cycle-filter :cycles="$cycles" :cycle="$cycle" data-cycle-reload />
+
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
                 <select class="form-select" name="period" id="period">
-                    <option value="">Semua bulan dalam siklus</option>
+                    <option value="">Semua bulan dalam rencana aktif</option>
                     @foreach ($periods as $period)
                         <option value="{{ $period->id }}" @selected(request('period') == $period->id)>
                             {{ $period->month->translatedFormat('F Y') }}
@@ -67,16 +67,16 @@
                 />
             </div>
             <button class="btn btn-primary" type="submit">Tampilkan</button>
-            <a class="btn btn-light" href="{{ route('bom-conversion.index', $cycle ? ['cycle' => $cycle->id] : []) }}">
+            <a class="btn btn-light" href="{{ route('bom-conversion.index', []) }}">
                 Reset filter
             </a>
         </form>
     </div>
-    @if (!$cycle)
+    @if (!$planning)
         <div class="card">
             <x-empty-state
                 icon="diagram-3"
-                title="Belum ada planning cycle"
+                title="Belum ada rencana aktif"
                 message="Import SO dan konfirmasi penyimpanannya untuk melihat BOM Conversion."
             />
         </div>
@@ -113,7 +113,7 @@
         @endif
         <div class="card">
             <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
-                <span>Hasil konversi · {{ $cycle->name }}</span>
+                <span>Hasil konversi · {{ $planning->name }}</span>
                 <span class="small text-secondary">Kebutuhan material = qty SO × USE</span>
             </div>
             @if ($rows->count())

@@ -10,8 +10,6 @@ class Permission extends DomainModel
         'master.manage' => 'Kelola master',
         'import.view' => 'Lihat data & riwayat impor',
         'import.manage' => 'Preview, revisi & commit impor',
-        'planning.view' => 'Lihat siklus',
-        'planning.manage' => 'Kelola siklus',
         'audit.view' => 'Lihat audit log',
     ];
 

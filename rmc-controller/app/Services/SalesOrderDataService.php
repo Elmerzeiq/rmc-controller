@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
 use Illuminate\Database\Query\Builder;
@@ -13,11 +13,11 @@ class SalesOrderDataService
 {
     public function __construct(private ImportDiffService $diff) {}
 
-    private function orders(PlanningCycle $cycle, array $periodIds): Builder
+    private function orders(PlanningState $planning, array $periodIds): Builder
     {
         return DB::table('sales_order_rows as so')
             ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
-            ->where('so.planning_cycle_id', $cycle->id)
+
             ->where('batch.type', 'SO')
             ->whereNotNull('batch.committed_at')
             ->whereExists(function (Builder $query) use ($periodIds) {
@@ -29,9 +29,9 @@ class SalesOrderDataService
             });
     }
 
-    public function items(PlanningCycle $cycle, array $periodIds, ?string $search = null): Builder
+    public function items(PlanningState $planning, array $periodIds, ?string $search = null): Builder
     {
-        $identities = $this->orders($cycle, $periodIds)->selectRaw('MAX(so.id)');
+        $identities = $this->orders($planning, $periodIds)->selectRaw('MAX(so.id)');
         foreach (ImportDiffService::SO_IDENTITY as $field) {
             if ($identities->getConnection()->getDriverName() === 'mysql') {
                 $identities->groupByRaw('CAST(so.'.$field.' AS BINARY)');
@@ -71,22 +71,22 @@ class SalesOrderDataService
         }
     }
 
-    public function identityRows(PlanningCycle $cycle, SalesOrderRow $order, array $periodIds): Builder
+    public function identityRows(PlanningState $planning, SalesOrderRow $order, array $periodIds): Builder
     {
-        return $this->orders($cycle, $periodIds)
+        return $this->orders($planning, $periodIds)
             ->where(function (Builder $query) use ($order) {
                 $this->matchIdentity($query, $order);
             })->select('so.id');
     }
 
-    public function present(iterable $items, PlanningCycle $cycle, array $periodIds): Collection
+    public function present(iterable $items, PlanningState $planning, array $periodIds): Collection
     {
         $items = collect($items);
         if ($items->isEmpty()) {
             return collect();
         }
         $orders = SalesOrderRow::whereIn('id', $items->pluck('row_id'))->get()->keyBy('id');
-        $sourceRows = $this->orders($cycle, $periodIds)
+        $sourceRows = $this->orders($planning, $periodIds)
             ->where(function (Builder $matches) use ($orders) {
                 foreach ($orders as $order) {
                     $matches->orWhere(function (Builder $identity) use ($order) {
@@ -119,10 +119,10 @@ class SalesOrderDataService
         });
     }
 
-    public function all(Builder $query, PlanningCycle $cycle, array $periodIds): \Generator
+    public function all(Builder $query, PlanningState $planning, array $periodIds): \Generator
     {
         foreach ($query->lazy(250)->chunk(250) as $chunk) {
-            yield from $this->present($chunk, $cycle, $periodIds);
+            yield from $this->present($chunk, $planning, $periodIds);
         }
     }
 }

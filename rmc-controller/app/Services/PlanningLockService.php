@@ -2,12 +2,12 @@
 
 namespace App\Services;
 
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use Illuminate\Support\Facades\DB;
 
-class CycleLockService
+class PlanningLockService
 {
-    // Serialize writes to masters with imports; use a named MySQL lock for cross-cycle masters.
+    // Serialize writes to masters with imports; use a named MySQL lock for shared masters.
     public function masters(callable $callback): mixed
     {
         $db = DB::connection();
@@ -22,6 +22,6 @@ class CycleLockService
 
     public function invalidateAll(): void
     {
-        PlanningCycle::query()->increment('revision');
+        PlanningState::query()->increment('revision');
     }
 }

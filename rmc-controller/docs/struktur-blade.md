@@ -28,15 +28,15 @@ Komponen lain seperti `<x-card>` dan `<x-page-header>` berada di `resources/view
 
 ## Tampilan Data SO
 
-Tabel SO tersimpan berada di [resources/views/sales-orders/index.blade.php](../resources/views/sales-orders/index.blade.php). Filter, pemilihan siklus, dan export ditangani [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php). Penggabungan qty aktif per identitas dan bulan berada di [app/Services/SalesOrderDataService.php](../app/Services/SalesOrderDataService.php).
+Tabel SO tersimpan berada di [resources/views/sales-orders/index.blade.php](../resources/views/sales-orders/index.blade.php). Filter bulan, pencarian, dan export ditangani [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php). Penggabungan qty aktif per identitas dan bulan berada di [app/Services/SalesOrderDataService.php](../app/Services/SalesOrderDataService.php).
 
-Form **Input SO manual** dan **Edit SO** memuat tujuh kolom identitas langsung di masing-masing Blade. Qty dibuat per bulan planning cycle melalui loop karena jumlah bulannya mengikuti siklus. Form mengirim POST ke `sales-orders.preview`; preview mengirim token dan konfirmasi ke `sales-orders.commit`. Validasi SO manual berada di [app/Http/Requests/SalesOrderRequest.php](../app/Http/Requests/SalesOrderRequest.php); penyimpanan versi dan qty berada di [app/Services/SalesOrderManualService.php](../app/Services/SalesOrderManualService.php).
+Form **Input SO manual** dan **Edit SO** memuat tujuh kolom identitas langsung di masing-masing Blade. Qty dibuat melalui loop berdasarkan rentang bulan yang dipilih pada rencana aktif. Form mengirim POST ke `sales-orders.preview`; preview mengirim token dan konfirmasi ke `sales-orders.commit`. Validasi SO manual berada di [app/Http/Requests/SalesOrderRequest.php](../app/Http/Requests/SalesOrderRequest.php); penyimpanan versi dan qty berada di [app/Services/SalesOrderManualService.php](../app/Services/SalesOrderManualService.php).
 
 ## Halaman impor SO dan BOM
 
-Seluruh form **Import Excel SO** ditulis langsung di [resources/views/imports/so/index.blade.php](../resources/views/imports/so/index.blade.php): pilihan bulan forecast, mode impor, planning cycle, nama siklus baru, upload Excel, pemulihan versi, tautan template/contoh, dan panduan sumber. Halaman ini memakai layout aplikasi dan komponen form yang sama dengan halaman lainnya.
+Seluruh form **Import Excel SO** ditulis langsung di [resources/views/imports/so/index.blade.php](../resources/views/imports/so/index.blade.php): pilihan bulan forecast, mode impor, upload Excel, pemulihan versi, tautan template/contoh, dan panduan sumber. Halaman ini memakai layout aplikasi dan komponen form yang sama dengan halaman lainnya.
 
-Form mengirim POST multipart ke rute **imports.so.preview**, lalu berpindah ke halaman preview untuk meninjau dan mengonfirmasi data. Atribut **data-import-form**, **data-default-single-month**, **data-upload-fields**, dan **data-template-link** menghubungkan form dengan JavaScript di [resources/js/app.js](../resources/js/app.js), yang mengatur bulan akhir, pilihan siklus, penguncian upload, dan tautan template.
+Form mengirim POST multipart ke rute **imports.so.preview**, lalu berpindah ke halaman preview untuk meninjau dan mengonfirmasi data. Atribut **data-import-form**, **data-default-single-month**, **data-upload-fields**, dan **data-template-link** menghubungkan form dengan JavaScript di [resources/js/app.js](../resources/js/app.js), yang mengatur bulan akhir, penguncian upload, dan tautan template.
 
 Preview SO dan BOM memakai [resources/views/imports/shared/preview.blade.php](../resources/views/imports/shared/preview.blade.php) untuk tabel sumber dan validasinya. Halaman upload BOM memiliki form sendiri di [resources/views/imports/bom/index.blade.php](../resources/views/imports/bom/index.blade.php).
 

@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\SalesOrderRequest;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderRow;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
+use App\Services\PlanningPeriodService;
 use App\Services\ReportExportService;
 use App\Services\SalesOrderDataService;
 use App\Services\SalesOrderManagementService;
@@ -20,22 +21,25 @@ class SalesOrderController extends Controller
 {
     public function create(Request $request)
     {
-        $request->validate(['cycle' => ['nullable', 'integer', 'exists:planning_cycles,id']]);
-        $cycles = PlanningCycle::active()->orderByDesc('id')->get();
-        $selected = $request->old('planning_cycle_id', $request->input('cycle'));
-        $cycle = $selected ? $cycles->firstWhere('id', (int) $selected) : $cycles->first();
-        $periods = $cycle ? $cycle->periods()->orderBy('month')->get() : collect();
+        $request->validate(['base_month' => 'nullable|date_format:Y-m', 'end_month' => 'nullable|date_format:Y-m|after_or_equal:base_month', 'mode' => 'nullable|in:upsert,continue,revise']);
+        $planning = PlanningState::current();
+        $baseMonth = $request->old('base_month', $request->input('base_month', now()->format('Y-m')));
+        $endMonth = $request->old('end_month', $request->input('end_month') ?: $baseMonth);
+        $mode = $request->old('mode', $request->input('mode', 'upsert'));
+        $periods = app(PlanningPeriodService::class)->selected($baseMonth, $endMonth);
         $order = new SalesOrderRow;
         $quantities = [];
 
-        return view('sales-orders.create', compact('cycles', 'cycle', 'periods', 'order', 'quantities'));
+        return view('sales-orders.create', compact('planning', 'periods', 'order', 'quantities', 'baseMonth', 'endMonth', 'mode'));
     }
 
-    public function edit(SalesOrderRow $salesOrder, SalesOrderManualService $service)
+    public function edit(Request $request, SalesOrderRow $salesOrder, SalesOrderManualService $service)
     {
+        $request->validate(['base_month' => 'nullable|date_format:Y-m', 'end_month' => 'nullable|date_format:Y-m|after_or_equal:base_month', 'mode' => 'nullable|in:upsert,continue,revise']);
+
         return view('sales-orders.edit', [
-            ...$service->editData($salesOrder),
-            'order' => $salesOrder,
+            ...$service->editData($salesOrder, $request->input('base_month'), $request->input('end_month')),
+            'order' => $salesOrder, 'mode' => $request->old('mode', $request->input('mode', 'upsert')),
         ]);
     }
 
@@ -70,13 +74,10 @@ class SalesOrderController extends Controller
             $order = $service->save($preview['data'], (int) $preview['bom_revision']);
             $request->session()->forget($key);
         } catch (ValidationException $error) {
-            $cycleId = $preview['data']['planning_cycle_id'] ?? null;
-            throw $error->redirectTo(route('sales-orders.index',
-                PlanningCycle::whereKey($cycleId)->exists() ? ['cycle' => $cycleId] : [],
-            ));
+            throw $error->redirectTo(route('sales-orders.index'));
         }
 
-        return redirect()->route('sales-orders.index', ['cycle' => $order->planning_cycle_id])
+        return redirect()->route('sales-orders.index')
             ->with('success', 'SO tersimpan. Kebutuhan material pada BOM Conversion sudah mengikuti data terbaru.');
     }
 
@@ -91,7 +92,7 @@ class SalesOrderController extends Controller
         $service->delete($salesOrder, (int) $data['revision'], isset($data['period']) ? (int) $data['period'] : null);
 
         return redirect()->route('sales-orders.index', array_filter([
-            'cycle' => $salesOrder->planning_cycle_id,
+
             'period' => $data['period'] ?? null,
             'q' => $data['q'] ?? null,
         ], fn ($value) => $value !== null && $value !== ''))
@@ -101,36 +102,33 @@ class SalesOrderController extends Controller
     public function index(Request $request, SalesOrderDataService $orders, ReportExportService $exports)
     {
         $data = $request->validate([
-            'cycle' => 'nullable|integer|exists:planning_cycles,id',
+
             'period' => 'nullable|integer|exists:planning_periods,id',
             'q' => 'nullable|string|max:255',
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
-        $cycles = PlanningCycle::orderByDesc('id')->get();
-        $cycle = $request->filled('cycle')
-            ? $cycles->firstWhere('id', $request->integer('cycle'))
-            : $cycles->firstWhere('is_active', true) ?? $cycles->first();
-        $periods = $cycle ? $cycle->periods()->orderBy('month')->get() : collect();
+        $planning = PlanningState::current();
+        $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
             abort_unless(
                 $periods->contains('id', $request->integer('period')),
                 422,
-                'Bulan forecast bukan anggota siklus terpilih.',
+                'Bulan forecast tidak tersedia.',
             );
         }
         $selectedPeriods = $request->filled('period') ? $periods->where('id', $request->integer('period')) : $periods;
         $periodIds = $selectedPeriods->pluck('id')->all();
         $soFields = ExcelHeaderMapper::SO;
-        $query = $cycle ? $orders->items($cycle, $periodIds, $data['q'] ?? null) : null;
+        $query = $planning ? $orders->items($planning, $periodIds, $data['q'] ?? null) : null;
         if ($request->boolean('export')) {
-            abort_unless($query, 422, 'Pilih planning cycle terlebih dahulu.');
+            abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
                 ...array_keys($soFields),
                 ...$selectedPeriods->map(fn ($period) => $period->month->format('M-y'))->all(),
             ];
-            $values = (function () use ($orders, $query, $cycle, $periodIds, $soFields, $selectedPeriods) {
-                foreach ($orders->all($query, $cycle, $periodIds) as $row) {
+            $values = (function () use ($orders, $query, $planning, $periodIds, $soFields, $selectedPeriods) {
+                foreach ($orders->all($query, $planning, $periodIds) as $row) {
                     $values = [];
                     foreach ($soFields as $field) {
                         $values[] = $row['order']->$field;
@@ -142,7 +140,7 @@ class SalesOrderController extends Controller
                 }
             })();
 
-            return $exports->download('data-so-cycle-'.$cycle->id, $headers, $values,
+            return $exports->download('data-so', $headers, $values,
                 count($headers) > 7 ? range(7, count($headers) - 1) : [],
             );
         }
@@ -152,11 +150,11 @@ class SalesOrderController extends Controller
         ];
         $rows = $query ? $query->paginate(20)->withQueryString() : new LengthAwarePaginator([], 0, 20);
         if ($query) {
-            $rows->setCollection($orders->present($rows->getCollection(), $cycle, $periodIds));
+            $rows->setCollection($orders->present($rows->getCollection(), $planning, $periodIds));
         }
 
         return view('sales-orders.index', compact(
-            'cycles', 'cycle', 'periods', 'selectedPeriods', 'soFields', 'summary', 'rows',
+            'planning', 'periods', 'selectedPeriods', 'soFields', 'summary', 'rows',
         ));
     }
 }

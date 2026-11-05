@@ -26,14 +26,7 @@ class ImportPreviewRequest extends BaseRequest
         }
 
         return [
-            'mode' => ['required', Rule::in(['new', 'upsert', 'continue', 'revise'])],
-            'planning_cycle_id' => [
-                'nullable',
-                'required_unless:mode,new',
-                Rule::exists('planning_cycles', 'id')->where('is_active', true),
-                'prohibited_if:mode,new',
-            ],
-            'cycle_name' => ['nullable', 'required_if:mode,new', 'string', 'max:255'],
+            'mode' => ['required', Rule::in(['upsert', 'continue', 'revise'])],
             'base_month' => ['required', 'date_format:Y-m'],
             'end_month' => ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
             'file' => [

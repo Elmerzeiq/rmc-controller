@@ -21,7 +21,7 @@
                         'Workspace',
                         [
                             ['dashboard', 'dashboard.view', 'grid-1x2', 'Overview'],
-                            ['cycles.index', 'planning.view', 'calendar3', 'Planning cycle'],
+
                         ],
                     ],
                     [

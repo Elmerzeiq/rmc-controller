@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
-use App\Models\PlanningCycle;
+use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -13,11 +13,11 @@ use Illuminate\Support\Facades\DB;
 
 class BomConversionService
 {
-    protected function orders(PlanningCycle $cycle, array $periodIds): Builder
+    protected function orders(PlanningState $planning, array $periodIds): Builder
     {
         return DB::table('sales_order_rows as so')
             ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
-            ->where('so.planning_cycle_id', $cycle->id)
+
             ->whereNotNull('batch.committed_at')
             ->where('batch.type', 'SO')
             ->whereExists(function (Builder $query) use ($periodIds) {
@@ -42,12 +42,12 @@ class BomConversionService
     }
 
     public function items(
-        PlanningCycle $cycle,
+        PlanningState $planning,
         array $periodIds,
         ?string $source = null,
         ?string $search = null,
     ): Builder {
-        $orders = $this->orders($cycle, $periodIds)->selectRaw('1');
+        $orders = $this->orders($planning, $periodIds)->selectRaw('1');
         $this->match($orders);
         $query = DB::table('bom_master as bom')
             ->where('bom.is_current', true)
@@ -89,7 +89,7 @@ class BomConversionService
             ->orderBy('bom.id');
     }
 
-    public function convert(iterable $items, PlanningCycle $cycle, array $periodIds): Collection
+    public function convert(iterable $items, PlanningState $planning, array $periodIds): Collection
     {
         $items = collect($items);
         if ($items->isEmpty()) {
@@ -98,8 +98,8 @@ class BomConversionService
         $bom = BomMaster::whereIn('id', $items->pluck('bom_id')->unique())
             ->get()
             ->keyBy('id');
-        $bom = app(BomMasterService::class)->withSoValidation($bom, $cycle);
-        $orders = $this->orders($cycle, $periodIds)
+        $bom = app(BomMasterService::class)->withSoValidation($bom, $planning);
+        $orders = $this->orders($planning, $periodIds)
             ->whereIn('so.erp_no', $bom->pluck('part_no_fg_erp')->unique())
             ->select('so.id');
         $demand = SalesOrderQuantity::current()
@@ -129,16 +129,16 @@ class BomConversionService
         });
     }
 
-    public function all(Builder $query, PlanningCycle $cycle, array $periodIds): \Generator
+    public function all(Builder $query, PlanningState $planning, array $periodIds): \Generator
     {
         foreach ($query->lazy(250)->chunk(250) as $chunk) {
-            yield from $this->convert($chunk, $cycle, $periodIds);
+            yield from $this->convert($chunk, $planning, $periodIds);
         }
     }
 
-    public function coverage(PlanningCycle $cycle, array $periodIds): array
+    public function coverage(PlanningState $planning, array $periodIds): array
     {
-        $unmatched = $this->orders($cycle, $periodIds)
+        $unmatched = $this->orders($planning, $periodIds)
             ->whereNotExists(function (Builder $query) {
                 $query->selectRaw('1')->from('bom_master as bom');
                 $this->match($query);
@@ -146,7 +146,7 @@ class BomConversionService
             ->distinct()
             ->orderBy('so.erp_no')
             ->pluck('so.erp_no');
-        $covered = $this->orders($cycle, $periodIds)
+        $covered = $this->orders($planning, $periodIds)
             ->join('sales_order_quantities as active_quantity', 'active_quantity.sales_order_row_id', '=', 'so.id')
             ->whereNull('active_quantity.superseded_at')
             ->whereIn('active_quantity.planning_period_id', $periodIds)
@@ -159,9 +159,9 @@ class BomConversionService
         ];
     }
 
-    public function forecastSnapshot(PlanningCycle $cycle, array $periodIds): array
+    public function forecastSnapshot(PlanningState $planning, array $periodIds): array
     {
-        $months = $cycle->periods()->whereIn('id', $periodIds)->pluck('month', 'id');
+        $months = $planning->periods()->whereIn('id', $periodIds)->pluck('month', 'id');
         $before = [];
         foreach ($months as $month) {
             $before[$month->format('Y-m-d')] = [];
@@ -169,7 +169,7 @@ class BomConversionService
         $quantities = DB::table('sales_order_quantities as quantity')
             ->join('sales_order_rows as so', 'so.id', '=', 'quantity.sales_order_row_id')
             ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
-            ->where('so.planning_cycle_id', $cycle->id)
+
             ->where('batch.type', 'SO')
             ->whereNotNull('batch.committed_at')
             ->whereNull('quantity.superseded_at')
@@ -185,20 +185,20 @@ class BomConversionService
         return $before;
     }
 
-    public function previousForecastQuantities(PlanningCycle $cycle, array $periodIds): array
+    public function previousForecastQuantities(PlanningState $planning, array $periodIds): array
     {
         // Revision numbers disambiguate saves committed within the same second.
         // Joining actual quantities skips blank months in a partial SO upsert.
         $history = DB::table('sales_order_quantities as quantity')
             ->join('sales_order_rows as so', 'so.id', '=', 'quantity.sales_order_row_id')
             ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
-            ->where('so.planning_cycle_id', $cycle->id)
+
             ->where('batch.type', 'SO')
             ->whereNotNull('batch.committed_at')
             ->whereIn('quantity.planning_period_id', $periodIds)
-            ->select('quantity.planning_period_id', 'batch.id', 'batch.cycle_revision', 'batch.committed_at')
+            ->select('quantity.planning_period_id', 'batch.id', 'batch.planning_revision', 'batch.committed_at')
             ->distinct()
-            ->orderByDesc('batch.cycle_revision')
+            ->orderByDesc('batch.planning_revision')
             ->orderByDesc('batch.committed_at')
             ->orderByDesc('batch.id')
             ->get();
@@ -211,7 +211,7 @@ class BomConversionService
         }
 
         $batches = ImportBatch::whereKey(array_unique($latest))->get()->keyBy('id');
-        $months = $cycle->periods()->whereIn('id', array_keys($latest))->get()->keyBy('id');
+        $months = $planning->periods()->whereIn('id', array_keys($latest))->get()->keyBy('id');
         $previous = [];
         $current = null;
         $deletions = null;
@@ -230,14 +230,13 @@ class BomConversionService
             if ($batch->mode === 'revise' && ! empty($batch->summary['removed_rows'])) {
                 continue;
             }
-            $deletions ??= AuditLog::where('action', 'so.delete')
-                ->where('before->cycle_id', $cycle->id)->get(['before']);
-            $deletedSinceSave = $deletions->contains(fn ($log) => (int) ($log->before['cycle_revision'] ?? -1) > (int) $batch->cycle_revision &&
+            $deletions ??= AuditLog::where('action', 'so.delete')->get(['before']);
+            $deletedSinceSave = $deletions->contains(fn ($log) => (int) ($log->before['planning_revision'] ?? $log->before['cycle_revision'] ?? -1) > (int) $batch->planning_revision &&
                 in_array($month, $log->before['months'] ?? [], true));
             if ($deletedSinceSave) {
                 continue;
             }
-            $current ??= $this->forecastSnapshot($cycle, $periodIds);
+            $current ??= $this->forecastSnapshot($planning, $periodIds);
             $before = $current[$month] ?? [];
             $batch->loadMissing('rows');
             $recoverable = true;
@@ -270,12 +269,12 @@ class BomConversionService
         return $previous;
     }
 
-    public function withForecastChanges(Collection $rows, PlanningCycle $cycle, array $periodIds): Collection
+    public function withForecastChanges(Collection $rows, PlanningState $planning, array $periodIds): Collection
     {
         if ($rows->isEmpty()) {
             return $rows;
         }
-        $previous = $this->previousForecastQuantities($cycle, $periodIds);
+        $previous = $this->previousForecastQuantities($planning, $periodIds);
 
         return $rows->map(function (array $row) use ($previous, $periodIds) {
             $row['previous_months'] = [];

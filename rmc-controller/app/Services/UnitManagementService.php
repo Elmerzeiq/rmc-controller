@@ -10,7 +10,7 @@ class UnitManagementService
 {
     public function save(array $data, ?Unit $unit = null): Unit
     {
-        return app(CycleLockService::class)->masters(
+        return app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($data, $unit) {
                 $unit = $unit ? Unit::lockForUpdate()->findOrFail($unit->id) : new Unit;
                 $before = $unit->exists ? $unit->toArray() : null;
@@ -35,7 +35,7 @@ class UnitManagementService
 
     public function delete(Unit $unit): void
     {
-        app(CycleLockService::class)->masters(
+        app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($unit) {
                 $unit = Unit::lockForUpdate()->findOrFail($unit->id);
                 if ($unit->bomRows()->exists()) {
