@@ -30,6 +30,9 @@
                             @if ($field === 'price')
                                 <td>{{ $old?->price === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($old->price) }}</td>
                                 <td>{{ ($fields['price'] ?? null) === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($fields['price']) }}</td>
+                            @elseif ($field === 'snp')
+                                <td>@integer($old?->snp)</td>
+                                <td>@integer($fields['snp'] ?? null)</td>
                             @else
                                 <td>{{ $old?->$field ?? '—' }}</td>
                                 <td>{{ $fields[$field] ?? '—' }}</td>

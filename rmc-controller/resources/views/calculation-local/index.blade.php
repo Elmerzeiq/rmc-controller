@@ -132,7 +132,7 @@
                                 <td>{{ $row['unit'] ?? '—' }}</td>
                                 <td class="numeric">
                                     @if (count($row['metadata']['snp']) === 1)
-                                        @number($row['metadata']['snp'][0])
+                                        @integer($row['metadata']['snp'][0])
                                     @else
                                         {{ count($row['metadata']['snp']) > 1 ? 'Beragam' : '—' }}
                                     @endif

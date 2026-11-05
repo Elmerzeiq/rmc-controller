@@ -43,6 +43,8 @@
                         @if ($bom->price !== null && $bom->unit)
                             <span class="text-secondary">/ {{ $bom->unit }}</span>
                         @endif
+                    @elseif ($field === 'snp')
+                        @integer($bom->snp)
                     @elseif ($field === 'validasi_so')
                         <x-status-badge :status="$bom->validasi_so" />
                     @else

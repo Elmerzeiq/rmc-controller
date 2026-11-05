@@ -145,7 +145,9 @@
                                         >
                                             @if ($field === 'price')
                                                 <span data-column-value>{{ $bom->price === null ? '—' : 'Rp ' . \App\Models\BomMaster::formatPrice($bom->price) }}</span>
-                                            @elseif (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true))
+                                            @elseif ($field === 'snp')
+                                                @integer($bom->snp)
+                                            @elseif (in_array($field, ['use', 'rasio_ng'], true))
                                                 @number($bom->$field)
                                             @elseif (in_array($field, ['source', 'validasi_so'], true))
                                                 <x-status-badge :status="$bom->$field" />
