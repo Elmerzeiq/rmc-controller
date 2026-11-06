@@ -8,6 +8,7 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 - Satu tabel `bom_master` berisi 20 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
 - BOM Conversion: 20 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
+- Calculation Import: forecast SOURCE IMPORT, harga, jumlah FG, plan bulat kelipatan SNP, input stok awal/target level, stock end lintas bulan, dan export; input disimpan melalui migration pada database aplikasi. Panduan: [Calculation Import](docs/calculation-import.md).
 - Calculation Local: kebutuhan material LOCAL, input stok/PO dan hari kerja, perhitungan bulanan, saran SNP, serta export Excel. Panduan: [Calculation Local](docs/calculation-local.md).
 - Satu rencana aktif, periode `YYYY-MM-01` global, tambah bulan, tambah/perbarui SO, dan revisi bulan.
 - Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
@@ -170,7 +171,7 @@ Hasil ditampilkan dan diekspor melalui BOM Conversion; tidak ada tabel hasil kon
 
 ## Database sesuai lingkup saat ini
 
-Modul aktif adalah SO, BOM, BOM Conversion, Akumulasi Material, dan Calculation Local. Atribut dan versi BOM disimpan pada `bom_master`, kategori pada `categories`, dan satuan pada `units`. Kategori hanya menyimpan nama dan dimulai tanpa data bawaan.
+Modul aktif adalah SO, BOM, BOM Conversion, Akumulasi Material, Calculation Local, dan Calculation Import. Atribut dan versi BOM disimpan pada `bom_master`, kategori pada `categories`, dan satuan pada `units`. Kategori hanya menyimpan nama dan dimulai tanpa data bawaan.
 
 `planning_state` menyimpan satu revision rencana; `planning_periods.month` unik secara global. SO dan batch tidak memakai foreign key cycle. Dua tabel Calculation Local menyimpan hari kerja dan input stok/PO per periode.
 

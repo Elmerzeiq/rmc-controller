@@ -1,3 +1,14 @@
+# Calculation Import dengan migration pada database aplikasi - 6 November 2026
+
+- Calculation Import memakai migration standar `database/migrations/2026_11_06_000001_create_import_calculation_inputs.php`, dijalankan lewat `php artisan migrate`.
+- Tabel `import_calculation_inputs` berada pada database utama `rmc-controller`. Koneksi, variabel konfigurasi, script pembuat database terpisah, dan subfolder migration khusus dihapus.
+- **1 input yang sudah ada dipertahankan** beserta ID, nilai stok/target, revision, dan timestamp; checksum data sebelum/sesudah pemindahan cocok. Database terpisah yang dibuat sebelumnya sudah dihapus setelah verifikasi salinan.
+- **291 pemeriksaan integrasi lulus** pada SQLite di memori, termasuk migrate–rollback–migrate otomatis, perhitungan, jumlah FG, stale form, export, dan hak akses.
+- **14 pemeriksaan MySQL lulus**, termasuk halaman/form/export, kecocokan forecast/FG, penyimpanan pada database utama, dan rollback input/audit.
+- Database utama kini memiliki **21 tabel**. Tabel baru hanya `import_calculation_inputs`; data seluruh tabel sebelumnya tetap sama, dengan catatan `migrations` bertambah.
+
+---
+
 # Verifikasi penghapusan Calculation Import dan Transaksi Stok - 6 November 2026
 
 - Menu, route, controller, request, model, service, view, export, dokumentasi fitur, dan pengujian khusus kedua modul dihapus.

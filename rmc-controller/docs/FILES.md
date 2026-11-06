@@ -1,8 +1,8 @@
 # Daftar file proyek
 
-Lingkup satu rencana aktif, SO, BOM Master, conversion, dan Calculation Local. Vendor, runtime, serta rahasia tidak dicantumkan.
+Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Local, dan Calculation Import dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file: **170**.
+Jumlah file: **181**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -174,3 +174,17 @@ Jumlah file: **170**.
 - [scripts/create-dummy-workbooks.php](../scripts/create-dummy-workbooks.php)
 - [scripts/package.php](../scripts/package.php)
 - [vite.config.js](../vite.config.js)
+
+## Calculation Import
+
+- [app/Http/Controllers/ImportCalculationController.php](../app/Http/Controllers/ImportCalculationController.php)
+- [app/Http/Requests/ImportCalculationRequest.php](../app/Http/Requests/ImportCalculationRequest.php)
+- [app/Models/ImportCalculationInput.php](../app/Models/ImportCalculationInput.php)
+- [app/Services/ImportCalculationFormula.php](../app/Services/ImportCalculationFormula.php)
+- [app/Services/ImportCalculationService.php](../app/Services/ImportCalculationService.php)
+- [database/migrations/2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php)
+- [docs/calculation-import.md](../docs/calculation-import.md)
+- [resources/views/calculation-import/edit.blade.php](../resources/views/calculation-import/edit.blade.php)
+- [resources/views/calculation-import/index.blade.php](../resources/views/calculation-import/index.blade.php)
+- [scripts/checks/calculation-import-edge-cases.php](../scripts/checks/calculation-import-edge-cases.php)
+- [scripts/checks/calculation-import.php](../scripts/checks/calculation-import.php)

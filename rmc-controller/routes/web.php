@@ -76,6 +76,12 @@ Route::middleware('auth')->group(function () {
     Route::get('material-accumulation', [C\MaterialAccumulationController::class, 'index'])
         ->middleware('can:import.view')
         ->name('material-accumulation.index');
+    Route::get('calculation-import', [C\ImportCalculationController::class, 'index'])
+        ->middleware('can:import.view')->name('calculation-import.index');
+    Route::get('calculation-import/{key}/edit', [C\ImportCalculationController::class, 'edit'])
+        ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
+    Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])
+        ->middleware('can:import.manage')->name('calculation-import.store');
     Route::get('calculation-local', [C\LocalCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-local.index');
     Route::get('calculation-local/{key}/edit', [C\LocalCalculationController::class, 'edit'])

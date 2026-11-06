@@ -1,0 +1,75 @@
+# Calculation Import
+
+Buka **Perencanaan → Calculation Import**, pilih **Bulan forecast**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
+
+## Kolom
+
+| Header | Sumber atau perhitungan |
+| --- | --- |
+| PART NO ERP | `bom_master.part_no_erp` |
+| PART NO CUSTOMER | `bom_master.part_no_old` (PART NO OLD) |
+| PART NAME | `part_name` |
+| SPESIFIKASI | `specification` |
+| STATUS | `status` |
+| SUPPLIER | `supplier_raw` |
+| CATEGORY | `category` |
+| SNP | `snp` |
+| UNIT | `unit` |
+| HARGA | `price`, mempertahankan presisi BOM |
+| PLAN bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
+| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada bulan terpilih |
+| STOCK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini |
+| STOCK LEVEL | Stock end bulan ini ÷ forecast bulan kalender berikutnya |
+| JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
+
+Tombol **Input stok & target** tersedia untuk pengguna dengan izin kelola.
+
+## Input manual dan rumus
+
+1. Buka bulan awal perhitungan, klik **Input stok & target**, lalu isi **Stock end bulan sebelumnya**. Isi 0 apabila stok memang nol.
+2. Isi **Target level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
+3. Simpan. Plan dihitung otomatis dan selalu berupa bilangan bulat kelipatan SNP.
+4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis. Nilai awal manual yang sudah tersimpan tetap dipertahankan sebagai cadangan; proyeksi tidak menimpanya.
+5. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Mengosongkan override target mengikuti target sebelumnya jika tersedia.
+6. **Stock level** pada tabel adalah hasil aktual. Nilainya dapat melebihi target karena pembulatan SNP.
+
+```text
+Kebutuhan = maks(0, forecast bulan ini
+                    + target level × forecast bulan berikutnya
+                    − stock end bulan sebelumnya)
+
+Plan = pembulatan kebutuhan ke atas ke kelipatan SNP
+
+Stock end = stock end bulan sebelumnya + plan − forecast bulan ini
+
+Stock level aktual = stock end bulan ini ÷ forecast bulan berikutnya
+```
+
+Contoh: stok awal 50, forecast 110, forecast berikutnya 135, target 1,5, SNP 25. Kebutuhan = 262,5; plan = 275; stock end = 215; stock level aktual = 1,592592.
+
+Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desimal sebelum pembulatan SNP; saldo dan level memakai enam desimal. Pembulatan tampilan tidak menjadi dasar perhitungan.
+
+## Data kosong, pengelompokan, dan pencarian
+
+- Satu stok dan plan per PART NO ERP + UNIT. Seluruh FG dan supplier berkontribusi sesuai Akumulasi Material tanpa membuat salinan stok.
+- Atribut supplier, customer part, spesifikasi, harga, atau kategori yang beragam ditampilkan bersama. Harga beragam diekspor sebagai teks; satu harga termasuk nol diekspor numerik.
+- SNP harus tunggal, bulat, dan positif pada seluruh komposisi BOM material/UNIT. SNP kosong, berbeda, nol, atau pecahan meminta perbaikan pada BOM sebelum plan dihitung.
+- Forecast yang belum tersedia tetap kosong. Forecast berikutnya nol tetap memungkinkan plan; stock level kosong karena pembaginya nol.
+- Stock end atau target yang belum diisi tidak dianggap nol. Bulan kalender yang datanya belum tersedia tidak dilompati saat meneruskan stok.
+- Material tanpa SO tetap terlihat, dengan forecast kosong dan jumlah FG nol. Jumlah FG mengikuti bulan terpilih, bukan gabungan seluruh bulan.
+- Pencarian mencakup part no ERP/customer, nama, spesifikasi, status, supplier, kategori, dan UNIT. Ada 20 material per halaman. Export mengikuti bulan serta pencarian dan mencakup seluruh halaman.
+- Part number dipertahankan sebagai teks saat export agar leading zero tidak hilang.
+
+## Penyimpanan dan migration
+
+Seluruh modul memakai database aplikasi yang sudah ada. Input Calculation Import disimpan pada tabel `import_calculation_inputs`, dibuat oleh migration `database/migrations/2026_11_06_000001_create_import_calculation_inputs.php`.
+
+```powershell
+php artisan migrate
+```
+
+Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision. Tidak ada stok atau target contoh. Forecast, jumlah FG, plan, stock end, dan stock level dihitung dari sumber terbaru, tanpa tabel hasil terpisah. Tidak ada fitur transaksi stok harian.
+
+Penulisan input dan audit memakai satu transaksi database serta named lock master. Revision input dan revision SO/BOM menolak form lama agar tidak menimpa data baru. Rollback migration menghapus tabel input; pengujian migrate–rollback–migrate memakai SQLite di memori.
+
+Izin `import.view` untuk baca/export dan `import.manage` untuk input stok/target. Pengujian `php scripts/check-bom-master.php` memakai SQLite di memori tanpa menyentuh database operasional.

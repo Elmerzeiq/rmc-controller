@@ -3,6 +3,7 @@
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\ImportBatch;
+use App\Models\ImportCalculationInput;
 use App\Models\LocalCalculationInput;
 use App\Models\LocalCalculationPlan;
 use App\Models\PlanningPeriod;
@@ -117,6 +118,11 @@ try {
     $check(Artisan::call('migrate:reset', ['--database' => 'sqlite', '--force' => true]) === 0, 'Complete migration rollback must succeed.');
     $check(Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) === 0, 'Migrations must run again after rollback.');
 
+    $check(Schema::hasTable('import_calculation_inputs'), 'Primary migrations create the Calculation Import input table.');
+    $check(DB::table('import_calculation_inputs')->count() === 0, 'Calculation Import migration starts without example inputs.');
+    $check((new ImportCalculationInput)->getTable() === 'import_calculation_inputs',
+        'Calculation Import uses the primary database table without a separate connection.');
+
     app(RolePermissionSeeder::class)->run();
     app(UnitSeeder::class)->run();
     $user = User::create(['name' => 'Plan check', 'email' => 'plan@example.invalid', 'password' => bin2hex(random_bytes(20)), 'is_active' => true]);
@@ -143,7 +149,7 @@ try {
     $initial = $http('GET', '/sales-orders/create', ['base_month' => '2026-12', 'end_month' => '2027-02']);
     $check($initial->getStatusCode() === 200 && str_contains($initial->getContent(), 'quantities[2027-01-01]'), 'Manual input must work before the first period exists.');
     $check(PlanningPeriod::count() === 0, 'Opening an input form must not create periods.');
-    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/imports/so', '/imports/bom'] as $uri) {
+    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/imports/so', '/imports/bom'] as $uri) {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="planning_cycle_id"') && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Empty-state page renders without cycle controls: '.$uri);
     }
@@ -152,8 +158,7 @@ try {
         $check(! Schema::hasTable($removedTable), 'Removed modules must not create database tables: '.$removedTable);
     }
     foreach ([
-        ['GET', '/calculation-import'], ['GET', '/calculation-import?period=all&export=1'],
-        ['GET', '/calculation-import/targets'], ['POST', '/calculation-import'],
+        ['GET', '/calculation-import/targets'],
         ['GET', '/stock-transactions'], ['GET', '/stock-transactions?export=1'],
         ['GET', '/stock-transactions/create'], ['GET', '/stock-transactions/opening/create'],
         ['POST', '/stock-transactions'], ['POST', '/stock-transactions/opening'],
@@ -164,9 +169,9 @@ try {
     }
     $removedModuleDashboard = $http('GET', '/');
     $check($removedModuleDashboard->getStatusCode() === 200 &&
-        ! str_contains($removedModuleDashboard->getContent(), 'calculation-import') &&
+        str_contains($removedModuleDashboard->getContent(), 'calculation-import') &&
         ! str_contains($removedModuleDashboard->getContent(), 'stock-transactions'),
-        'Dashboard renders without navigation to removed modules.');
+        'Dashboard includes Calculation Import and excludes stock transactions.');
     $master = app(BomMasterService::class);
     $bom = app(BomManagementService::class)->save(['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'MAT-A', 'source' => 'LOCAL', 'supplier_raw' => 'SUP', 'use' => 2, 'snp' => 4, 'unit' => 'PCS'], $master->revision());
     $imports = app(ImportService::class);
@@ -345,6 +350,7 @@ try {
     require __DIR__.'/checks/categories.php';
     require __DIR__.'/checks/bom-categories.php';
     require __DIR__.'/checks/units.php';
+    require __DIR__.'/checks/calculation-import.php';
     echo 'Single active planning / BOM: '.$checks." checks passed.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, get_class($e).': '.$e->getMessage()."\n".$e->getTraceAsString()."\n");

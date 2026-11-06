@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\BomMaster;
+use App\Models\ImportCalculationInput;
+use App\Models\PlanningPeriod;
+use App\Models\PlanningState;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class ImportCalculationService
+{
+    public const COLUMNS = [
+        'PART NO ERP' => 'part_no_erp', 'PART NO CUSTOMER' => 'part_no_old',
+        'PART NAME' => 'part_name', 'SPESIFIKASI' => 'specification', 'STATUS' => 'status',
+        'SUPPLIER' => 'supplier_raw', 'CATEGORY' => 'category', 'SNP' => 'snp',
+        'UNIT' => 'unit', 'HARGA' => 'price',
+    ];
+
+    public function __construct(private MaterialAccumulationService $accumulation, private ImportCalculationFormula $formula,
+        private AuditLogService $audit) {}
+
+    public function key(string $erp, ?string $unit): string
+    {
+        return hash('sha256', json_encode([$erp, $unit], JSON_THROW_ON_ERROR));
+    }
+
+    public function revision(): string
+    {
+        return hash('sha256', ImportCalculationInput::orderBy('id')->get(['id', 'revision'])->toJson());
+    }
+
+    private function materials(?string $search): Collection
+    {
+        return BomMaster::currentMaster()->source('IMPORT')->orderBy('part_no_erp')->orderBy('supplier_raw')->orderBy('id')
+            ->get(array_values(self::COLUMNS))->groupBy(fn ($item) => $this->key($item->part_no_erp, $item->unit))
+            ->map(function ($items, $key) {
+                $row = ['material_key' => $key, 'part_no_erp' => $items->first()->part_no_erp, 'unit' => $items->first()->unit];
+                foreach (array_values(self::COLUMNS) as $field) {
+                    $row['metadata'][$field] = $items->pluck($field)->filter(fn ($value) => $value !== null && $value !== '')
+                        ->uniqueStrict()->values()->all();
+                }
+                // A missing SNP on one active composition is not silently replaced by another.
+                $row['snp'] = $items->contains(fn ($item) => $item->snp === null) || count($row['metadata']['snp']) !== 1
+                    ? null : $row['metadata']['snp'][0];
+
+                return $row;
+            })->filter(function ($row) use ($search) {
+                if ($search === null || $search === '') {
+                    return true;
+                }
+                foreach (array_diff(array_values(self::COLUMNS), ['snp', 'price']) as $field) {
+                    foreach ($row['metadata'][$field] as $value) {
+                        if (mb_stripos($value, $search) !== false) {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            })->sort(fn ($a, $b) => strcmp($a['part_no_erp'], $b['part_no_erp'])
+                ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
+    }
+
+    public function rows(?PlanningPeriod $period, ?string $search = null): Collection
+    {
+        $materials = $this->materials($search);
+        $selected = $period?->month->format('Y-m-d');
+        $inputs = $period && $materials->isNotEmpty()
+            ? ImportCalculationInput::whereIn('material_key', $materials->pluck('material_key'))
+                ->where('month', '<=', $selected)->orderBy('month')->get() : collect();
+        $start = $inputs->map(fn ($input) => $input->month->format('Y-m-d'))->min() ?? $selected;
+        $forecast = [];
+        $counts = [];
+        if ($period && $materials->isNotEmpty()) {
+            $planning = PlanningState::current();
+            $periods = PlanningPeriod::whereBetween('month', [$start, $period->month->copy()->addMonth()->format('Y-m-d')])
+                ->orderBy('month')->get()->keyBy('id');
+            foreach ($this->accumulation->rows($planning, $periods->keys()->all(), 'IMPORT') as $demand) {
+                $key = $this->key($demand['part_no_erp'], $demand['unit']);
+                foreach ($demand['months'] as $id => $value) {
+                    $forecast[$key][$periods[$id]->month->format('Y-m-d')] = $value;
+                }
+            }
+            foreach ($this->accumulation->rows($planning, [$period->id], 'IMPORT') as $demand) {
+                $counts[$this->key($demand['part_no_erp'], $demand['unit'])] = $demand['fg_count'];
+            }
+        }
+        $byMaterial = $inputs->groupBy('material_key');
+
+        return $materials->map(function ($row) use ($period, $start, $selected, $byMaterial, $forecast, $counts) {
+            $row += ['opening_stock' => null, 'opening_auto' => false, 'target_level' => null, 'target_month' => null,
+                'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
+                'stock_level' => null, 'error' => null, 'fg_count' => $counts[$row['material_key']] ?? 0];
+            if (! $period) {
+                return $row;
+            }
+            $settings = $byMaterial->get($row['material_key'], collect())->keyBy(fn ($input) => $input->month->format('Y-m-d'));
+            $previousEnd = null;
+            $target = null;
+            $targetMonth = null;
+            for ($month = CarbonImmutable::parse($start); $month->format('Y-m-d') <= $selected; $month = $month->addMonth()) {
+                $date = $month->format('Y-m-d');
+                $input = $settings->get($date);
+                if ($input?->target_level !== null) {
+                    $target = $input->target_level;
+                    $targetMonth = $date;
+                }
+                $automatic = $previousEnd !== null;
+                $opening = $automatic ? $previousEnd : $input?->opening_stock;
+                $current = $forecast[$row['material_key']][$date] ?? null;
+                $next = $forecast[$row['material_key']][$month->addMonth()->format('Y-m-d')] ?? null;
+                $calculation = $this->formula->calculate($opening, $current, $next, $target, $row['snp']);
+                $previousEnd = $calculation['stock_end'];
+                if ($date === $selected) {
+                    $row = array_replace($row, $calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
+                        'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
+                        'forecast' => $current, 'next_forecast' => $next]);
+                }
+            }
+
+            return $row;
+        });
+    }
+
+    public function save(array $data): string
+    {
+        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($data) {
+            $planning = PlanningState::lockForUpdate()->findOrFail(1);
+            if ($planning->revision !== (int) $data['planning_revision'] || ! hash_equals($this->revision(), $data['revision'])) {
+                throw ValidationException::withMessages(['revision' => 'Data berubah sejak halaman dibuka. Muat ulang sebelum menyimpan.']);
+            }
+            $period = PlanningPeriod::findOrFail($data['period']);
+            $row = $this->rows($period)->firstWhere('material_key', $data['material_key']);
+            if (! $row) {
+                throw ValidationException::withMessages(['material_key' => 'Material IMPORT sudah tidak tersedia pada BOM aktif.']);
+            }
+            if ($row['opening_auto'] && array_key_exists('opening_stock', $data)) {
+                throw ValidationException::withMessages(['opening_stock' => 'Stok awal berasal dari stock end bulan sebelumnya. Ubah bulan sumbernya.']);
+            }
+            $input = ImportCalculationInput::firstOrNew(['month' => $period->month->format('Y-m-d'),
+                'material_key' => $data['material_key']]);
+            $before = $input->exists ? $input->toArray() : null;
+            $values = ['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
+                'target_level' => $this->decimal($data['target_level']), 'revision' => $input->revision + 1];
+            if (! $row['opening_auto'] && array_key_exists('opening_stock', $data)) {
+                $values['opening_stock'] = $this->decimal($data['opening_stock']);
+            }
+            $input->fill($values)->save();
+            $this->audit->record('calculation.import.input', $input, $before, $input->fresh()->toArray());
+
+            return $row['part_no_erp'];
+        }, 3));
+    }
+
+    private function decimal(mixed $value): ?string
+    {
+        return $value === null ? null : bcadd(str_replace(',', '.', (string) $value), '0', 6);
+    }
+}

@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **20 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, dan 1 rencana aktif)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **20 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **21 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, dan 1 Calculation Import)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **21 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -82,3 +82,11 @@ Migration `2026_11_05_000005_use_single_active_planning.php` mengganti `planning
 SO, qty dan riwayatnya, input Calculation Local, serta sumber impor dipertahankan. Periode yang sama digabung dan referensi disesuaikan. Metadata cycle lama disimpan pada summary batch. Migrasi menolak SO aktif identik yang tumpang tindih antarcycle dan beberapa draft pada bulan yang sama sebelum perubahan skema.
 
 Rollback membentuk satu cycle pemulihan; pemisahan cycle lama tidak direkonstruksi. Cadangkan database sebelum upgrade. Migration awal yang membuat cycle tetap dipertahankan sebagai riwayat urutan migrasi, lalu diubah oleh migration ini.
+
+## Calculation Import
+
+Migration `2026_11_06_000001_create_import_calculation_inputs.php` menambahkan tabel `import_calculation_inputs` pada database aplikasi yang sama dengan SO, BOM, dan Calculation Local. Jalankan `php artisan migrate`; tidak ada koneksi atau database tambahan.
+
+Tabel menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision, tanpa data contoh. Satu input unik per bulan/material/UNIT. Forecast, jumlah FG, plan, stock end, dan level aktual dihitung dari SO/BOM terbaru. Input dan audit disimpan dalam satu transaksi database.
+
+Rollback menghapus tabel input. Migrate–rollback–migrate diuji pada SQLite di memori. Panduan lengkap: [Calculation Import](calculation-import.md).
