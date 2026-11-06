@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, dan 1 stok harian)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **25 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **20 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, dan 1 rencana aktif)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **20 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -82,12 +82,3 @@ Migration `2026_11_05_000005_use_single_active_planning.php` mengganti `planning
 SO, qty dan riwayatnya, input Calculation Local, serta sumber impor dipertahankan. Periode yang sama digabung dan referensi disesuaikan. Metadata cycle lama disimpan pada summary batch. Migrasi menolak SO aktif identik yang tumpang tindih antarcycle dan beberapa draft pada bulan yang sama sebelum perubahan skema.
 
 Rollback membentuk satu cycle pemulihan; pemisahan cycle lama tidak direkonstruksi. Cadangkan database sebelum upgrade. Migration awal yang membuat cycle tetap dipertahankan sebagai riwayat urutan migrasi, lalu diubah oleh migration ini.
-
-## Calculation Import bulanan
-
-Migration 2026_11_05_000006_create_import_calculation_tables.php menambah import_calculation_state (revision teknis satu baris), import_calculation_targets (target per kategori), dan import_calculation_openings (stok awal per bulan/material/UNIT). Target dan stok awal dimulai kosong. Master Kategori tetap berisi nama saja. RM, forecast, end stock, dan level stok dihitung dari data terbaru, tanpa tabel hasil tersendiri.
-
-
-## Stok harian
-
-Migration 2026_11_05_000007_create_daily_stock_tables.php membuat stock_accounts untuk saldo awal per material/UNIT dan stock_movements untuk transaksi harian. Tidak menambahkan data contoh. Transaksi dihapus permanen hanya melalui izin Admin dan audit; tidak memakai soft delete. Saldo aktual dihitung dari urutan tanggal dan ID transaksi, lalu dibaca Calculation Import pada batas awal bulan.

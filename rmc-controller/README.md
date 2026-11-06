@@ -8,8 +8,6 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 - Satu tabel `bom_master` berisi 20 kolom BOM, termasuk FG, material, SOURCE, supplier, dan USE; import tanpa periode, input manual berversi, preview revisi/nonaktifkan, dan export.
 - BOM Conversion: 20 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
-- Calculation Import: forecast bulanan material IMPORT, RM otomatis untuk target level stok per kategori, stok awal manual, saldo aktual transaksi, dan carry-over proyeksi, serta export Excel. Panduan: [Calculation Import](docs/calculation-import.md).
-- Transaksi Stok Harian: saldo awal, masuk/keluar/penyesuaian, kartu stok, laporan dan export per tanggal, serta saldo aktual untuk Calculation Import. Panduan: [stok harian](docs/daily-stock.md).
 - Calculation Local: kebutuhan material LOCAL, input stok/PO dan hari kerja, perhitungan bulanan, saran SNP, serta export Excel. Panduan: [Calculation Local](docs/calculation-local.md).
 - Satu rencana aktif, periode `YYYY-MM-01` global, tambah bulan, tambah/perbarui SO, dan revisi bulan.
 - Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
@@ -244,4 +242,3 @@ Hasil yang benar-benar dijalankan tercatat terpisah di [docs/manual-checks.md](d
 ## Distribusi
 
 `php scripts/package.php` membuat `RMC-Control-Laravel12.zip` di workspace induk. Script menyertakan source, dependency PHP, aset produksi, dokumentasi, dan workbook DUMMY SO/BOM; mengecualikan rahasia dan runtime. Diagram relasi, uraian migration/index/FK, daftar model/controller/request/service, daftar seluruh file, dan hasil pemeriksaan tersedia di folder docs.
-

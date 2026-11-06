@@ -38,13 +38,6 @@
                         'Perencanaan',
                         [
                             ['calculation-local.index', 'import.view', 'calculator', 'Calculation Local'],
-                            ['calculation-import.index', 'import.view', 'globe2', 'Calculation Import'],
-                        ],
-                    ],
-                    [
-                        'Stok',
-                        [
-                            ['stock-transactions.index', 'import.view', 'arrow-left-right', 'Transaksi Stok'],
                         ],
                     ],
                     [

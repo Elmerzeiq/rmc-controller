@@ -1,32 +1,11 @@
-# Verifikasi transaksi stok harian - 5 November 2026
+# Verifikasi penghapusan Calculation Import dan Transaksi Stok - 6 November 2026
 
-- **365 pemeriksaan integrasi lulus**, mencakup saldo awal, mutasi harian, masuk/keluar/penyesuaian, saldo negatif, transaksi mundur, koreksi/hapus, kirim ganda, revision, audit rollback, pagination, export, permission, dan hubungan saldo aktual ke Calculation Import.
-- Saldo aktual diuji melintasi pergantian tahun. Bulan yang belum berjalan tetap memakai proyeksi, dan pencatatan di tengah bulan tidak mengarang saldo bulan sebelumnya.
-- **9 pemeriksaan halaman/export MySQL lulus**, termasuk menu stok, form kosong, Calculation Import, Calculation Local, dan kategori.
-- Migration 000007 diterapkan setelah backup. Fingerprint **22 tabel lama tetap sama**; stock_accounts dan stock_movements dimulai kosong.
-- Pemeriksaan baca/export mempertahankan seluruh **25 tabel**. Tidak ada transaksi atau saldo contoh pada database operasional.
-- Pint, kompilasi Blade, dan git diff --check lulus.
-
----
-
-# Verifikasi Calculation Import bulanan - 5 November 2026
-
-- **289 pemeriksaan integrasi lulus**, termasuk RM minimum, target kategori, input awal manual, carry-over lintas tahun, forecast kosong/nol, isolasi UNIT, revisi SO/BOM, stok desimal, konflik kategori, transaksi rollback, export bulanan, dan permission.
-- **6 pemeriksaan MySQL HTTP/export lulus**, meliputi bulan terpilih, header RM/forecast, pengaturan kategori, stok awal, master kategori, dan Calculation Local.
-- Migration 000006 sudah diterapkan setelah backup. Fingerprint **19 tabel lama tetap sama**. Tabel target dan stok awal baru dimulai kosong; singleton revision teknis diinisialisasi.
-- Pemeriksaan baca/export setelah migrasi mempertahankan fingerprint seluruh **23 tabel**.
-- PHP syntax, Pint, kompilasi Blade, dan git diff --check lulus.
-- Contoh teruji: stok sebelumnya 50, forecast berjalan 100, forecast berikutnya 120, target 1,5 → RM 230, end stock 180, level 1,5.
-
----
-
-# Verifikasi header Calculation Import - 5 November 2026
-
-- **230 pemeriksaan integrasi lulus** melalui `php scripts/check-bom-master.php`, termasuk 34 pemeriksaan Calculation Import.
-- Halaman menampilkan sepuluh header sesuai permintaan, mengambil material aktif SOURCE IMPORT dari BOM Master, tanpa memerlukan SO atau pilihan bulan.
-- Pengujian mencakup pemakaian material pada beberapa FG, perbedaan supplier/unit/harga, versi BOM, pencarian literal, nilai kosong/nol, pagination, format SNP/harga, export seluruh hasil, serta permission.
-- Pemeriksaan MySQL lokal: halaman HTTP 200, sepuluh header berurutan, satu entri sidebar aktif, satu baris material IMPORT, dan export XLSX berhasil. Fingerprint **10 tabel bisnis tetap sama** setelah pemeriksaan baca/ekspor.
-- Halaman ini menampilkan atribut material sebagai tahap awal Calculation Import.
+- Menu, route, controller, request, model, service, view, export, dokumentasi fitur, dan pengujian khusus kedua modul dihapus.
+- Migration pembuat tabel kedua modul dan file `remove_import_calculation_tables` dihapus. Tidak ada database, tabel, atau migration baru.
+- Dua tabel stok dihapus langsung dari database lokal `rmc-controller`; tiga tabel perhitungan impor sudah dihapus pada langkah sebelumnya. Tiga catatan migration terkait dibersihkan.
+- **216 pemeriksaan integrasi lulus** pada SQLite di memori, termasuk instalasi baru, rollback, endpoint yang dihapus, SO, BOM, kategori, dan Calculation Local.
+- **23 pemeriksaan MySQL lulus**, mencakup halaman, export, endpoint 404, ketiadaan lima tabel modul, serta catatan migration yang dibersihkan.
+- Database lokal kini berisi **20 tabel**. Fingerprint data **19 tabel lainnya tetap sama**; hanya catatan `migrations` yang berubah.
 
 ---
 
@@ -344,4 +323,3 @@ Tidak ada klaim bahwa workbook produksi atau kapasitas maksimum telah lolos peme
 - ZIP diperiksa: .env.example, vendor/autoload.php, public/build/manifest.json dan README ada; tidak ada .env, auth.json, tests/, SQLite, log, session, atau upload pengguna.
 - Database akhir tidak berisi cycle/customer/material/BOM/input operasional DUMMY; satu preview browser DUMMY tanpa commit tetap tersimpan sebagai riwayat.
 - Screenshot aktual: [desktop](screenshots/dashboard-desktop.png), [tablet](screenshots/dashboard-tablet.png), [upload SO](screenshots/import-so.png), [preview import](screenshots/preview-import.png).
-
