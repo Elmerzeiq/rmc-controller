@@ -190,3 +190,17 @@ Jumlah file: **181**.
 - [scripts/checks/calculation-import-edge-cases.php](../scripts/checks/calculation-import-edge-cases.php)
 - [scripts/checks/calculation-import-level.php](../scripts/checks/calculation-import-level.php)
 - [scripts/checks/calculation-import.php](../scripts/checks/calculation-import.php)
+
+## Transaksi Stok IMPORT
+
+- [docs/import-stock.md](../docs/import-stock.md)
+- [app/Http/Controllers/ImportStockController.php](../app/Http/Controllers/ImportStockController.php)
+- [app/Http/Requests/ImportStockRequest.php](../app/Http/Requests/ImportStockRequest.php)
+- [app/Models/ImportStockAccount.php](../app/Models/ImportStockAccount.php)
+- [app/Models/ImportStockMovement.php](../app/Models/ImportStockMovement.php)
+- [app/Services/ImportStockService.php](../app/Services/ImportStockService.php)
+- [database/migrations/2026_11_06_000002_create_import_stock_tables.php](../database/migrations/2026_11_06_000002_create_import_stock_tables.php)
+- [resources/views/import-stock/index.blade.php](../resources/views/import-stock/index.blade.php)
+- [resources/views/import-stock/create.blade.php](../resources/views/import-stock/create.blade.php)
+- [resources/views/import-stock/history.blade.php](../resources/views/import-stock/history.blade.php)
+- [scripts/checks/import-stock.php](../scripts/checks/import-stock.php)

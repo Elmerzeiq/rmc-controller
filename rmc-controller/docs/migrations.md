@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **21 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, dan 1 Calculation Import)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **21 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, dan 1 Transaksi Stok IMPORT)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **23 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -90,3 +90,7 @@ Migration `2026_11_06_000001_create_import_calculation_inputs.php` menambahkan t
 Tabel menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision, tanpa data contoh. Satu input unik per bulan/material/UNIT. Forecast, jumlah FG, plan, stock end, dan level aktual dihitung dari SO/BOM terbaru. Input dan audit disimpan dalam satu transaksi database.
 
 Rollback menghapus tabel input. Migrate–rollback–migrate diuji pada SQLite di memori. Panduan lengkap: [Calculation Import](calculation-import.md).
+
+## Transaksi Stok IMPORT
+
+Migration 2026_11_06_000002_create_import_stock_tables.php membuat import_stock_accounts dan import_stock_movements pada database aplikasi. Akun unik per ERP/UNIT; saldo awal dan pergerakan memakai enam desimal. Tidak ada data contoh. Rollback menghapus pergerakan sebelum akun. Lihat [Transaksi Stok IMPORT](import-stock.md).

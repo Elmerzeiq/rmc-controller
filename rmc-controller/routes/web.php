@@ -84,6 +84,16 @@ Route::middleware('auth')->group(function () {
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])
         ->middleware('can:import.manage')->name('calculation-import.store');
+    Route::get('import-stock', [C\ImportStockController::class, 'index'])
+        ->middleware('can:import.view')->name('import-stock.index');
+    Route::get('import-stock/history', [C\ImportStockController::class, 'history'])
+        ->middleware('can:import.view')->name('import-stock.history');
+    Route::get('import-stock/create', [C\ImportStockController::class, 'create'])
+        ->middleware('can:import.manage')->name('import-stock.create');
+    Route::post('import-stock', [C\ImportStockController::class, 'store'])
+        ->middleware('can:import.manage')->name('import-stock.store');
+    Route::post('import-stock/{movement}/cancel', [C\ImportStockController::class, 'cancel'])
+        ->middleware('can:import.manage')->whereNumber('movement')->name('import-stock.cancel');
     Route::get('calculation-local', [C\LocalCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-local.index');
     Route::get('calculation-local/{key}/edit', [C\LocalCalculationController::class, 'edit'])
