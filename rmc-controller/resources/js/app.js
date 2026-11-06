@@ -96,3 +96,12 @@ document.addEventListener('click', (event) => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     input.focus();
 });
+
+document.querySelectorAll('[data-ci-details-toggle]').forEach((button) => {
+    const report = button.closest('[data-import-calculation-report]');
+    if (!report) return;
+    button.addEventListener('click', () => {
+        const expanded = report.classList.toggle('ci-show-details');
+        button.setAttribute('aria-pressed', String(expanded));
+    });
+});

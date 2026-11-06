@@ -20,6 +20,11 @@ class ImportCalculationService
         'UNIT' => 'unit', 'HARGA' => 'price',
     ];
 
+    public const MONTH_COLUMNS = [
+        'PLAN' => 'plan', 'FORECAST' => 'forecast',
+        'ESTIMASI STOK END' => 'stock_end', 'LEVEL STOCK' => 'stock_level',
+    ];
+
     public function __construct(private MaterialAccumulationService $accumulation, private ImportCalculationFormula $formula,
         private AuditLogService $audit) {}
 
@@ -65,19 +70,27 @@ class ImportCalculationService
                 ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
     }
 
-    public function rows(?PlanningPeriod $period, ?string $search = null): Collection
+    public function materialOptions(): Collection
+    {
+        return $this->materials(null)->map(fn ($row) => [
+            'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
+        ]);
+    }
+
+    public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null): Collection
     {
         $materials = $this->materials($search);
         $selected = $period?->month->format('Y-m-d');
+        $end = $period ? max($selected, $through?->month->format('Y-m-d') ?? $selected) : null;
         $inputs = $period && $materials->isNotEmpty()
             ? ImportCalculationInput::whereIn('material_key', $materials->pluck('material_key'))
-                ->where('month', '<=', $selected)->orderBy('month')->get() : collect();
-        $start = $inputs->map(fn ($input) => $input->month->format('Y-m-d'))->min() ?? $selected;
+                ->where('month', '<=', $end)->orderBy('month')->get() : collect();
+        $start = $period ? min($selected, $inputs->map(fn ($input) => $input->month->format('Y-m-d'))->min() ?? $selected) : null;
         $forecast = [];
         $counts = [];
         if ($period && $materials->isNotEmpty()) {
             $planning = PlanningState::current();
-            $periods = PlanningPeriod::whereBetween('month', [$start, $period->month->copy()->addMonth()->format('Y-m-d')])
+            $periods = PlanningPeriod::whereBetween('month', [$start, CarbonImmutable::parse($end)->addMonth()->format('Y-m-d')])
                 ->orderBy('month')->get()->keyBy('id');
             foreach ($this->accumulation->rows($planning, $periods->keys()->all(), 'IMPORT') as $demand) {
                 $key = $this->key($demand['part_no_erp'], $demand['unit']);
@@ -91,10 +104,10 @@ class ImportCalculationService
         }
         $byMaterial = $inputs->groupBy('material_key');
 
-        return $materials->map(function ($row) use ($period, $start, $selected, $byMaterial, $forecast, $counts) {
+        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts) {
             $row += ['opening_stock' => null, 'opening_auto' => false, 'target_level' => null, 'target_month' => null,
                 'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
-                'stock_level' => null, 'error' => null, 'fg_count' => $counts[$row['material_key']] ?? 0];
+                'stock_level' => null, 'error' => null, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
             if (! $period) {
                 return $row;
             }
@@ -102,7 +115,7 @@ class ImportCalculationService
             $previousEnd = null;
             $target = null;
             $targetMonth = null;
-            for ($month = CarbonImmutable::parse($start); $month->format('Y-m-d') <= $selected; $month = $month->addMonth()) {
+            for ($month = CarbonImmutable::parse($start); $month->format('Y-m-d') <= $end; $month = $month->addMonth()) {
                 $date = $month->format('Y-m-d');
                 $input = $settings->get($date);
                 if ($input?->target_level !== null) {
@@ -115,10 +128,14 @@ class ImportCalculationService
                 $next = $forecast[$row['material_key']][$month->addMonth()->format('Y-m-d')] ?? null;
                 $calculation = $this->formula->calculate($opening, $current, $next, $target, $row['snp']);
                 $previousEnd = $calculation['stock_end'];
+                $result = array_replace($calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
+                    'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
+                    'forecast' => $current, 'next_forecast' => $next]);
+                if ($date >= $selected) {
+                    $row['months'][$date] = $result;
+                }
                 if ($date === $selected) {
-                    $row = array_replace($row, $calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
-                        'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
-                        'forecast' => $current, 'next_forecast' => $next]);
+                    $row = array_replace($row, $result);
                 }
             }
 

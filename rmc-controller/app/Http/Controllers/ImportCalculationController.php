@@ -29,32 +29,61 @@ class ImportCalculationController extends Controller
     {
         [$periods, $period] = $this->context($request);
         $columns = ImportCalculationService::COLUMNS;
-        $month = $period?->month->format('M-Y') ?? 'BULAN FORECAST';
-        $previous = $period?->month->copy()->subMonth()->format('M-Y') ?? 'BULAN SEBELUMNYA';
-        $next = $period?->month->copy()->addMonth()->format('M-Y') ?? 'BULAN BERIKUTNYA';
-        $all = $service->rows($period, $request->input('q'));
+        $monthColumns = ImportCalculationService::MONTH_COLUMNS;
+        $projectionPeriods = $period
+            ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
+            : collect([null]);
+        $all = $service->rows($period, $request->input('q'), $projectionPeriods->last());
         $query = array_filter(['period' => $period?->id, 'q' => $request->input('q')], fn ($value) => $value !== null && $value !== '');
         if ($request->boolean('export')) {
-            $headers = [...array_keys($columns), 'PLAN '.$month, 'FORECAST '.$month, 'STOCK END '.$month, 'STOCK LEVEL', 'JUMLAH FG'];
-            $values = $all->map(function ($row) use ($columns) {
+            $headers = array_keys($columns);
+            $numberFormats = [7 => '#,##0.######', 9 => '#,##0.00####'];
+            foreach ($projectionPeriods as $projectionPeriod) {
+                foreach ($monthColumns as $label => $field) {
+                    $index = count($headers);
+                    $headers[] = $label.' '.($projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST');
+                    if ($field === 'plan' || $field === 'stock_level') {
+                        $numberFormats[$index] = $field === 'plan' ? '#,##0' : '0.######';
+                    }
+                }
+            }
+            $numberFormats[count($headers)] = '#,##0';
+            $headers[] = 'JUMLAH FG';
+            $values = $all->map(function ($row) use ($columns, $monthColumns, $projectionPeriods) {
                 $values = [];
                 foreach ($columns as $field) {
                     $items = $row['metadata'][$field];
                     $values[] = count($items) === 1 ? $items[0] : ($items ? implode(' / ', $items) : null);
                 }
 
-                return [...$values, $row['plan'], $row['forecast'], $row['stock_end'], $row['stock_level'], $row['fg_count']];
+                foreach ($projectionPeriods as $projectionPeriod) {
+                    $calculation = $projectionPeriod ? $row['months'][$projectionPeriod->month->format('Y-m-d')] : $row;
+                    foreach ($monthColumns as $field) {
+                        $values[] = $calculation[$field];
+                    }
+                }
+
+                return [...$values, $row['fg_count']];
             });
 
             return $exports->download('calculation-import'.($period ? '-'.$period->month->format('Y-m') : ''),
-                $headers, $values, [7, 9, 10, 11, 12, 13, 14],
-                [7 => '#,##0.######', 9 => '#,##0.00####', 10 => '#,##0', 13 => '0.######', 14 => '#,##0']);
+                $headers, $values, [7, 9, ...range(count($columns), count($headers) - 1)], $numberFormats);
         }
         $page = $request->integer('page', 1);
         $rows = new LengthAwarePaginator($all->forPage($page, 20)->values(), $all->count(), 20, $page,
             ['path' => $request->url(), 'query' => $query]);
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'month', 'previous', 'next'));
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods'));
+    }
+
+    public function create(Request $request, ImportCalculationService $service)
+    {
+        [$periods, $period] = $this->context($request);
+        $materials = $service->materialOptions();
+        $planning = PlanningState::current();
+        $revision = $service->revision();
+
+        return view('calculation-import.create', compact('periods', 'period', 'materials', 'planning', 'revision'));
     }
 
     public function edit(Request $request, string $key, ImportCalculationService $service)

@@ -1,6 +1,8 @@
 # Calculation Import
 
-Buka **Perencanaan → Calculation Import**, pilih **Bulan forecast**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
+Buka **Perencanaan → Calculation Import**, pilih **Bulan awal perhitungan**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
+
+Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki empat kolom: **PLAN**, **FORECAST**, **ESTIMASI STOK END**, dan **LEVEL STOCK**. Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
 
 ## Kolom
 
@@ -17,21 +19,24 @@ Buka **Perencanaan → Calculation Import**, pilih **Bulan forecast**, lalu klik
 | UNIT | `unit` |
 | HARGA | `price`, mempertahankan presisi BOM |
 | PLAN bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
-| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada bulan terpilih |
-| STOCK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini |
-| STOCK LEVEL | Stock end bulan ini ÷ forecast bulan kalender berikutnya |
+| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan |
+| ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini |
+| LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
 
-Tombol **Input stok & target** tersedia untuk pengguna dengan izin kelola.
+Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Tidak ada tombol input di setiap sel tabel.
+
+Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat tabel digeser. Badge level stok berwarna hijau jika mencapai target, kuning jika di bawah target, dan abu-abu jika belum dapat dihitung.
 
 ## Input manual dan rumus
 
-1. Buka bulan awal perhitungan, klik **Input stok & target**, lalu isi **Stock end bulan sebelumnya**. Isi 0 apabila stok memang nol.
-2. Isi **Target level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
+1. Klik **Input level stok**, pilih bulan dan PART NO ERP beserta satuannya.
+2. Isi **Level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
 3. Simpan. Plan dihitung otomatis dan selalu berupa bilangan bulat kelipatan SNP.
-4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis. Nilai awal manual yang sudah tersimpan tetap dipertahankan sebagai cadangan; proyeksi tidak menimpanya.
-5. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Mengosongkan override target mengikuti target sebelumnya jika tersedia.
-6. **Stock level** pada tabel adalah hasil aktual. Nilainya dapat melebihi target karena pembulatan SNP.
+4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis sehingga tidak perlu input stok lagi. Gunakan **Input level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Nilai awal manual yang sudah tersimpan tetap dipertahankan sebagai cadangan; proyeksi tidak menimpanya.
+5. Stok awal yang telah tersimpan tetap digunakan; form level tidak mengubah stok awal atau menganggap stok yang belum tersedia sebagai nol. Form stok awal lama tetap didukung untuk inisialisasi/koreksi melalui URL edit material.
+6. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Mengosongkan override target mengikuti target sebelumnya jika tersedia.
+7. **Stock level** pada tabel adalah hasil aktual. Nilainya dapat melebihi target karena pembulatan SNP.
 
 ```text
 Kebutuhan = maks(0, forecast bulan ini
@@ -54,10 +59,12 @@ Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desima
 - Satu stok dan plan per PART NO ERP + UNIT. Seluruh FG dan supplier berkontribusi sesuai Akumulasi Material tanpa membuat salinan stok.
 - Atribut supplier, customer part, spesifikasi, harga, atau kategori yang beragam ditampilkan bersama. Harga beragam diekspor sebagai teks; satu harga termasuk nol diekspor numerik.
 - SNP harus tunggal, bulat, dan positif pada seluruh komposisi BOM material/UNIT. SNP kosong, berbeda, nol, atau pecahan meminta perbaikan pada BOM sebelum plan dihitung.
+- Perhitungan berjalan berurutan sesuai bulan kalender, termasuk pergantian tahun. Setiap kelompok memakai stok akhir bulan sebelumnya dan target yang berlaku pada bulan tersebut. Override target pada bulan mendatang ikut dihitung tanpa mengubah bulan sebelumnya.
+- Bulan terakhir tetap menampilkan forecast. Plan, estimasi stok end, dan level stock tetap kosong jika forecast bulan berikutnya belum tersedia; data yang belum tersedia tidak dianggap nol.
 - Forecast yang belum tersedia tetap kosong. Forecast berikutnya nol tetap memungkinkan plan; stock level kosong karena pembaginya nol.
 - Stock end atau target yang belum diisi tidak dianggap nol. Bulan kalender yang datanya belum tersedia tidak dilompati saat meneruskan stok.
 - Material tanpa SO tetap terlihat, dengan forecast kosong dan jumlah FG nol. Jumlah FG mengikuti bulan terpilih, bukan gabungan seluruh bulan.
-- Pencarian mencakup part no ERP/customer, nama, spesifikasi, status, supplier, kategori, dan UNIT. Ada 20 material per halaman. Export mengikuti bulan serta pencarian dan mencakup seluruh halaman.
+- Pencarian mencakup part no ERP/customer, nama, spesifikasi, status, supplier, kategori, dan UNIT. Ada 20 material per halaman. Export mengikuti bulan awal serta pencarian dan mencakup seluruh halaman.
 - Part number dipertahankan sebagai teks saat export agar leading zero tidak hilang.
 
 ## Penyimpanan dan migration

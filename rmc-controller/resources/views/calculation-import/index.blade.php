@@ -1,16 +1,24 @@
 @extends('layouts.app')
 @section('title', 'Calculation Import')
 @section('content')
-    @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
-    <x-page-header section="Perencanaan" title="Calculation Import" subtitle="Plan material IMPORT dari forecast akumulasi material, target level stok, dan SNP.">
+    @php
+        $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $detailFields = ['part_no_old', 'specification', 'status', 'supplier_raw', 'category', 'price'];
+    @endphp
+    <x-page-header section="Perencanaan" title="Calculation Import" subtitle="Pantau plan pembelian, forecast, dan posisi stok material IMPORT setiap bulan.">
         <a class="btn btn-outline-primary" href="{{ route('calculation-import.index', [...$query, 'export' => 1]) }}">
-            <i class="bi bi-download me-2" aria-hidden="true"></i>Export Excel
+            <i class="bi bi-download" aria-hidden="true"></i>Export Excel
         </a>
+        @can('import.manage')
+            <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id]) }}" data-input-stock-level>
+                <i class="bi bi-sliders" aria-hidden="true"></i>Input level stok
+            </a>
+        @endcan
     </x-page-header>
     <div class="card mb-4">
         <form method="GET" class="filter-bar border-0" action="{{ route('calculation-import.index') }}">
             <div>
-                <label class="form-label" for="period">Bulan forecast</label>
+                <label class="form-label" for="period">Bulan awal perhitungan</label>
                 <select class="form-select" name="period" id="period" @disabled($periods->isEmpty())>
                     @forelse ($periods as $option)
                         <option value="{{ $option->id }}" @selected($period?->id === $option->id)>{{ $option->month->translatedFormat('F Y') }}</option>
@@ -22,46 +30,79 @@
             <div class="filter-grow">
                 <label class="form-label" for="q">Cari material</label>
                 <input class="form-control" type="search" id="q" name="q" value="{{ request('q') }}" maxlength="255"
-                    placeholder="Part no ERP/customer, nama, spesifikasi, supplier, kategori, status, atau unit" />
+                    placeholder="Part no ERP/customer, nama, supplier, kategori, atau unit" />
             </div>
-            <button class="btn btn-primary" type="submit">Tampilkan</button>
+            <button class="btn btn-primary" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Tampilkan</button>
             <a class="btn btn-light" href="{{ route('calculation-import.index', request()->only('period')) }}">Reset</a>
         </form>
     </div>
     @if ($period)
-        <div class="panel-note mb-3">
-            <strong>{{ $period->month->translatedFormat('F Y') }} · SOURCE IMPORT</strong>
-            <div>Plan dibulatkan ke atas ke kelipatan SNP untuk mencapai target level stok. Stock end = stock end {{ $previous }} + plan {{ $month }} − forecast {{ $month }}.</div>
-            <div>Stock level aktual = stock end {{ $month }} ÷ forecast {{ $next }}. Target diinput manual; stock end bulan sebelumnya diteruskan otomatis setelah bulan awal diisi.</div>
+        <div class="ci-overview mb-4">
+            <div class="ci-overview-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></div>
+            <div>
+                <div class="ci-eyebrow">PROYEKSI MATERIAL IMPORT</div>
+                <strong>{{ $period->month->translatedFormat('F Y') }} — {{ $projectionPeriods->last()->month->translatedFormat('F Y') }}</strong>
+                <p>{{ $projectionPeriods->count() }} bulan perhitungan · Stok akhir diteruskan otomatis ke bulan berikutnya.</p>
+            </div>
+            <span class="ci-source-badge">SOURCE IMPORT</span>
         </div>
     @else
         <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material IMPORT tetap tampil di bawah.</x-alert>
     @endif
-    <div class="card">
-        <div class="card-header">{{ $rows->total() }} material IMPORT · satu per PART NO ERP dan UNIT</div>
-        <x-table data-calculation-import-table>
+    <div class="card ci-report" data-import-calculation-report>
+        <div class="card-header ci-report-toolbar">
+            <div>
+                <h2>Rencana material <span class="ci-count">{{ $rows->total() }}</span></h2>
+                <p>Satu baris per PART NO ERP dan UNIT · Geser ke kanan untuk bulan berikutnya.</p>
+            </div>
+            <button type="button" class="btn btn-light btn-sm" data-ci-details-toggle aria-pressed="false" aria-controls="ci-table">
+                <i class="bi bi-layout-three-columns" aria-hidden="true"></i>Detail material
+            </button>
+        </div>
+        <div class="ci-legend">
+            <span><i class="ci-dot ci-dot-ok" aria-hidden="true"></i>Mencapai target</span>
+            <span><i class="ci-dot ci-dot-low" aria-hidden="true"></i>Di bawah target</span>
+            <span><i class="ci-dot ci-dot-empty" aria-hidden="true"></i>Belum dihitung</span>
+        </div>
+        <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material IMPORT per bulan">
             <thead>
                 <tr>
                     @foreach ($columns as $label => $field)
-                        <th @class(['numeric' => in_array($field, ['snp', 'price'], true)])>{{ $label }}</th>
+                        <th scope="col" rowspan="2" @class([
+                            'numeric' => in_array($field, ['snp', 'price'], true),
+                            'ci-material' => $field === 'part_no_erp',
+                            'ci-detail' => in_array($field, $detailFields, true),
+                        ])>{{ $label }}</th>
                     @endforeach
-                    <th class="numeric">PLAN {{ $month }}</th>
-                    <th class="numeric">FORECAST {{ $month }}</th>
-                    <th class="numeric">STOCK END {{ $month }}</th>
-                    <th class="numeric">STOCK LEVEL</th>
-                    <th class="numeric">JUMLAH FG</th>
-                    @can('import.manage')<th>Input</th>@endcan
+                    @foreach ($projectionPeriods as $projectionPeriod)
+                        <th scope="colgroup" colspan="4" class="ci-month-title ci-tone-{{ $loop->index % 3 }}">{{ $projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST' }}</th>
+                    @endforeach
+                    <th scope="col" rowspan="2" class="numeric ci-fg">JUMLAH FG</th>
+                </tr>
+                <tr>
+                    @foreach ($projectionPeriods as $projectionPeriod)
+                        @php
+                            $tone = $loop->index % 3;
+                        @endphp
+                        @foreach ($monthColumns as $label => $field)
+                            <th scope="col" @class(['numeric', 'ci-month-label', 'ci-tone-'.$tone, 'ci-month-start' => $loop->first])>{{ $label }}</th>
+                        @endforeach
+                    @endforeach
                 </tr>
             </thead>
             <tbody>
                 @forelse ($rows as $row)
                     <tr>
                         @foreach ($columns as $field)
-                            <td @class(['numeric' => in_array($field, ['snp', 'price'], true),
+                            <td @class([
+                                'numeric' => in_array($field, ['snp', 'price'], true),
                                 'code' => in_array($field, ['part_no_erp', 'part_no_old'], true),
-                                'wrap' => in_array($field, ['part_name', 'specification'], true)])>
+                                'wrap' => in_array($field, ['part_name', 'specification'], true),
+                                'ci-material' => $field === 'part_no_erp',
+                                'ci-detail' => in_array($field, $detailFields, true),
+                            ])>
                                 @forelse ($row['metadata'][$field] as $value)
-                                    <span class="d-block" @if (in_array($field, ['part_name', 'specification'], true)) style="white-space: pre-line; overflow-wrap: anywhere; max-width: 320px" @endif>
+                                    <span class="d-block">
                                         @if ($field === 'price'){{ \App\Models\BomMaster::formatPrice($value) }}
                                         @elseif ($field === 'snp'){{ $format($value) }}
                                         @else{{ $value }}@endif
@@ -71,47 +112,45 @@
                                 @endforelse
                             </td>
                         @endforeach
-                        <td class="numeric">
-                            <strong>{{ $format($row['plan']) }}</strong>
-                            @if ($period && $row['error'])
-                                <small class="d-block text-secondary text-wrap" style="max-width: 240px">{{ $row['error'] }}</small>
-                            @endif
-                        </td>
-                        <td class="numeric">{{ $format($row['forecast']) }}</td>
-                        <td class="numeric">
-                            {{ $format($row['stock_end']) }}
+                        @foreach ($projectionPeriods as $projectionPeriod)
+                            @php
+                                $calculation = $projectionPeriod ? $row['months'][$projectionPeriod->month->format('Y-m-d')] : $row;
+                                $tone = $loop->index % 3;
+                                $levelState = $calculation['stock_level'] === null || $calculation['target_level'] === null
+                                    ? 'empty'
+                                    : (bccomp($calculation['stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');
+                            @endphp
+                            <td class="numeric ci-month-cell ci-month-start ci-plan ci-tone-{{ $tone }}">
+                                <strong>{{ $format($calculation['plan']) }}</strong>
+                                @if ($projectionPeriod && $calculation['error'])
+                                    <small class="ci-data-note" title="{{ $calculation['error'] }}" aria-label="{{ $calculation['error'] }}">
+                                        <i class="bi bi-info-circle" aria-hidden="true"></i>Perlu data
+                                    </small>
+                                @endif
+                            </td>
+                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}">{{ $format($calculation['forecast']) }}</td>
+                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
+                                <strong>{{ $format($calculation['stock_end']) }}</strong>
+                                @if ($projectionPeriod)
+                                    <small class="ci-cell-note" title="{{ $calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan' }}">Awal {{ $format($calculation['opening_stock']) }}</small>
+                                @endif
+                            </td>
+                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
+                                <span class="ci-level ci-level-{{ $levelState }}">{{ $format($calculation['stock_level']) }}</span>
+                                <small class="ci-cell-note">Target {{ $format($calculation['target_level']) }}</small>
+                            </td>
+                        @endforeach
+                        <td class="numeric ci-fg">
                             @if ($period)
-                                <small class="d-block text-secondary">Awal {{ $format($row['opening_stock']) }}{{ $row['opening_auto'] ? ' · Otomatis' : '' }}</small>
-                            @endif
-                        </td>
-                        <td class="numeric">
-                            {{ $format($row['stock_level']) }}
-                            <small class="d-block text-secondary">Target {{ $format($row['target_level']) }}</small>
-                            @if ($period)<small class="d-block text-secondary">FC {{ $next }}: {{ $format($row['next_forecast']) }}</small>@endif
-                            @if ($row['next_forecast'] !== null && bccomp($row['next_forecast'], '0', 6) === 0)
-                                <small class="d-block text-secondary">Forecast berikutnya nol; level tidak dihitung.</small>
-                            @endif
-                        </td>
-                        <td class="numeric">
-                            @if ($period)
-                                <a href="{{ route('bom-conversion.index', ['period' => $period->id, 'source' => 'IMPORT', 'q' => $row['part_no_erp']]) }}">{{ $row['fg_count'] }}</a>
+                                <a class="ci-fg-link" title="Jumlah FG bulan {{ $period->month->format('M-Y') }}" href="{{ route('bom-conversion.index', ['period' => $period->id, 'source' => 'IMPORT', 'q' => $row['part_no_erp']]) }}">{{ $row['fg_count'] }}</a>
                             @else
                                 —
                             @endif
                         </td>
-                        @can('import.manage')
-                            <td>
-                                @if ($period)
-                                    <a class="btn btn-sm btn-light text-nowrap" href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $period->id]) }}">Input stok &amp; target</a>
-                                @else
-                                    —
-                                @endif
-                            </td>
-                        @endcan
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ count($columns) + 5 + (auth()->user()->can('import.manage') ? 1 : 0) }}" class="p-0">
+                        <td colspan="{{ count($columns) + 4 * $projectionPeriods->count() + 1 }}" class="p-0">
                             <x-empty-state icon="globe2"
                                 :title="request()->filled('q') ? 'Material tidak ditemukan' : 'Belum ada material IMPORT'"
                                 :message="request()->filled('q') ? 'Coba kata pencarian lain.' : 'Tambahkan material SOURCE IMPORT pada BOM Master.'" />
@@ -122,4 +161,8 @@
         </x-table>
         <x-pagination :records="$rows" />
     </div>
+    <details class="ci-help mt-3">
+        <summary><i class="bi bi-info-circle" aria-hidden="true"></i>Dasar perhitungan</summary>
+        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock = estimasi stok end ÷ forecast bulan kalender berikutnya. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
+    </details>
 @endsection

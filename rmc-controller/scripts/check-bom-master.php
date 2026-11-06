@@ -149,7 +149,7 @@ try {
     $initial = $http('GET', '/sales-orders/create', ['base_month' => '2026-12', 'end_month' => '2027-02']);
     $check($initial->getStatusCode() === 200 && str_contains($initial->getContent(), 'quantities[2027-01-01]'), 'Manual input must work before the first period exists.');
     $check(PlanningPeriod::count() === 0, 'Opening an input form must not create periods.');
-    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/imports/so', '/imports/bom'] as $uri) {
+    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/calculation-import/input-level', '/imports/so', '/imports/bom'] as $uri) {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="planning_cycle_id"') && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Empty-state page renders without cycle controls: '.$uri);
     }

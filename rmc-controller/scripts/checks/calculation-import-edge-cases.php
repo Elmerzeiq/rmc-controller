@@ -11,14 +11,42 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 
 $ciPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']);
 $ciPageXpath = $ciXpath($ciPage);
+$ciMonthLabels = ['Dec-2038', 'Jan-2039', 'Feb-2039', 'Mar-2039'];
+$ciMonthHeaders = ['PLAN', 'FORECAST', 'ESTIMASI STOK END', 'LEVEL STOCK'];
 $expectedCiHeaders = ['PART NO ERP', 'PART NO CUSTOMER', 'PART NAME', 'SPESIFIKASI', 'STATUS', 'SUPPLIER',
-    'CATEGORY', 'SNP', 'UNIT', 'HARGA', 'PLAN Dec-2038', 'FORECAST Dec-2038', 'STOCK END Dec-2038', 'STOCK LEVEL', 'JUMLAH FG'];
-$check($ciPage->getStatusCode() === 200 && array_slice(array_map(fn ($node) => trim($node->textContent),
-    iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//th'))), 0, 15) === $expectedCiHeaders,
-    'The requested headers, price, monthly plan/forecast, end stock, stock level and FG count appear in order.');
+    'CATEGORY', 'SNP', 'UNIT', 'HARGA'];
+foreach ($ciMonthLabels as $monthLabel) {
+    foreach ($ciMonthHeaders as $header) {
+        $expectedCiHeaders[] = $header.' '.$monthLabel;
+    }
+}
+$expectedCiHeaders[] = 'JUMLAH FG';
+$ciGroupHeaders = array_map(fn ($node) => trim($node->textContent),
+    iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"]')));
+$ciDetailHeaders = array_map(fn ($node) => trim($node->textContent),
+    iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[2]/th')));
+$check($ciPage->getStatusCode() === 200 && $ciGroupHeaders === $ciMonthLabels &&
+    $ciDetailHeaders === array_merge(...array_fill(0, 4, $ciMonthHeaders)),
+    'Every available month has its own Plan, Forecast, Estimated End Stock and Stock Level group.');
 $check($ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2 &&
     $ciPageXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Import"]')->length === 1,
     'The monthly page has one shared stock row per ERP/UNIT and one active navigation entry.');
+$ciPcsCells = $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td');
+$check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/strong)')) === '0' &&
+    trim($ciPcsCells->item(15)->textContent) === '135' &&
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[17]/strong)')) === '80' &&
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/span)')) === '1,777777',
+    'The next month displays its calculated plan, demand, carried balance and actual stock level.');
+$check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
+    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[contains(@href,"/edit")]')->length === 0,
+    'One level input button sits in the page actions and repeated monthly edit links are removed.');
+$check($ciPageXpath->query('//button[@data-ci-details-toggle and @aria-pressed="false"]')->length === 1 &&
+    $ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[contains(@class,"ci-material")]')->length === 1,
+    'The compact report offers optional material detail and a fixed ERP identity column.');
+$ciLaterPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan->id, 'q' => '000-CI-MAT']));
+$check($ciLaterPage->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"]')->length === 3 &&
+    trim($ciLaterPage->evaluate('string(//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"][1])')) === 'Jan-2039',
+    'Selecting a later start month shows that month through the last available period.');
 foreach (['000009', 'CI 50%', 'CI-SUP-', 'CI BOLT', '0'] as $ciSearch) {
     $searchPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => $ciSearch]);
     $check($searchPage->getStatusCode() === 200 && str_contains($searchPage->getContent(), '000-CI-MAT'),
@@ -41,8 +69,8 @@ $readCiExport = function ($query, $name) use ($http, $temp, $check) {
 };
 $ciBook = $readCiExport(['period' => $ciDec->id, 'q' => '000-CI-MAT'], 'ci-monthly');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->rangeToArray('A1:O1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'O' &&
-    $ciSheet->getHighestRow() === 3, 'Excel has the same fifteen data columns and material grouping as the page.');
+$check($ciSheet->rangeToArray('A1:AA1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'AA' &&
+    $ciSheet->getHighestRow() === 3, 'Excel contains four complete monthly groups with explicit month labels and one row per material/UNIT.');
 $ciPcsRow = $ciSheet->getCell('I2')->getValue() === 'PCS' ? 2 : 3;
 $ciKgRow = $ciPcsRow === 2 ? 3 : 2;
 $check($ciSheet->getCell('B'.$ciPcsRow)->getValue() === '000009' &&
@@ -50,10 +78,30 @@ $check($ciSheet->getCell('B'.$ciPcsRow)->getValue() === '000009' &&
 $check($ciSheet->getCell('K'.$ciPcsRow)->getValue() == 275 &&
     $ciSheet->getStyle('K'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '#,##0' &&
     $ciSheet->getCell('L'.$ciPcsRow)->getValue() == 110 && $ciSheet->getCell('M'.$ciPcsRow)->getValue() == 215 &&
-    $ciSheet->getCell('N'.$ciPcsRow)->getValue() == 1.592592 && $ciSheet->getCell('O'.$ciPcsRow)->getValue() == 2,
+    $ciSheet->getCell('N'.$ciPcsRow)->getValue() == 1.592592 && $ciSheet->getCell('AA'.$ciPcsRow)->getValue() == 2,
     'Excel contains numeric SNP-rounded plan, forecast, end stock, actual level and distinct FG count.');
 $check($ciSheet->getCell('J'.$ciKgRow)->getDataType() === 'n' && $ciSheet->getCell('J'.$ciKgRow)->getValue() == 0 &&
     abs($ciSheet->getCell('J'.$ciPcsRow)->getValue() - 1500.500001) < 0.0000001, 'Excel preserves zero price and BOM price precision.');
+$check($ciSheet->getCell('O'.$ciPcsRow)->getValue() == 0 &&
+    $ciSheet->getCell('P'.$ciPcsRow)->getValue() == 135 &&
+    $ciSheet->getCell('Q'.$ciPcsRow)->getValue() == 80 &&
+    $ciSheet->getCell('R'.$ciPcsRow)->getValue() == 1.777777 &&
+    $ciSheet->getStyle('O'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '#,##0' &&
+    $ciSheet->getStyle('R'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '0.######' &&
+    $ciSheet->getCell('T'.$ciKgRow)->getValue() == 20,
+    'Excel exports the next month plan, forecast, balance and level with correct formats and independent UNIT totals.');
+$check($ciSheet->getCell('X'.$ciPcsRow)->getValue() == 0 &&
+    $ciSheet->getCell('X'.$ciPcsRow)->getDataType() === 'n' &&
+    in_array($ciSheet->getCell('W'.$ciPcsRow)->getValue(), [null, ''], true) &&
+    in_array($ciSheet->getCell('Y'.$ciPcsRow)->getValue(), [null, ''], true) &&
+    in_array($ciSheet->getCell('Z'.$ciPcsRow)->getValue(), [null, ''], true),
+    'The final forecast stays numeric zero while calculations needing the unknown next forecast stay empty.');
+$ciBook->disconnectWorksheets();
+$ciBook = $readCiExport(['period' => $ciJan->id, 'q' => '000-CI-MAT'], 'ci-later-start');
+$ciSheet = $ciBook->getActiveSheet();
+$check($ciSheet->getHighestColumn() === 'W' && $ciSheet->getCell('K1')->getValue() === 'PLAN Jan-2039' &&
+    $ciSheet->getCell('V1')->getValue() === 'LEVEL STOCK Mar-2039',
+    'Excel follows the selected start month and includes the complete remaining monthly groups.');
 $ciBook->disconnectWorksheets();
 
 $staleCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
@@ -93,6 +141,11 @@ try {
 $gapCi = PlanningPeriod::firstOrCreate(['month' => '2039-05-01']);
 $check(! $ciRow($gapCi)['opening_auto'] && $ciRow($gapCi)['opening_stock'] === null,
     'Unknown intervening forecasts break carry-over rather than skipping a calendar gap.');
+$ciGapProjection = $ci->rows($ciDec, '000-CI-MAT', $gapCi)->firstWhere('material_key', $ciKey);
+$check($ciGapProjection['months']['2039-04-01']['forecast'] === null &&
+    $ciGapProjection['months']['2039-05-01']['opening_stock'] === null &&
+    ! $ciGapProjection['months']['2039-05-01']['opening_auto'],
+    'A multi-month projection walks missing calendar months without carrying stock across an unknown balance.');
 
 $ciAudit = app(AuditLogService::class);
 $ciRevisionBeforeFailure = $ci->revision();
@@ -134,7 +187,8 @@ $ciBook->disconnectWorksheets();
 $check(AuditLog::where('action', 'calculation.import.input')->exists(), 'Manual stock and target changes are audited.');
 foreach ([$viewer, $staff] as $ciReader) {
     auth()->guard('web')->setUser($ciReader);
-    $check($http('GET', '/calculation-import', ['period' => $ciDec->id])->getStatusCode() === 200 &&
+    $ciReaderPage = $http('GET', '/calculation-import', ['period' => $ciDec->id]);
+    $check($ciReaderPage->getStatusCode() === 200 &&
         $http('GET', '/calculation-import', ['period' => $ciDec->id, 'export' => 1])->getStatusCode() === 200,
         'Import readers can view and export monthly calculations.');
 }
@@ -142,6 +196,9 @@ auth()->guard('web')->setUser($viewer);
 $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 403 &&
     $http('POST', '/calculation-import', $ciPayload(['target_level' => '1']))->getStatusCode() === 403,
     'Viewers cannot edit stock or target levels.');
+$check($http('GET', '/calculation-import/input-level')->getStatusCode() === 403 &&
+    $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id]))->query('//a[@data-input-stock-level]')->length === 0,
+    'Viewers cannot open the central level input form and do not see its button.');
 foreach ([$denied, $inactive] as $ciBlocked) {
     auth()->guard('web')->setUser($ciBlocked);
     $check($http('GET', '/calculation-import')->getStatusCode() === 403 &&
