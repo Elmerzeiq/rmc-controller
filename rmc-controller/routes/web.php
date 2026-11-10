@@ -11,6 +11,8 @@ Route::model('batch', M\ImportBatch::class);
 Route::model('user', M\User::class);
 Route::model('role', M\Role::class);
 Route::model('salesOrder', M\SalesOrderRow::class);
+Route::model('a3Report', M\A3Report::class);
+Route::model('holiday', M\A3Holiday::class);
 Route::middleware('guest')->group(function () {
     Route::get('/login', [C\AuthController::class, 'create'])->name('login');
     Route::post('/login', [C\AuthController::class, 'store'])->name('login.store');
@@ -84,16 +86,14 @@ Route::middleware('auth')->group(function () {
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])
         ->middleware('can:import.manage')->name('calculation-import.store');
-    Route::get('import-stock', [C\ImportStockController::class, 'index'])
-        ->middleware('can:import.view')->name('import-stock.index');
-    Route::get('import-stock/history', [C\ImportStockController::class, 'history'])
-        ->middleware('can:import.view')->name('import-stock.history');
-    Route::get('import-stock/create', [C\ImportStockController::class, 'create'])
-        ->middleware('can:import.manage')->name('import-stock.create');
-    Route::post('import-stock', [C\ImportStockController::class, 'store'])
-        ->middleware('can:import.manage')->name('import-stock.store');
-    Route::post('import-stock/{movement}/cancel', [C\ImportStockController::class, 'cancel'])
-        ->middleware('can:import.manage')->whereNumber('movement')->name('import-stock.cancel');
+    Route::get('a3-report', [C\A3ReportController::class, 'index'])
+        ->middleware('can:import.view')->name('a3-report.index');
+    Route::middleware('can:import.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {
+        Route::post('material-settings', [C\A3ReportController::class, 'saveMaterialSettings'])->name('material-settings');
+        Route::post('daily-values', [C\A3ReportController::class, 'saveDailyValue'])->name('daily-values');
+        Route::post('holidays', [C\A3ReportController::class, 'storeHoliday'])->name('holidays.store');
+        Route::delete('holidays/{holiday}', [C\A3ReportController::class, 'deleteHoliday'])->name('holidays.destroy');
+    });
     Route::get('calculation-local', [C\LocalCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-local.index');
     Route::get('calculation-local/{key}/edit', [C\LocalCalculationController::class, 'edit'])

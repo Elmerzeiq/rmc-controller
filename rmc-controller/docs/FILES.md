@@ -1,8 +1,8 @@
 # Daftar file proyek
 
-Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Local, dan Calculation Import dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
+Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Local, Calculation Import, dan A3 Report dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file: **181**.
+Jumlah file: **197**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -191,16 +191,19 @@ Jumlah file: **181**.
 - [scripts/checks/calculation-import-level.php](../scripts/checks/calculation-import-level.php)
 - [scripts/checks/calculation-import.php](../scripts/checks/calculation-import.php)
 
-## Transaksi Stok IMPORT
+## A3 Report
 
-- [docs/import-stock.md](../docs/import-stock.md)
-- [app/Http/Controllers/ImportStockController.php](../app/Http/Controllers/ImportStockController.php)
-- [app/Http/Requests/ImportStockRequest.php](../app/Http/Requests/ImportStockRequest.php)
-- [app/Models/ImportStockAccount.php](../app/Models/ImportStockAccount.php)
-- [app/Models/ImportStockMovement.php](../app/Models/ImportStockMovement.php)
-- [app/Services/ImportStockService.php](../app/Services/ImportStockService.php)
-- [database/migrations/2026_11_06_000002_create_import_stock_tables.php](../database/migrations/2026_11_06_000002_create_import_stock_tables.php)
-- [resources/views/import-stock/index.blade.php](../resources/views/import-stock/index.blade.php)
-- [resources/views/import-stock/create.blade.php](../resources/views/import-stock/create.blade.php)
-- [resources/views/import-stock/history.blade.php](../resources/views/import-stock/history.blade.php)
-- [scripts/checks/import-stock.php](../scripts/checks/import-stock.php)
+- [app/Http/Controllers/A3ReportController.php](../app/Http/Controllers/A3ReportController.php)
+- [app/Http/Requests/A3DailyValueRequest.php](../app/Http/Requests/A3DailyValueRequest.php)
+- [app/Http/Requests/A3HolidayRequest.php](../app/Http/Requests/A3HolidayRequest.php)
+- [app/Http/Requests/A3MaterialSettingsRequest.php](../app/Http/Requests/A3MaterialSettingsRequest.php)
+- [app/Http/Requests/A3RevisionRequest.php](../app/Http/Requests/A3RevisionRequest.php)
+- [app/Models/A3DailyValue.php](../app/Models/A3DailyValue.php)
+- [app/Models/A3Holiday.php](../app/Models/A3Holiday.php)
+- [app/Models/A3Report.php](../app/Models/A3Report.php)
+- [app/Models/A3ReportLine.php](../app/Models/A3ReportLine.php)
+- [app/Services/A3ReportService.php](../app/Services/A3ReportService.php)
+- [database/migrations/2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php)
+- [docs/a3-report.md](../docs/a3-report.md)
+- [resources/views/a3-report/index.blade.php](../resources/views/a3-report/index.blade.php)
+- [scripts/check-a3-report.php](../scripts/check-a3-report.php)

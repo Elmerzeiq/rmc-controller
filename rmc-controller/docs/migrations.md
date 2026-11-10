@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, dan 1 Transaksi Stok IMPORT)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **23 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, dan 1 A3 Report)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **25 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -26,6 +26,8 @@ Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculati
 | 18 | [2026_11_03_000003_create_local_calculation_tables.php](../database/migrations/2026_11_03_000003_create_local_calculation_tables.php) | `local_calculation_plans`, `local_calculation_inputs` | Draft hari kerja dan stok/PO material LOCAL per periode. |
 | 19 | [2026_11_05_000004_create_category_name_master.php](../database/migrations/2026_11_05_000004_create_category_name_master.php) | `categories` | Master nama kategori tanpa kode, status, atau data bawaan. |
 | 20 | [2026_11_05_000005_use_single_active_planning.php](../database/migrations/2026_11_05_000005_use_single_active_planning.php) | `planning_state`, periode/SO/batch | Satu revision rencana, bulan global unik, arsip metadata cycle lama, dan penghapusan tabel cycle. |
+| 21 | [2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php) | `import_calculation_inputs` | Input stok awal dan target level per material IMPORT dan bulan. |
+| 22 | [2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php) | `a3_reports`, `a3_report_lines`, `a3_daily_values`, `a3_holidays` | Laporan bulanan, baris material, nilai harian, dan kalender hari libur A3. |
 
 ## Tujuh belas kolom data BOM
 
@@ -91,6 +93,6 @@ Tabel menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target lev
 
 Rollback menghapus tabel input. Migrate–rollback–migrate diuji pada SQLite di memori. Panduan lengkap: [Calculation Import](calculation-import.md).
 
-## Transaksi Stok IMPORT
+## A3 Report
 
-Migration 2026_11_06_000002_create_import_stock_tables.php membuat import_stock_accounts dan import_stock_movements pada database aplikasi. Akun unik per ERP/UNIT; saldo awal dan pergerakan memakai enam desimal. Tidak ada data contoh. Rollback menghapus pergerakan sebelum akun. Lihat [Transaksi Stok IMPORT](import-stock.md).
+Satu migration `2026_11_10_000001_create_a3_report_tables.php` membuat seluruh tabel A3: laporan bulanan, baris material, nilai harian, dan hari libur. Beginning stock serta transaksi aktual dikelola langsung oleh A3 tanpa tabel ledger terpisah. Rollback menghapus data A3; cadangkan database sebelum rollback. Lihat [A3 Report](a3-report.md).

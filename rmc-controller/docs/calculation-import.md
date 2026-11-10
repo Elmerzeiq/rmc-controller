@@ -75,7 +75,7 @@ Seluruh modul memakai database aplikasi yang sudah ada. Input Calculation Import
 php artisan migrate
 ```
 
-Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision. Tidak ada stok atau target contoh. Forecast, jumlah FG, plan, stock end, dan stock level dihitung dari sumber terbaru, tanpa tabel hasil terpisah. Transaksi aktual tersedia pada menu Transaksi Stok IMPORT; lihat [panduan transaksi](import-stock.md). Saldo aktual dan proyeksi tetap dihitung sesuai sumber masing-masing.
+Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision. Tidak ada stok atau target contoh. Forecast, jumlah FG, plan, stock end, dan stock level dihitung dari sumber terbaru, tanpa tabel hasil terpisah. Transaksi Actual Receipt dan Actual Out dicatat pada [A3 Report](a3-report.md).
 
 Penulisan input dan audit memakai satu transaksi database serta named lock master. Revision input dan revision SO/BOM menolak form lama agar tidak menimpa data baru. Rollback migration menghapus tabel input; pengujian migrate–rollback–migrate memakai SQLite di memori.
 

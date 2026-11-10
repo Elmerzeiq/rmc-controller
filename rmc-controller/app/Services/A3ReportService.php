@@ -1,0 +1,531 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\A3DailyValue;
+use App\Models\A3Holiday;
+use App\Models\A3Report;
+use App\Models\A3ReportLine;
+use App\Models\PlanningPeriod;
+use App\Models\PlanningState;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class A3ReportService
+{
+    private const SCALE = 6;
+
+    public function __construct(
+        private ImportCalculationService $calculations,
+        private AuditLogService $audit,
+    ) {}
+
+    public function report(PlanningPeriod $period): array
+    {
+        $sourceRows = $this->calculations->rows($period);
+        $month = CarbonImmutable::parse($period->month)->startOfMonth();
+        $monthDate = $month->format('Y-m-d');
+        $report = DB::transaction(function () use ($sourceRows, $month, $monthDate) {
+            $report = A3Report::whereDate('month', $monthDate)->first();
+            $before = $report?->toArray();
+            $changed = false;
+            if (! $report) {
+                $report = A3Report::create([
+                    'month' => $monthDate,
+                    'revision' => 0,
+                    'created_by' => auth()->id(),
+                ]);
+                $changed = true;
+            }
+
+            foreach ($sourceRows as $source) {
+                $line = $report->lines()->where('material_key', $source['material_key'])->first();
+                $isNew = ! $line;
+                $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
+                $line->a3_report_id = $report->id;
+                $line->fill($this->sourceAttributes($source));
+                if ($isNew) {
+                    $previousLine = $this->latestLineAtOrBefore(
+                        $month->subDay()->format('Y-m-d'),
+                        $source['material_key'],
+                    );
+                    if ($previousLine) {
+                        $line->address = $previousLine->address;
+                        $line->minimum_stock = $previousLine->minimum_stock;
+                        $line->maximum_stock = $previousLine->maximum_stock;
+                    }
+                    $previous = $this->previousStock($monthDate, $source['material_key']);
+                    $line->beginning_stock = $previous['found'] ? $previous['quantity'] : null;
+                } else {
+                    $previous = $this->previousStock($monthDate, $source['material_key']);
+                    if ($previous['found']) {
+                        $line->beginning_stock = $previous['quantity'];
+                    }
+                }
+                if ($isNew || $line->isDirty()) {
+                    $line->save();
+                    $changed = true;
+                }
+            }
+
+            if ($changed) {
+                if ($before !== null) {
+                    $report->revision++;
+                    $report->save();
+                    $this->audit->record('a3.report.refresh', $report, $before, $report->fresh()->toArray());
+                } else {
+                    $this->audit->record('a3.report.create', $report, null, $report->toArray());
+                }
+            }
+
+            return $report->fresh();
+        }, 3);
+
+        $dates = $this->workingDates($month);
+        $lines = $report->lines()->with('dailyValues')
+            ->whereIn('material_key', $sourceRows->pluck('material_key'))->get()->keyBy('material_key');
+        $holidays = A3Holiday::whereBetween('date', [$month->format('Y-m-d'), $month->endOfMonth()->format('Y-m-d')])
+            ->orderBy('date')->get();
+        $rows = $sourceRows->map(function (array $source) use ($lines, $dates) {
+            $line = $lines->get($source['material_key']);
+
+            return $this->composeLine($source, $line, $dates);
+        });
+
+        return [
+            'report' => $report,
+            'rows' => $rows,
+            'dates' => $dates,
+            'holidays' => $holidays,
+            'revision' => $report->revision,
+            'planning_revision' => PlanningState::current()->revision,
+        ];
+    }
+
+    private function sourceAttributes(array $source): array
+    {
+        $names = $source['metadata']['part_name'] ?? [];
+
+        return [
+            'part_no_erp' => $source['part_no_erp'],
+            'part_name' => $names ? implode(' / ', $names) : null,
+            'unit' => $source['unit'],
+            'snp' => $source['snp'],
+            'plan_production' => $source['fg_count'],
+            'forecast_usage' => $source['forecast'],
+        ];
+    }
+
+    private function previousStock(string $monthDate, string $materialKey): array
+    {
+        $month = CarbonImmutable::parse($monthDate)->startOfMonth();
+        $previousMonth = $month->subMonthNoOverflow();
+        $previousDate = $previousMonth->format('Y-m-d');
+        $olderLine = $this->latestLineAtOrBefore($previousDate, $materialKey);
+        if (! $olderLine) {
+            return ['found' => false, 'quantity' => null];
+        }
+
+        $quantity = $this->stockAtEnd($olderLine);
+        for (
+            $gapMonth = CarbonImmutable::parse($olderLine->report->month)->startOfMonth()->addMonthNoOverflow();
+            $gapMonth <= $previousMonth;
+            $gapMonth = $gapMonth->addMonthNoOverflow()
+        ) {
+            $gapDate = $gapMonth->format('Y-m-d');
+            $gapLine = A3ReportLine::query()->where('material_key', $materialKey)
+                ->whereHas('report', fn ($query) => $query->whereDate('month', $gapDate))
+                ->with('report')->first();
+            if ($gapLine) {
+                $quantity = $this->stockAtEnd($gapLine);
+            }
+        }
+
+        return ['found' => true, 'quantity' => $quantity];
+    }
+
+    private function latestLineAtOrBefore(string $date, string $materialKey): ?A3ReportLine
+    {
+        return A3ReportLine::query()->where('material_key', $materialKey)
+            ->whereHas('report', fn ($query) => $query->whereDate('month', '<=', $date))
+            ->with('report')->get()->sortByDesc(fn ($line) => $line->report->month->format('Y-m-d'))->first();
+    }
+
+    private function stockAtEnd(A3ReportLine $line): ?string
+    {
+        if ($line->beginning_stock === null) {
+            return null;
+        }
+        $month = CarbonImmutable::parse($line->report->month);
+        $days = $this->actualAmounts(
+            $line,
+            $month->format('Y-m-d'),
+            $month->endOfMonth()->format('Y-m-d'),
+        );
+        $stock = $line->beginning_stock;
+        foreach ($days as $amounts) {
+            $stock = bcadd($stock, $amounts['actual_receipt'] ?? '0', self::SCALE);
+            $stock = bcsub($stock, $amounts['actual_out'] ?? '0', self::SCALE);
+        }
+
+        return $stock;
+    }
+
+    private function actualAmounts(A3ReportLine $line, string $from, string $to): array
+    {
+        $amounts = [];
+        foreach ($line->dailyValues()->whereBetween('date', [$from, $to])
+            ->whereIn('type', ['actual_receipt', 'actual_out'])->get() as $value) {
+            $date = $value->date->format('Y-m-d');
+            $amounts[$date][$value->type] = bcadd(
+                $amounts[$date][$value->type] ?? '0',
+                $value->quantity,
+                self::SCALE,
+            );
+        }
+        ksort($amounts);
+
+        return $amounts;
+    }
+
+    private function workingDates(CarbonImmutable $month): array
+    {
+        $start = $month->startOfMonth();
+        $end = $month->endOfMonth();
+        $holidays = A3Holiday::whereBetween('date', [$start->format('Y-m-d'), $end->format('Y-m-d')])
+            ->pluck('date')->map(fn ($date) => CarbonImmutable::parse($date)->format('Y-m-d'))->all();
+        $dates = [];
+        for ($date = $start; $date <= $end; $date = $date->addDay()) {
+            if (! $date->isWeekend() && ! in_array($date->format('Y-m-d'), $holidays, true)) {
+                $dates[] = $date;
+            }
+        }
+
+        return $dates;
+    }
+
+    private function planAllocation(?string $forecast, array $dates): array
+    {
+        if ($forecast === null) {
+            return array_fill_keys(array_map(fn ($date) => $date->format('Y-m-d'), $dates), null);
+        }
+        if ($dates === []) {
+            if (bccomp($forecast, '0', self::SCALE) !== 0) {
+                throw ValidationException::withMessages([
+                    'calendar' => 'Forecast tidak dapat dialokasikan karena bulan ini tidak memiliki hari kerja.',
+                ]);
+            }
+
+            return [];
+        }
+
+        $perDay = bcdiv($forecast, (string) count($dates), self::SCALE);
+        $allocated = '0';
+        $result = [];
+        foreach ($dates as $index => $date) {
+            $quantity = $index === count($dates) - 1
+                ? bcsub($forecast, $allocated, self::SCALE)
+                : $perDay;
+            $result[$date->format('Y-m-d')] = $quantity;
+            $allocated = bcadd($allocated, $quantity, self::SCALE);
+        }
+
+        return $result;
+    }
+
+    private function composeLine(array $source, A3ReportLine $line, array $dates): array
+    {
+        $stored = $line->dailyValues->keyBy(fn ($value) => $value->date->format('Y-m-d').'|'.$value->type);
+        $plan = $this->planAllocation($source['forecast'], $dates);
+        $beginning = $line->beginning_stock;
+        $scheduleCumulative = '0';
+        $receiptCumulative = '0';
+        $outCumulative = '0';
+        $planCumulative = '0';
+        $daily = [];
+        foreach ($dates as $date) {
+            $key = $date->format('Y-m-d');
+            $scheduleEntry = $stored->get($key.'|schedule_receipt');
+            $receiptEntry = $stored->get($key.'|actual_receipt');
+            $outEntry = $stored->get($key.'|actual_out');
+            $schedule = $scheduleEntry?->quantity ?? '0.000000';
+            $receipt = $receiptEntry?->quantity ?? '0.000000';
+            $out = $outEntry?->quantity ?? '0.000000';
+            $scheduleCumulative = bcadd($scheduleCumulative, $schedule, self::SCALE);
+            $receiptCumulative = bcadd($receiptCumulative, $receipt, self::SCALE);
+            $outCumulative = bcadd($outCumulative, $out, self::SCALE);
+            if ($plan[$key] !== null) {
+                $planCumulative = bcadd($planCumulative, $plan[$key], self::SCALE);
+            }
+            $daily[$key] = [
+                'schedule_receipt' => $schedule,
+                'actual_receipt' => $receipt,
+                'actual_out' => $out,
+                'outstanding_receipt' => bcsub($scheduleCumulative, $receiptCumulative, self::SCALE),
+                'plan_use' => $plan[$key],
+                'simulated_stock' => $beginning === null || $plan[$key] === null
+                    ? null
+                    : bcsub(bcadd($beginning, $scheduleCumulative, self::SCALE), $planCumulative, self::SCALE),
+                'actual_stock' => $beginning === null
+                    ? null
+                    : bcsub(bcadd($beginning, $receiptCumulative, self::SCALE), $outCumulative, self::SCALE),
+                'entries' => [
+                    'schedule_receipt' => $scheduleEntry,
+                    'actual_receipt' => $receiptEntry,
+                    'actual_out' => $outEntry,
+                ],
+            ];
+        }
+        $lastDay = $daily ? end($daily) : null;
+        $status = $this->stockStatus($lastDay['actual_stock'] ?? null, $line->minimum_stock, $line->snp);
+
+        return [
+            'line' => $line,
+            'source' => $source,
+            'daily' => $daily,
+            'totals' => [
+                'schedule_receipt' => $scheduleCumulative,
+                'actual_receipt' => $receiptCumulative,
+                'outstanding_receipt' => $lastDay['outstanding_receipt'] ?? '0.000000',
+                'plan_use' => $source['forecast'] ?? null,
+                'actual_out' => $outCumulative,
+                'simulated_stock' => $lastDay['simulated_stock'] ?? $beginning,
+                'actual_stock' => $lastDay['actual_stock'] ?? $beginning,
+            ],
+            'status' => $status,
+            'can_set_beginning' => ! $this->previousStock(
+                CarbonImmutable::parse($line->report->month)->format('Y-m-d'),
+                $line->material_key,
+            )['found'],
+        ];
+    }
+
+    private function stockStatus(?string $stock, ?string $minimum, ?string $snp): string
+    {
+        if ($stock === null || $minimum === null) {
+            return 'empty';
+        }
+        if (bccomp($stock, $minimum, self::SCALE) <= 0) {
+            return 'low';
+        }
+        $buffer = $snp !== null && bccomp($snp, '0', self::SCALE) > 0 ? $snp : '0';
+
+        return bccomp($stock, bcadd($minimum, $buffer, self::SCALE), self::SCALE) <= 0 ? 'near' : 'ok';
+    }
+
+    private function reportPeriod(A3Report $report): PlanningPeriod
+    {
+        return PlanningPeriod::whereDate('month', $report->month->format('Y-m-d'))->firstOrFail();
+    }
+
+    private function lockReport(A3Report $report, array $data): A3Report
+    {
+        $planning = PlanningState::lockForUpdate()->findOrFail(1);
+        $locked = A3Report::lockForUpdate()->findOrFail($report->id);
+        if ($planning->revision !== (int) $data['planning_revision'] ||
+            $locked->revision !== (int) $data['revision']) {
+            throw ValidationException::withMessages([
+                'revision' => 'Data berubah sejak halaman dibuka. Muat ulang sebelum menyimpan.',
+            ]);
+        }
+
+        return $locked;
+    }
+
+    private function assertActiveLine(A3Report $report, int $lineId): A3ReportLine
+    {
+        $line = $report->lines()->whereKey($lineId)->firstOrFail();
+        $active = $this->calculations->rows($this->reportPeriod($report))
+            ->contains(fn ($row) => $row['material_key'] === $line->material_key);
+        if (! $active) {
+            throw ValidationException::withMessages([
+                'line_id' => 'Material tidak lagi tersedia pada BOM IMPORT aktif.',
+            ]);
+        }
+
+        return $line;
+    }
+
+    public function saveMaterialSettings(A3Report $report, array $data): void
+    {
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
+            $report = $this->lockReport($report, $data);
+            $line = $this->assertActiveLine($report, (int) $data['line_id']);
+            $before = $line->toArray();
+            foreach (['minimum_stock', 'maximum_stock'] as $field) {
+                $line->{$field} = $this->decimal($data[$field] ?? null);
+            }
+            $line->address = $data['address'] ?? null;
+            if (array_key_exists('beginning_stock', $data)) {
+                if ($this->previousStock($report->month->format('Y-m-d'), $line->material_key)['found']) {
+                    throw ValidationException::withMessages([
+                        'beginning_stock' => 'Beginning stock berasal dari actual stock bulan sebelumnya dan tidak dapat diubah.',
+                    ]);
+                }
+                $line->beginning_stock = $this->decimal($data['beginning_stock']);
+            }
+            if ($line->minimum_stock !== null && $line->maximum_stock !== null &&
+                bccomp($line->minimum_stock, $line->maximum_stock, self::SCALE) > 0) {
+                throw ValidationException::withMessages([
+                    'maximum_stock' => 'MAX harus lebih besar atau sama dengan MIN.',
+                ]);
+            }
+            $line->save();
+            $report->increment('revision');
+            $this->audit->record('a3.material.settings', $line, $before, $line->fresh()->toArray());
+            if (array_key_exists('beginning_stock', $data)) {
+                $this->refreshFutureBeginnings($line);
+            }
+        }, 3));
+    }
+
+    public function saveDailyValue(A3Report $report, array $data): void
+    {
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
+            $report = $this->lockReport($report, $data);
+            $line = $this->assertActiveLine($report, (int) $data['line_id']);
+            $date = CarbonImmutable::parse($data['date']);
+            if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
+                throw ValidationException::withMessages([
+                    'date' => 'Pilih hari kerja dalam bulan laporan.',
+                ]);
+            }
+            $quantity = $this->decimal($data['quantity']) ?? '0.000000';
+            $value = A3DailyValue::where('a3_report_line_id', $line->id)
+                ->whereDate('date', $date->format('Y-m-d'))->where('type', $data['type'])
+                ->lockForUpdate()->first();
+            $before = $value?->toArray();
+            $value ??= new A3DailyValue([
+                'a3_report_line_id' => $line->id,
+                'date' => $date->format('Y-m-d'),
+                'type' => $data['type'],
+                'created_by' => auth()->id(),
+            ]);
+            $value->fill([
+                'quantity' => $quantity,
+                'reference' => $data['reference'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ])->save();
+            if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
+                $this->assertNonNegativeActualStock($line);
+            }
+            $report->increment('revision');
+            $this->audit->record('a3.daily.'.$data['type'], $value, $before, $value->fresh()->toArray());
+            if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
+                $this->refreshFutureBeginnings($line);
+            }
+        }, 3));
+    }
+
+    private function isWorkingDate(CarbonImmutable $date): bool
+    {
+        return ! $date->isWeekend() && ! A3Holiday::whereDate('date', $date->format('Y-m-d'))->exists();
+    }
+
+    private function assertNonNegativeActualStock(A3ReportLine $line): void
+    {
+        $month = CarbonImmutable::parse($line->report->month);
+        $days = $this->actualAmounts(
+            $line,
+            $month->format('Y-m-d'),
+            $month->endOfMonth()->format('Y-m-d'),
+        );
+        $stock = $line->beginning_stock ?? '0';
+        foreach ($days as $date => $amounts) {
+            $stock = bcadd($stock, $amounts['actual_receipt'] ?? '0', self::SCALE);
+            $stock = bcsub($stock, $amounts['actual_out'] ?? '0', self::SCALE);
+            if (bccomp($stock, '0', self::SCALE) < 0) {
+                throw ValidationException::withMessages([
+                    'quantity' => 'Transaksi membuat actual stock negatif pada '.$date.'.',
+                ]);
+            }
+        }
+    }
+
+    private function refreshFutureBeginnings(A3ReportLine $line): void
+    {
+        $month = CarbonImmutable::parse($line->report->month)->format('Y-m-d');
+        $futureLines = A3ReportLine::query()->where('material_key', $line->material_key)
+            ->whereHas('report', fn ($query) => $query->where('month', '>', $month))
+            ->with('report')->get()->sortBy(fn ($item) => $item->report->month->format('Y-m-d'));
+        foreach ($futureLines as $futureLine) {
+            $previous = $this->previousStock($futureLine->report->month->format('Y-m-d'), $line->material_key);
+            if (! $previous['found'] || $futureLine->beginning_stock === $previous['quantity']) {
+                continue;
+            }
+            $before = $futureLine->toArray();
+            $futureLine->beginning_stock = $previous['quantity'];
+            $futureLine->save();
+            $futureLine->report->increment('revision');
+            $this->audit->record(
+                'a3.beginning_stock.rollover',
+                $futureLine,
+                $before,
+                $futureLine->fresh()->toArray(),
+            );
+        }
+    }
+
+    public function storeHoliday(A3Report $report, array $data): void
+    {
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
+            $report = $this->lockReport($report, $data);
+            $date = CarbonImmutable::parse($data['date']);
+            if ($date->format('Y-m') !== $report->month->format('Y-m') || $date->isWeekend()) {
+                throw ValidationException::withMessages([
+                    'date' => 'Pilih tanggal hari kerja dalam bulan laporan.',
+                ]);
+            }
+            if (A3Holiday::whereDate('date', $date->format('Y-m-d'))->exists()) {
+                throw ValidationException::withMessages([
+                    'date' => 'Hari libur tersebut sudah terdaftar.',
+                ]);
+            }
+            $holidays = A3Holiday::whereBetween('date', [
+                $date->startOfMonth()->format('Y-m-d'),
+                $date->endOfMonth()->format('Y-m-d'),
+            ])->pluck('date')->map(fn ($item) => CarbonImmutable::parse($item)->format('Y-m-d'))->all();
+            $holidays[] = $date->format('Y-m-d');
+            $remaining = 0;
+            for ($day = $date->startOfMonth(); $day <= $date->endOfMonth(); $day = $day->addDay()) {
+                if (! $day->isWeekend() && ! in_array($day->format('Y-m-d'), $holidays, true)) {
+                    $remaining++;
+                }
+            }
+            if ($remaining === 0) {
+                throw ValidationException::withMessages([
+                    'date' => 'Kalender A3 harus menyisakan minimal satu hari kerja.',
+                ]);
+            }
+            $holiday = A3Holiday::create([
+                'date' => $date->format('Y-m-d'),
+                'name' => $data['name'],
+                'created_by' => auth()->id(),
+            ]);
+            $report->increment('revision');
+            $this->audit->record('a3.calendar.holiday.create', $holiday, null, $holiday->toArray());
+        }, 3));
+    }
+
+    public function deleteHoliday(A3Report $report, A3Holiday $holiday, array $data): void
+    {
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $holiday, $data) {
+            $report = $this->lockReport($report, $data);
+            if ($holiday->date->format('Y-m') !== $report->month->format('Y-m')) {
+                throw ValidationException::withMessages([
+                    'holiday' => 'Hari libur tidak termasuk bulan laporan ini.',
+                ]);
+            }
+            $before = $holiday->toArray();
+            $holiday->delete();
+            $report->increment('revision');
+            $this->audit->record('a3.calendar.holiday.delete', $holiday, $before, null);
+        }, 3));
+    }
+
+    private function decimal(mixed $value): ?string
+    {
+        return $value === null || $value === '' ? null : bcadd(str_replace(',', '.', (string) $value), '0', self::SCALE);
+    }
+}

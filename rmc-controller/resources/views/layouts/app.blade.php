@@ -39,7 +39,7 @@
                         [
                             ['calculation-local.index', 'import.view', 'calculator', 'Calculation Local'],
                             ['calculation-import.index', 'import.view', 'globe2', 'Calculation Import'],
-                            ['import-stock.index', 'import.view', 'box-seam', 'Transaksi Stok IMPORT'],
+                            ['a3-report.index', 'import.view', 'table', 'A3 Report'],
                         ],
                     ],
                     [

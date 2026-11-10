@@ -149,16 +149,18 @@ try {
     $initial = $http('GET', '/sales-orders/create', ['base_month' => '2026-12', 'end_month' => '2027-02']);
     $check($initial->getStatusCode() === 200 && str_contains($initial->getContent(), 'quantities[2027-01-01]'), 'Manual input must work before the first period exists.');
     $check(PlanningPeriod::count() === 0, 'Opening an input form must not create periods.');
-    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/calculation-import/input-level', '/import-stock', '/import-stock/history', '/import-stock/create', '/imports/so', '/imports/bom'] as $uri) {
+    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/calculation-import/input-level', '/a3-report', '/imports/so', '/imports/bom'] as $uri) {
         $page = $http('GET', $uri);
-        $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="planning_cycle_id"') && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Empty-state page renders without cycle controls: '.$uri);
+        $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="planning_cycle_id"') && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Empty-state page renders without cycle controls: '.$uri.' (HTTP '.$page->getStatusCode().') '.substr(strip_tags($page->getContent()), 0, 250));
     }
     foreach (['import_calculation_openings', 'import_calculation_targets', 'import_calculation_state',
-        'stock_movements', 'stock_accounts'] as $removedTable) {
+        'stock_movements', 'stock_accounts', 'import_stock_accounts', 'import_stock_movements'] as $removedTable) {
         $check(! Schema::hasTable($removedTable), 'Removed modules must not create database tables: '.$removedTable);
     }
     foreach ([
         ['GET', '/calculation-import/targets'],
+        ['GET', '/import-stock'], ['GET', '/import-stock/history'],
+        ['GET', '/import-stock/create'],
         ['GET', '/stock-transactions'], ['GET', '/stock-transactions?export=1'],
         ['GET', '/stock-transactions/create'], ['GET', '/stock-transactions/opening/create'],
         ['POST', '/stock-transactions'], ['POST', '/stock-transactions/opening'],

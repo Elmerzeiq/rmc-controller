@@ -3,6 +3,7 @@
 use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Services\A3ReportService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
@@ -77,6 +78,16 @@ try {
         'Shared ERP/UNIT has one stock row with complete customer part and supplier metadata.');
     $check($ci->rows($ciDec, 'CI-UNUSED')->first()['forecast'] === null &&
         $ci->rows($ciDec, 'CI-UNUSED')->first()['fg_count'] === 0, 'IMPORT material without SO remains visible with unknown forecast and zero FG.');
+    $a3Source = app(A3ReportService::class)->report($ciDec);
+    $a3Pcs = $a3Source['rows']->firstWhere('line.material_key', $ciKey);
+    $check($a3Source['rows']->count() === 3 && $a3Pcs['line']->part_no_erp === '000-CI-MAT' &&
+        $a3Pcs['line']->part_name === 'CI material' && $a3Pcs['line']->unit === 'PCS' &&
+        $a3Pcs['line']->snp === '25.000000' && $a3Pcs['line']->plan_production === 2 &&
+        $a3Pcs['line']->forecast_usage === '110.000000',
+        'A3 snapshots material, production count and forecast directly from active BOM/Calculation Import: '.
+        json_encode($a3Pcs['line']->only([
+            'part_no_erp', 'part_name', 'unit', 'snp', 'plan_production', 'forecast_usage',
+        ])));
     $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 200,
         'Managers can open manual stock and target inputs.');
     $initialCiForm = $ciXpath($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id]));
@@ -152,7 +163,6 @@ try {
     }
     require __DIR__.'/calculation-import-level.php';
     require __DIR__.'/calculation-import-edge-cases.php';
-    require __DIR__.'/import-stock.php';
 } finally {
     DB::rollBack();
     auth()->guard('web')->setUser($user->fresh());

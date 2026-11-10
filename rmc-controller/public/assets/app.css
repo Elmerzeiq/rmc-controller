@@ -821,3 +821,67 @@ fieldset:disabled .upload-zone {
     .ci-table-scroll .table .ci-material { min-width: 125px; max-width: 150px; }
     .ci-form-heading { padding: 18px; }
 }
+.a3-report-card { overflow: hidden; }
+.a3-report-card > .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 15px 20px;
+    font-size: 0.78rem;
+}
+.a3-table-scroll {
+    max-height: 72vh;
+    overflow: auto;
+    scrollbar-color: #a8c1ce #f1f5f8;
+    scrollbar-width: thin;
+}
+.a3-table {
+    width: max-content;
+    min-width: 100%;
+    font-size: 0.69rem;
+}
+.a3-table th,
+.a3-table td { min-width: 82px; padding: 7px 8px; }
+.a3-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: #eaf0f6;
+    color: #435b72;
+    font-size: 0.6rem;
+    white-space: nowrap;
+}
+.a3-table thead .a3-day-heading { min-width: 66px; }
+.a3-day-heading small { display: block; color: #8091a2; font-size: 0.54rem; }
+.a3-static-cell { min-width: 100px; vertical-align: top !important; background: #fff; }
+.a3-static-cell.wrap { min-width: 170px; max-width: 230px; white-space: pre-line; overflow-wrap: anywhere; }
+.a3-control-label { min-width: 140px; background: #f7f9fc; font-weight: 600; white-space: nowrap; }
+.a3-day-cell { min-width: 76px; white-space: nowrap; }
+.a3-material-start th,
+.a3-material-start td { border-top-width: 2px; border-top-color: #b7c8d6; }
+.a3-value-button {
+    width: 100%;
+    padding: 2px 3px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #176f7e;
+    text-align: right;
+    font: inherit;
+}
+.a3-value-button:hover,
+.a3-value-button:focus-visible { background: #e7f4f6; outline: 1px solid #8fc5cb; }
+.a3-stock-indicator { display: inline-block; padding: 4px 7px; border-radius: 6px; font-size: 0.62rem; font-weight: 700; }
+.a3-stock-low { color: #8d2932 !important; background: #fce4e5 !important; }
+.a3-stock-near { color: #805a0b !important; background: #fff1ca !important; }
+.a3-stock-ok { color: #17664d !important; background: #dcefe5 !important; }
+.a3-stock-empty { color: #7d8b9b !important; background: #e9eef3 !important; }
+.a3-dot-near { background: #d6a52e; }
+.a3-legend .ci-dot-low { background: #bc303e; }
+.a3-legend { font-size: 0.7rem; }
+.a3-legend span { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 575px) {
+    .a3-table-scroll { max-height: 65vh; }
+    .a3-report-card > .card-header { padding: 13px 15px; }
+}
