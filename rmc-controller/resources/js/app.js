@@ -14,6 +14,80 @@ overlay?.addEventListener('click', closeSidebar);
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeSidebar();
 });
+
+function parseBomPrice(value) {
+    const cleaned = value.replace(/[^\d.,]/g, '');
+    const decimalIndex = cleaned.lastIndexOf(',');
+    const integer = (decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex))
+        .replace(/\D/g, '')
+        .replace(/^0+(?=\d)/, '')
+        .slice(0, 12);
+    const fraction = decimalIndex === -1 ? '' : cleaned.slice(decimalIndex + 1).replace(/\D/g, '').slice(0, 6);
+
+    return { integer: integer || '0', fraction, hasDecimal: decimalIndex !== -1 };
+}
+
+function formatBomPrice(value, trimFraction = false) {
+    const { integer, fraction, hasDecimal } = parseBomPrice(value);
+    const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const displayedFraction = trimFraction ? fraction.replace(/0+$/, '') : fraction;
+
+    return grouped + (displayedFraction ? `,${displayedFraction}` : hasDecimal && !trimFraction ? ',' : '');
+}
+
+document.querySelectorAll('input[data-bom-price]').forEach((input) => {
+    const initial = input.value.trim();
+    const decimal = initial.match(/^(\d+)\.(\d{1,6})$/);
+    input.value = formatBomPrice(decimal ? `${decimal[1]},${decimal[2]}` : initial, true);
+    input.addEventListener('keydown', (event) => {
+        if (event.key === '.') {
+            event.preventDefault();
+            input.setRangeText(',', input.selectionStart, input.selectionEnd, 'end');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (event.key.length === 1 && !/[\d,]/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('paste', (event) => {
+        event.preventDefault();
+        const pasted = event.clipboardData.getData('text').trim();
+        let normalized = pasted;
+        if (pasted.includes(',')) {
+            normalized = pasted.replace(/\./g, '');
+        } else if (/^\d+\.\d{1,6}$/.test(pasted)) {
+            const decimalIndex = pasted.lastIndexOf('.');
+            normalized = `${pasted.slice(0, decimalIndex)},${pasted.slice(decimalIndex + 1)}`;
+        } else {
+            normalized = pasted.replace(/\./g, '');
+        }
+        input.setRangeText(normalized, input.selectionStart, input.selectionEnd, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', () => {
+        const caret = input.selectionStart ?? input.value.length;
+        const digitsBeforeCaret = input.value.slice(0, caret).replace(/\D/g, '').length;
+        const decimalBeforeCaret = input.value.slice(0, caret).includes(',');
+        input.value = formatBomPrice(input.value);
+
+        let nextCaret = 0;
+        let digitsSeen = 0;
+        while (nextCaret < input.value.length && digitsSeen < digitsBeforeCaret) {
+            if (/\d/.test(input.value[nextCaret])) digitsSeen++;
+            nextCaret++;
+        }
+        if (decimalBeforeCaret && input.value[nextCaret] === ',') nextCaret++;
+        input.setSelectionRange(nextCaret, nextCaret);
+    });
+});
+
+document.addEventListener('submit', (event) => {
+    if (!(event.target instanceof HTMLFormElement)) return;
+    const price = event.target.querySelector('input[data-bom-price]');
+    if (!price) return;
+    const { integer, fraction } = parseBomPrice(price.value);
+    price.value = integer + (fraction ? `.${fraction}` : '');
+});
+
 let confirmedForm = null;
 const modalEl = document.getElementById('confirmModal');
 document.addEventListener('submit', (e) => {

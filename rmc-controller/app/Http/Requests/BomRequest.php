@@ -43,8 +43,17 @@ class BomRequest extends BaseRequest
         }
         foreach (['snp', 'use', 'rasio_ng', 'price'] as $field) {
             if ($this->has($field)) {
+                $value = $this->input($field);
+                if ($field === 'price' && is_string($value)) {
+                    $value = trim($value);
+                    if (str_contains($value, ',') && preg_match('/^\d{1,3}(?:\.\d{3})+,\d{1,6}$/D', $value)) {
+                        $value = str_replace('.', '', $value);
+                    } elseif (preg_match('/^\d{1,3}(?:\.\d{3}){2,}$/D', $value)) {
+                        $value = str_replace('.', '', $value);
+                    }
+                }
                 $this->merge([
-                    $field => app(ImportValidationService::class)->normalizeDecimal($this->input($field), true),
+                    $field => app(ImportValidationService::class)->normalizeDecimal($value, true),
                 ]);
             }
         }

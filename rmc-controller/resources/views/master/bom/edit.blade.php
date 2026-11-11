@@ -128,9 +128,11 @@
                         label="HARGA"
                         :value="$bom->price"
                         inputmode="decimal"
-                        pattern="[0-9]+([.,][0-9]{1,6})?"
-                        placeholder="1500,00"
-                        help="Rupiah per UNIT. Tanpa pemisah ribuan; desimal boleh koma atau titik."
+                        pattern="([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]{1,6})?"
+                        maxlength="24"
+                        data-bom-price
+                        placeholder="1.500,00"
+                        help="Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka."
                     />
                 </div>
 
