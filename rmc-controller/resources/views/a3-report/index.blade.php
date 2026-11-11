@@ -40,22 +40,41 @@
     <div class="card mb-4">
         <form method="GET" action="{{ route('a3-report.index') }}" class="filter-bar border-0">
             <div>
-                <label class="form-label" for="period">Bulan laporan</label>
-                <select class="form-select" name="period" id="period" @disabled($periods->isEmpty())>
-                    @forelse ($periods as $option)
-                        <option value="{{ $option->id }}" @selected($period?->id === $option->id)>
-                            {{ $option->month->translatedFormat('F Y') }}
-                        </option>
-                    @empty
-                        <option value="">Belum ada bulan forecast</option>
-                    @endforelse
-                </select>
+                <label class="form-label" for="date_from">Tanggal dari</label>
+                <input class="form-control" type="date" name="date_from" id="date_from" value="{{ $dateFrom }}"
+                    min="{{ $periods->first()?->month->startOfMonth()->format('Y-m-d') }}" max="{{ $periods->last()?->month->endOfMonth()->format('Y-m-d') }}"
+                    @disabled(! $period) required />
+            </div>
+            <div>
+                <label class="form-label" for="date_to">Tanggal sampai</label>
+                <input class="form-control" type="date" name="date_to" id="date_to" value="{{ $dateTo }}"
+                    min="{{ $period?->month->startOfMonth()->format('Y-m-d') }}" max="{{ $period?->month->endOfMonth()->format('Y-m-d') }}"
+                    @disabled(! $period) required />
             </div>
             <button class="btn btn-primary" type="submit" @disabled($periods->isEmpty())>
                 <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
             </button>
         </form>
     </div>
+    <script>
+        const dateFrom = document.getElementById('date_from');
+        const dateTo = document.getElementById('date_to');
+        const syncDateRange = () => {
+            if (!dateFrom?.value || !dateTo) {
+                return;
+            }
+            const [year, month] = dateFrom.value.split('-').map(Number);
+            const monthStart = `${dateFrom.value.slice(0, 7)}-01`;
+            const monthEnd = `${dateFrom.value.slice(0, 7)}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+            dateTo.min = monthStart;
+            dateTo.max = monthEnd;
+            if (dateTo.value < monthStart || dateTo.value > monthEnd) {
+                dateTo.value = monthEnd;
+            }
+        };
+        dateFrom?.addEventListener('change', syncDateRange);
+        syncDateRange();
+    </script>
     @if (! $period)
         <x-alert type="info">Belum ada bulan forecast. Tambahkan atau impor data SO terlebih dahulu melalui Calculation Import.</x-alert>
     @else
@@ -64,11 +83,16 @@
             <div>
                 <div class="ci-eyebrow">A3 REPORT</div>
                 <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
-                <p>{{ $data['rows']->count() }} material · {{ count($data['dates']) }} hari kerja · Beginning Stock bulan berikutnya mengikuti Actual Stock akhir bulan ini.</p>
+                <p>{{ $data['rows']->count() }} material · {{ count($data['dates']) }} tanggal ditampilkan · {{ $data['displayed_working_days'] }} hari kerja · Beginning Stock bulan berikutnya mengikuti Actual Stock akhir bulan ini.</p>
             </div>
             <span class="ci-source-badge">BOM IMPORT AKTIF</span>
         </div>
-        
+        <div class="d-flex flex-wrap gap-3 align-items-center mb-3 a3-legend">
+            <span><i class="a3-day-legend-swatch a3-day-legend-working" aria-hidden="true"></i>Biru: hari kerja</span>
+            <span><i class="a3-day-legend-swatch a3-day-legend-holiday" aria-hidden="true"></i>Merah: akhir pekan / libur custom</span>
+            <span class="text-secondary">Tanggal merah tidak dapat diinput. Hari libur nasional dapat ditambahkan sebagai hari libur custom.</span>
+        </div>
+
         @if ($data['holidays']->isNotEmpty())
             <div class="card mb-3">
                 <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
@@ -77,7 +101,7 @@
                         <span class="badge text-bg-light border">
                             {{ $holiday->date->format('d-m') }} · {{ $holiday->name }}
                             @can('import.manage')
-                                <form method="POST" action="{{ route('a3-report.holidays.destroy', [$data['report'], $holiday]) }}" class="d-inline">
+                                <form method="POST" action="{{ route('a3-report.holidays.destroy', [$data['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}" class="d-inline">
                                     @csrf
                                     @method('DELETE')
                                     <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
@@ -113,7 +137,15 @@
                             <th scope="col">CONTROL</th>
                             <th scope="col" class="numeric">TOTAL</th>
                             @foreach ($data['dates'] as $date)
-                                <th scope="col" class="text-center a3-day-heading" title="{{ $date->translatedFormat('l, d F Y') }}">
+                                @php
+                                    $dayStatus = $data['calendar'][$date->format('Y-m-d')];
+                                @endphp
+                                <th scope="col" @class([
+                                    'text-center',
+                                    'a3-day-heading',
+                                    'a3-day-working' => $dayStatus['is_working'],
+                                    'a3-day-holiday' => ! $dayStatus['is_working'],
+                                ]) title="{{ $date->translatedFormat('l, d F Y') }} · {{ $dayStatus['name'] ?? 'Hari kerja' }}">
                                     {{ $date->format('d') }}<small>{{ $date->format('D') }}</small>
                                 </th>
                             @endforeach
@@ -141,7 +173,7 @@
                                         <td rowspan="7" class="a3-static-cell">
                                             {{ $line->address ?: '—' }}
                                         </td>
-                                        <td rowspan="7" class="code fw-semibold a3-static-cell">{{ $line->part_no_erp }}</td>
+                                        <td rowspan="7" class="code fw-semibold a3-static-cell a3-part-erp">{{ $line->part_no_erp }}</td>
                                         <td rowspan="7" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
                                         <td rowspan="7" class="wrap a3-static-cell">
                                             {{ $line->part_name ?: '—' }}
@@ -172,9 +204,10 @@
                                         @php
                                             $dateKey = $date->format('Y-m-d');
                                             $day = $row['daily'][$dateKey];
+                                            $dayStatus = $data['calendar'][$dateKey];
                                             $entry = $day['entries'][$type] ?? null;
                                             $value = $day[$type] ?? null;
-                                            $isEditable = in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true);
+                                            $isEditable = $dayStatus['is_working'] && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true);
                                             $dailyStockClass = '';
                                             if ($type === 'actual_stock' && $day['actual_stock'] !== null && $line->minimum_stock !== null) {
                                                 $stockBuffer = $line->snp !== null && bccomp($line->snp, '0', 6) > 0
@@ -187,7 +220,13 @@
                                                         : '');
                                             }
                                         @endphp
-                                        <td class="numeric a3-day-cell {{ $dailyStockClass }}">
+                                        <td @class([
+                                            'numeric',
+                                            'a3-day-cell',
+                                            'a3-day-working' => $dayStatus['is_working'],
+                                            'a3-day-holiday' => ! $dayStatus['is_working'],
+                                            $dailyStockClass,
+                                        ])>
                                             @if ($isEditable)
                                                 @can('import.manage')
                                                     <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3DailyModal"
@@ -220,7 +259,7 @@
         @can('import.manage')
             <div class="modal fade" id="a3DailyModal" tabindex="-1" aria-labelledby="a3DailyTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', $data['report']) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
@@ -248,7 +287,7 @@
             </div>
             <div class="modal fade" id="a3MaterialModal" tabindex="-1" aria-labelledby="a3MaterialTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', $data['report']) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
@@ -275,7 +314,7 @@
             </div>
             <div class="modal fade" id="a3HolidayModal" tabindex="-1" aria-labelledby="a3HolidayTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', $data['report']) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />

@@ -97,7 +97,10 @@ try {
     $row = $january['rows']->first();
     $check($row['line']->beginning_stock === null && $row['can_set_beginning'],
         'The first A3 report requires a manual beginning stock.');
-    $check(count($january['dates']) === 21, 'A3 dates exclude Saturdays and Sundays.');
+    $check(count($january['dates']) === 31 && $january['working_dates'] === 21 &&
+        ! $january['calendar']['2027-01-02']['is_working'] &&
+        $january['calendar']['2027-01-02']['name'] === 'Akhir pekan',
+        'A3 shows every calendar date and identifies weekends as non-working days.');
     $planTotal = '0.000000';
     foreach ($row['daily'] as $day) {
         $planTotal = bcadd($planTotal, $day['plan_use'], 6);
@@ -186,8 +189,32 @@ try {
         'name' => 'Custom holiday',
     ]);
     $updated = $service->report($jan);
-    $check(! in_array('2027-01-06', array_map(fn ($date) => $date->format('Y-m-d'), $updated['dates']), true),
-        'Custom holidays are excluded from the A3 calendar.');
+    $check(in_array('2027-01-06', array_map(fn ($date) => $date->format('Y-m-d'), $updated['dates']), true) &&
+        ! $updated['calendar']['2027-01-06']['is_working'] &&
+        $updated['calendar']['2027-01-06']['name'] === 'Custom holiday',
+        'Custom holidays stay visible in the A3 calendar as non-working dates.');
+    $reject(fn () => $service->storeHoliday($report->fresh(), [
+        'revision' => $report->fresh()->revision,
+        'planning_revision' => $planningRevision,
+        'date' => '2027-01-04',
+        'name' => 'Holiday with existing input',
+    ]), 'A date with existing daily transactions cannot be changed into a holiday.');
+    $reject(fn () => $service->saveDailyValue($report->fresh(), [
+        'revision' => $report->fresh()->revision,
+        'planning_revision' => $planningRevision,
+        'line_id' => $row['line']->id,
+        'date' => '2027-01-06',
+        'type' => 'actual_receipt',
+        'quantity' => '1',
+    ]), 'Daily transactions on a custom holiday must be rejected.');
+    $reject(fn () => $service->saveDailyValue($report->fresh(), [
+        'revision' => $report->fresh()->revision,
+        'planning_revision' => $planningRevision,
+        'line_id' => $row['line']->id,
+        'date' => '2027-01-02',
+        'type' => 'actual_receipt',
+        'quantity' => '1',
+    ]), 'Daily transactions on weekends must be rejected.');
     $planTotal = '0.000000';
     foreach ($updated['rows']->first()['daily'] as $day) {
         $planTotal = bcadd($planTotal, $day['plan_use'], 6);
@@ -228,7 +255,40 @@ try {
     };
     $page = $http('GET', '/a3-report?period='.$jan->id);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Schedule Receipt') &&
-        str_contains($page->getContent(), 'Actual Stock'), 'A3 report page renders the daily control table.');
+        str_contains($page->getContent(), 'Actual Stock') && ! str_contains($page->getContent(), 'name="period"') &&
+        str_contains($page->getContent(), 'name="date_from"') &&
+        str_contains($page->getContent(), 'name="date_to"') && str_contains($page->getContent(), 'a3-day-holiday'),
+        'A3 report page renders only the date range filter and the colored calendar.');
+    $filteredPage = $http('GET', '/a3-report?period='.$jan->id.'&date_from=2027-01-04&date_to=2027-01-08');
+    $filteredDom = new DOMDocument;
+    @$filteredDom->loadHTML('<?xml encoding="utf-8" ?>'.$filteredPage->getContent());
+    $filteredXpath = new DOMXPath($filteredDom);
+    $check($filteredPage->getStatusCode() === 200 &&
+        $filteredXpath->query('//th[contains(@class,"a3-day-heading")]')->length === 5 &&
+        $filteredXpath->query('//button[@data-date="2027-01-06"]')->length === 0 &&
+        $filteredXpath->query('//button[@data-date="2027-01-07"]')->length > 0,
+        'Date filtering shows the inclusive range, disables custom holiday input and keeps workday input enabled.');
+    $februaryPage = $http('GET', '/a3-report?date_from=2027-02-01&date_to=2027-02-28');
+    $februaryDom = new DOMDocument;
+    @$februaryDom->loadHTML('<?xml encoding="utf-8" ?>'.$februaryPage->getContent());
+    $februaryXpath = new DOMXPath($februaryDom);
+    $februaryReport = A3Report::whereDate('month', '2027-02-01')->firstOrFail();
+    $check($februaryPage->getStatusCode() === 200 &&
+        $februaryXpath->query('//input[@name="date_from" and @value="2027-02-01"]')->length === 1 &&
+        $februaryXpath->query('//input[@name="date_to" and @value="2027-02-28"]')->length === 1 &&
+        str_contains($februaryPage->getContent(), '/a3-report/'.$februaryReport->id.'/daily-values'),
+        'Selecting a date range in another month automatically opens that month report without a month filter.');
+    $fullCalendarDom = new DOMDocument;
+    @$fullCalendarDom->loadHTML('<?xml encoding="utf-8" ?>'.$page->getContent());
+    $fullCalendarXpath = new DOMXPath($fullCalendarDom);
+    $check($fullCalendarXpath->query('//th[contains(@class,"a3-day-heading")]')->length === 31 &&
+        $fullCalendarXpath->query('//th[contains(@class,"a3-day-heading") and contains(@class,"a3-day-working")]')->length === 20 &&
+        $fullCalendarXpath->query('//th[contains(@class,"a3-day-heading") and contains(@class,"a3-day-holiday")]')->length === 11 &&
+        $fullCalendarXpath->query('//button[@data-date="2027-01-02"]')->length === 0,
+        'The full calendar colors workdays blue, weekends/custom holidays red, and disables weekend input.');
+    $check($http('GET', '/a3-report?period='.$jan->id.'&date_from=2027-01-08&date_to=2027-01-04')->getStatusCode() === 422 &&
+        $http('GET', '/a3-report?date_from=2027-03-01&date_to=2027-03-02')->getStatusCode() === 422,
+        'Date filters reject reversed ranges and months without an A3 report.');
     $report = A3Report::whereDate('month', '2027-01-01')->firstOrFail();
     $line = $report->lines()->where('material_key', $key)->firstOrFail();
     $write = $http('POST', '/a3-report/'.$report->id.'/daily-values', [

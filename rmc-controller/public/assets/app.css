@@ -842,7 +842,7 @@ fieldset:disabled .upload-zone {
     font-size: 0.69rem;
 }
 .a3-table th,
-.a3-table td { min-width: 82px; padding: 7px 8px; }
+.a3-table td { min-width: 82px; padding: 7px 8px; text-align: center; vertical-align: middle; }
 .a3-table thead th {
     position: sticky;
     top: 0;
@@ -852,12 +852,18 @@ fieldset:disabled .upload-zone {
     font-size: 0.6rem;
     white-space: nowrap;
 }
-.a3-table thead .a3-day-heading { min-width: 66px; }
+.a3-table .a3-day-heading,
+.a3-table .a3-day-cell { min-width: 82px; text-align: center; }
 .a3-day-heading small { display: block; color: #8091a2; font-size: 0.54rem; }
-.a3-static-cell { min-width: 100px; vertical-align: top !important; background: #fff; }
+.a3-table .a3-day-working { background-color: #e4f2ff !important; }
+.a3-table .a3-day-holiday { background-color: #fde9ea !important; color: #8d2932 !important; }
+.a3-day-legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.a3-day-legend-working { background: #e4f2ff; border: 1px solid #9bc4e7; }
+.a3-day-legend-holiday { background: #fde9ea; border: 1px solid #e6a5a9; }
+.a3-static-cell { min-width: 100px; vertical-align: middle !important; background: #fff; }
 .a3-static-cell.wrap { min-width: 170px; max-width: 230px; white-space: pre-line; overflow-wrap: anywhere; }
 .a3-control-label { min-width: 140px; background: #f7f9fc; font-weight: 600; white-space: nowrap; }
-.a3-day-cell { min-width: 76px; white-space: nowrap; }
+.a3-day-cell { white-space: nowrap; }
 .a3-material-start th,
 .a3-material-start td { border-top-width: 2px; border-top-color: #b7c8d6; }
 .a3-value-button {
@@ -867,7 +873,7 @@ fieldset:disabled .upload-zone {
     border-radius: 4px;
     background: transparent;
     color: #176f7e;
-    text-align: right;
+    text-align: center;
     font: inherit;
 }
 .a3-value-button:hover,

@@ -82,21 +82,23 @@ class A3ReportService
             return $report->fresh();
         }, 3);
 
-        $dates = $this->workingDates($month);
+        $calendar = $this->calendarDates($month);
         $lines = $report->lines()->with('dailyValues')
             ->whereIn('material_key', $sourceRows->pluck('material_key'))->get()->keyBy('material_key');
         $holidays = A3Holiday::whereBetween('date', [$month->format('Y-m-d'), $month->endOfMonth()->format('Y-m-d')])
             ->orderBy('date')->get();
-        $rows = $sourceRows->map(function (array $source) use ($lines, $dates) {
+        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar) {
             $line = $lines->get($source['material_key']);
 
-            return $this->composeLine($source, $line, $dates);
+            return $this->composeLine($source, $line, $calendar['dates'], $calendar['working_dates']);
         });
 
         return [
             'report' => $report,
             'rows' => $rows,
-            'dates' => $dates,
+            'dates' => $calendar['dates'],
+            'calendar' => $calendar['days'],
+            'working_dates' => count($calendar['working_dates']),
             'holidays' => $holidays,
             'revision' => $report->revision,
             'planning_revision' => PlanningState::current()->revision,
@@ -189,20 +191,30 @@ class A3ReportService
         return $amounts;
     }
 
-    private function workingDates(CarbonImmutable $month): array
+    private function calendarDates(CarbonImmutable $month): array
     {
         $start = $month->startOfMonth();
         $end = $month->endOfMonth();
         $holidays = A3Holiday::whereBetween('date', [$start->format('Y-m-d'), $end->format('Y-m-d')])
-            ->pluck('date')->map(fn ($date) => CarbonImmutable::parse($date)->format('Y-m-d'))->all();
+            ->get(['date', 'name'])->keyBy(fn ($holiday) => $holiday->date->format('Y-m-d'));
         $dates = [];
+        $workingDates = [];
+        $days = [];
         for ($date = $start; $date <= $end; $date = $date->addDay()) {
-            if (! $date->isWeekend() && ! in_array($date->format('Y-m-d'), $holidays, true)) {
-                $dates[] = $date;
+            $key = $date->format('Y-m-d');
+            $holiday = $holidays->get($key);
+            $isWorking = ! $date->isWeekend() && ! $holiday;
+            $dates[] = $date;
+            if ($isWorking) {
+                $workingDates[] = $date;
             }
+            $days[$key] = [
+                'is_working' => $isWorking,
+                'name' => $holiday?->name ?? ($date->isWeekend() ? 'Akhir pekan' : null),
+            ];
         }
 
-        return $dates;
+        return ['dates' => $dates, 'working_dates' => $workingDates, 'days' => $days];
     }
 
     private function planAllocation(?string $forecast, array $dates): array
@@ -234,10 +246,10 @@ class A3ReportService
         return $result;
     }
 
-    private function composeLine(array $source, A3ReportLine $line, array $dates): array
+    private function composeLine(array $source, A3ReportLine $line, array $dates, array $workingDates): array
     {
         $stored = $line->dailyValues->keyBy(fn ($value) => $value->date->format('Y-m-d').'|'.$value->type);
-        $plan = $this->planAllocation($source['forecast'], $dates);
+        $plan = $this->planAllocation($source['forecast'], $workingDates);
         $beginning = $line->beginning_stock;
         $scheduleCumulative = '0';
         $receiptCumulative = '0';
@@ -252,19 +264,22 @@ class A3ReportService
             $schedule = $scheduleEntry?->quantity ?? '0.000000';
             $receipt = $receiptEntry?->quantity ?? '0.000000';
             $out = $outEntry?->quantity ?? '0.000000';
+            $planUse = array_key_exists($key, $plan)
+                ? $plan[$key]
+                : ($source['forecast'] === null ? null : '0.000000');
             $scheduleCumulative = bcadd($scheduleCumulative, $schedule, self::SCALE);
             $receiptCumulative = bcadd($receiptCumulative, $receipt, self::SCALE);
             $outCumulative = bcadd($outCumulative, $out, self::SCALE);
-            if ($plan[$key] !== null) {
-                $planCumulative = bcadd($planCumulative, $plan[$key], self::SCALE);
+            if ($planUse !== null) {
+                $planCumulative = bcadd($planCumulative, $planUse, self::SCALE);
             }
             $daily[$key] = [
                 'schedule_receipt' => $schedule,
                 'actual_receipt' => $receipt,
                 'actual_out' => $out,
                 'outstanding_receipt' => bcsub($scheduleCumulative, $receiptCumulative, self::SCALE),
-                'plan_use' => $plan[$key],
-                'simulated_stock' => $beginning === null || $plan[$key] === null
+                'plan_use' => $planUse,
+                'simulated_stock' => $beginning === null || $source['forecast'] === null
                     ? null
                     : bcsub(bcadd($beginning, $scheduleCumulative, self::SCALE), $planCumulative, self::SCALE),
                 'actual_stock' => $beginning === null
@@ -480,6 +495,11 @@ class A3ReportService
             if (A3Holiday::whereDate('date', $date->format('Y-m-d'))->exists()) {
                 throw ValidationException::withMessages([
                     'date' => 'Hari libur tersebut sudah terdaftar.',
+                ]);
+            }
+            if (A3DailyValue::whereDate('date', $date->format('Y-m-d'))->exists()) {
+                throw ValidationException::withMessages([
+                    'date' => 'Tanggal yang sudah memiliki transaksi harian tidak dapat dijadikan hari libur.',
                 ]);
             }
             $holidays = A3Holiday::whereBetween('date', [
