@@ -3,6 +3,21 @@
 @section('content')
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $formatInteger = static function (?string $value) use ($format): string {
+            if ($value === null) {
+                return $format(null);
+            }
+
+            [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
+            if (($fraction[0] ?? '0') >= '5') {
+                $whole = str_starts_with($whole, '-') ? bcsub($whole, '1', 0) : bcadd($whole, '1', 0);
+            }
+            if (bccomp($whole, '0', 0) === 0) {
+                $whole = '0';
+            }
+
+            return $format($whole);
+        };
         $controls = [
             ['type' => 'schedule_receipt', 'label' => 'Schedule Receipt'],
             ['type' => 'actual_receipt', 'label' => 'Actual Receipt'],
@@ -157,7 +172,7 @@
                                         </td>
                                     @endif
                                     <th scope="row" class="a3-control-label">{{ $control['label'] }}</th>
-                                    <td class="numeric fw-semibold">{{ $format($row['totals'][$type]) }}</td>
+                                    <td class="numeric fw-semibold">{{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($row['totals'][$type]) : $format($row['totals'][$type]) }}</td>
                                     @foreach ($data['dates'] as $date)
                                         @php
                                             $dateKey = $date->format('Y-m-d');
@@ -190,7 +205,7 @@
                                                     {{ $format($value) }}
                                                 @endcan
                                             @else
-                                                {{ $format($value) }}
+                                                {{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($value) : $format($value) }}
                                             @endif
                                         </td>
                                     @endforeach
@@ -286,17 +301,95 @@
             </div>
             <script>
                 document.addEventListener('DOMContentLoaded', () => {
+                    const parseQuantity = (value) => {
+                        const cleaned = value.replace(/[^\d.,]/g, '');
+                        const decimalIndex = cleaned.lastIndexOf(',');
+                        const integer = (decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex))
+                            .replace(/\D/g, '')
+                            .replace(/^0+(?=\d)/, '')
+                            .slice(0, 14);
+                        const fraction = decimalIndex === -1
+                            ? ''
+                            : cleaned.slice(decimalIndex + 1).replace(/\D/g, '').slice(0, 2);
+
+                        return { integer: integer || '0', fraction, hasDecimal: decimalIndex !== -1 };
+                    };
+                    const formatQuantity = (value) => {
+                        const { integer, fraction, hasDecimal } = parseQuantity(value);
+                        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+                        return grouped + (hasDecimal ? `,${fraction}` : '');
+                    };
                     document.getElementById('a3DailyModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;
                         const form = event.target.querySelector('form');
                         form.elements.line_id.value = button.dataset.lineId;
                         form.elements.date.value = button.dataset.date;
                         form.elements.type.value = button.dataset.type;
-                        form.elements.quantity.value = button.dataset.quantity;
+                        const quantity = form.elements.quantity;
+                        const originalQuantity = button.dataset.quantity ?? '0';
+                        const [integer, fraction = ''] = originalQuantity.split('.');
+                        const displayFraction = fraction.slice(0, 2).replace(/0+$/, '');
+                        quantity.value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+                            + (displayFraction ? `,${displayFraction}` : '');
+                        quantity.dataset.original = originalQuantity;
+                        quantity.dataset.initialDisplay = quantity.value;
+                        quantity.dataset.edited = '0';
                         form.elements.reference.value = button.dataset.reference ?? '';
                         form.elements.notes.value = button.dataset.notes ?? '';
                         event.target.querySelector('[data-a3-daily-context]').textContent =
                             `${button.dataset.label} · ${button.dataset.date}`;
+                    });
+                    const quantity = document.querySelector('#a3DailyModal [name="quantity"]');
+                    quantity?.addEventListener('keydown', (event) => {
+                        if (event.key !== '.') {
+                            return;
+                        }
+                        event.preventDefault();
+                        quantity.setRangeText(',', quantity.selectionStart, quantity.selectionEnd, 'end');
+                        quantity.dispatchEvent(new Event('input', { bubbles: true }));
+                    });
+                    quantity?.addEventListener('paste', (event) => {
+                        event.preventDefault();
+                        const pasted = event.clipboardData.getData('text').trim();
+                        let normalized = pasted;
+                        if (pasted.includes(',')) {
+                            normalized = pasted.replace(/\./g, '');
+                        } else if (/\.\d{1,2}$/.test(pasted)) {
+                            const decimalIndex = pasted.lastIndexOf('.');
+                            normalized = pasted.slice(0, decimalIndex).replace(/\./g, '')
+                                + ',' + pasted.slice(decimalIndex + 1);
+                        }
+                        quantity.setRangeText(normalized, quantity.selectionStart, quantity.selectionEnd, 'end');
+                        quantity.dispatchEvent(new Event('input', { bubbles: true }));
+                    });
+                    quantity?.addEventListener('input', () => {
+                        quantity.dataset.edited = '1';
+                        const caret = quantity.selectionStart ?? quantity.value.length;
+                        const digitsBeforeCaret = quantity.value.slice(0, caret).replace(/\D/g, '').length;
+                        const decimalBeforeCaret = quantity.value.slice(0, caret).includes(',');
+                        quantity.value = formatQuantity(quantity.value);
+
+                        let nextCaret = 0;
+                        let digitsSeen = 0;
+                        while (nextCaret < quantity.value.length && digitsSeen < digitsBeforeCaret) {
+                            if (/\d/.test(quantity.value[nextCaret])) {
+                                digitsSeen++;
+                            }
+                            nextCaret++;
+                        }
+                        if (decimalBeforeCaret && quantity.value[nextCaret] === ',') {
+                            nextCaret++;
+                        }
+                        quantity.setSelectionRange(nextCaret, nextCaret);
+                    });
+                    quantity?.form.addEventListener('submit', () => {
+                        if (quantity.dataset.edited !== '1') {
+                            quantity.value = quantity.dataset.original;
+                            return;
+                        }
+                        const { integer, fraction } = parseQuantity(quantity.value);
+                        quantity.value = integer + (fraction ? `.${fraction}` : '');
                     });
                     document.getElementById('a3MaterialModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;
