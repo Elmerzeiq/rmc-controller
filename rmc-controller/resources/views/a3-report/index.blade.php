@@ -25,7 +25,7 @@
             ['type' => 'plan_use', 'label' => 'Plan Use'],
             ['type' => 'actual_out', 'label' => 'Actual Out'],
             ['type' => 'simulated_stock', 'label' => 'Simulated Stock'],
-            ['type' => 'actual_stock', 'label' => 'Actual Stock'],
+            ['type' => 'actual_stock', 'label' => 'On Hand Stock'],
         ];
     @endphp
     <x-page-header section="Perencanaan material" title="A3 Report" subtitle="Kontrol harian material IMPORT berdasarkan BOM aktif dan Calculation Import.">
@@ -68,12 +68,7 @@
             </div>
             <span class="ci-source-badge">BOM IMPORT AKTIF</span>
         </div>
-        <div class="d-flex flex-wrap gap-3 align-items-center mb-3 a3-legend">
-            <span><i class="ci-dot ci-dot-low" aria-hidden="true"></i>Merah: stok ≤ MIN</span>
-            <span><i class="ci-dot ci-dot-near" aria-hidden="true"></i>Kuning: stok ≤ MIN + 1 SNP</span>
-            <span><i class="ci-dot ci-dot-ok" aria-hidden="true"></i>Hijau: stok aman</span>
-            <span class="text-secondary">Plan Use dibagi rata pada hari kerja; sisa pembulatan dialokasikan ke hari kerja terakhir.</span>
-        </div>
+        
         @if ($data['holidays']->isNotEmpty())
             <div class="card mb-3">
                 <div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">
