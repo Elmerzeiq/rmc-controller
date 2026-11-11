@@ -158,13 +158,13 @@ Catatan di bawah merupakan riwayat pemeriksaan versi sebelumnya. Modul Forecast 
 
 ### Format BOM Conversion: 16 kolom BOM dan hasil bulanan
 
-Tabel dan export memakai urutan header BOM yang diminta pengguna, langsung diikuti satu kolom kebutuhan material per bulan forecast. Baris SO dengan FG yang sama, termasuk destination dan batch revisi berbeda, dijumlahkan per bulan sebelum dikalikan USE. Satu relasi BOM ditampilkan sekali.
+Tabel dan export memakai urutan header BOM yang diminta pengguna, langsung diikuti satu kolom kebutuhan material per bulan forecast. Baris SO dengan FG yang sama, termasuk destination dan batch revisi berbeda, dijumlahkan per bulan sebelum dikalikan USE dan RASIO NG bila terisi dan bukan nol. Satu relasi BOM ditampilkan sekali.
 
 `php scripts/check-bom-master.php`: **133 pemeriksaan lulus** pada SQLite di memori dan storage sementara privat. Pemeriksaan mencakup urutan header tabel/export, horizon Oct-26 sampai Feb-27, satu baris per relasi BOM, agregasi destination dan revisi sebagian bulan, presisi pecahan kecil, nol eksplisit/bulan kosong, supplier berbeda, filter dan permission. Pemeriksaan tidak mengubah data SO/BOM operasional.
 
 ### Implementasi awal BOM Conversion
 
-Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dari detail batch SO setelah commit. Tabel menggabungkan identitas SO dan seluruh material BOM aktif berdasarkan ERP FG, lalu menampilkan qty SO serta qty SO × USE per bulan forecast. Filter meliputi siklus, bulan, SOURCE, dan pencarian; export mencakup seluruh 7 identitas SO, 16 atribut BOM, dan hasil bulan terpilih.
+Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dari detail batch SO setelah commit. Tabel menggabungkan identitas SO dan seluruh material BOM aktif berdasarkan ERP FG, lalu menampilkan kebutuhan material per bulan: qty SO × USE, kemudian × RASIO NG bila terisi dan bukan nol. Filter meliputi siklus, bulan, SOURCE, dan pencarian; export mencakup seluruh 7 identitas SO, 16 atribut BOM, dan hasil bulan terpilih.
 
 - `php scripts/check-bom-master.php`: **127 pemeriksaan lulus** pada SQLite `:memory:` dan storage sementara privat. Termasuk banyak material per FG, destination dan material bersama, kedua SOURCE, USE desimal, nol eksplisit, bulan kosong, batas siklus, revisi SO sebagian bulan, pembaruan/nonaktifkan BOM, batch yang belum commit, filter, render/sidebar, export dengan tipe sel yang benar, dan permission halaman/export.
 - Empat request halaman konversi pada MySQL lokal (tanpa filter, LOCAL, IMPORT, pencarian FG) merespons 200. Pemeriksaan MySQL hanya membaca data operasional.

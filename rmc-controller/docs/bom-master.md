@@ -40,7 +40,7 @@ Dialog konfirmasi menyebut FG, material, dan SOURCE yang dipilih. Backend memeri
 
 SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum upload. `SO.Erp No` harus persis cocok dengan `bom_master.part_no_fg_erp` pada baris aktif; tidak ada ID FG tambahan. ERP tanpa BOM aktif ditolak pada preview dan commit SO. Customer Code dan Customer Name SO langsung disimpan pada baris SO, tanpa tabel/opsi pembentukan master customer. CUSTOMER pada BOM tetap mengikuti nilai sumber BOM dan tidak ditimpa oleh import SO.
 
-Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu mengalikannya dengan USE setiap baris BOM. Tabel dan export menampilkan 20 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. RASIO NG dan SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
+Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu menghitung `(USE × qty SO) × RASIO NG` jika RASIO NG terisi dan bukan nol. Jika RASIO NG kosong atau nol, kebutuhan hanya `USE × qty SO`. Tabel dan export menampilkan 20 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
 
 Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 
@@ -48,7 +48,7 @@ Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan no
 
 Menu **Sales order → Akumulasi Material** menjumlahkan hasil BOM Conversion seluruh FG per PART NO ERP, SOURCE, dan UNIT pada setiap bulan. Supplier dan FG yang berbeda dapat berkontribusi pada kelompok material yang sama. SOURCE LOCAL/IMPORT serta satuan yang berbeda tetap dipisahkan; unit kosong membentuk kelompok tersendiri.
 
-Hasil dihitung dari seluruh baris konversi sebelum pagination. Filter siklus, bulan, SOURCE, dan pencarian kode material tersedia bersama export Excel seluruh hasil filter. Revisi SO atau perubahan master BOM langsung tercermin saat halaman dibuka. Perhitungan memakai hasil konversi yang sudah dikalikan USE, kemudian dijumlahkan dengan presisi enam desimal. Bulan tanpa data tetap kosong dan qty nol tetap nol.
+Hasil dihitung dari seluruh baris konversi sebelum pagination. Filter siklus, bulan, SOURCE, dan pencarian kode material tersedia bersama export Excel seluruh hasil filter. Revisi SO atau perubahan master BOM langsung tercermin saat halaman dibuka. Perhitungan memakai hasil konversi yang sudah memperhitungkan USE dan RASIO NG, kemudian dijumlahkan dengan presisi enam desimal. Bulan tanpa data tetap kosong dan qty nol tetap nol.
 
 ## Revision dan riwayat
 

@@ -59,7 +59,7 @@ Tabel `customers`, `suppliers`, `part_fgs`, `materials`, `bom_items`, dan `bom_m
 
 ## SO dan conversion
 
-`sales_order_rows.erp_no` dicocokkan langsung dengan `bom_master.part_no_fg_erp`, termasuk kapitalisasi dan leading zero. SO tidak memiliki `part_fg_id` atau `customer_id`. CUSTOMER BOM berada langsung di `bom_master.customer`. Customer Code dan Customer Name SO mengikuti nilai asli pada `sales_order_rows.customer_code/customer_name`; tidak ada lookup, pembentukan, atau menu master customer. Jumlah qty SO aktif per ERP FG/bulan dikalikan USE setiap baris BOM; hasil dibaca saat halaman/export dibuka, tanpa tabel conversion.
+`sales_order_rows.erp_no` dicocokkan langsung dengan `bom_master.part_no_fg_erp`, termasuk kapitalisasi dan leading zero. SO tidak memiliki `part_fg_id` atau `customer_id`. CUSTOMER BOM berada langsung di `bom_master.customer`. Customer Code dan Customer Name SO mengikuti nilai asli pada `sales_order_rows.customer_code/customer_name`; tidak ada lookup, pembentukan, atau menu master customer. Jumlah qty SO aktif per ERP FG/bulan dikalikan USE setiap baris BOM, lalu dikalikan RASIO NG jika terisi dan bukan nol; hasil dibaca saat halaman/export dibuka, tanpa tabel conversion.
 
 Revision BOM menggunakan ID audit terbaru dengan action `bom.master_changed`. Penanda ini ditulis dalam transaksi perubahan master. Preview SO/BOM memeriksa revision tersebut sebelum commit, dengan named lock MySQL untuk menyerialkan penulisan. Tidak dibutuhkan tabel state terpisah.
 

@@ -11,7 +11,7 @@ flowchart LR
   Master --> Preview
   Preview --> Orders[(sales_order_rows + quantities)]
   Months[(planning_periods)] --> Orders
-  Master --> Conversion[BOM Conversion: qty SO × USE]
+  Master --> Conversion[BOM Conversion: qty SO × USE × RASIO NG bila nonzero]
   Orders --> Conversion
   Conversion --> Accum[Akumulasi per material, SOURCE dan UNIT]
   Accum --> Local[Calculation Local]
@@ -28,7 +28,7 @@ flowchart LR
 - `units` menyimpan satuan. Calculation Local mengelompokkan stok/PO berdasarkan ERP material dan UNIT, dengan draft hari kerja per bulan.
 - `local_calculation_plans` dan `local_calculation_inputs` menyimpan draft; PO BEFORE membaca total PO bulan kalender sebelumnya, FC+1/FC+2 membaca dua bulan berikutnya.
 
-Matching ERP memakai nilai string secara tepat. Identitas SO terdiri dari Customer Code, Destination, Erp No, PART NO., dan Model Code. Qty seluruh destination dijumlahkan sebelum dikalikan USE pada setiap relasi BOM.
+Matching ERP memakai nilai string secara tepat. Identitas SO terdiri dari Customer Code, Destination, Erp No, PART NO., dan Model Code. Qty seluruh destination dijumlahkan sebelum dikalikan USE dan RASIO NG pada setiap relasi BOM; RASIO NG kosong atau nol tidak mengubah kebutuhan USE × qty SO.
 
 ## Penulisan dan revisi
 

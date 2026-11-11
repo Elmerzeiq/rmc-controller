@@ -84,7 +84,11 @@ class MaterialAccumulationService
             foreach ($previous as $periodId => $quantities) {
                 $totals[$key][$periodId] = bcadd(
                     $totals[$key][$periodId] ?? '0',
-                    bcmul($quantities[$item->part_no_fg_erp] ?? '0', $item->use, 6),
+                    $this->conversion->requirement(
+                        $quantities[$item->part_no_fg_erp] ?? '0',
+                        $item->use,
+                        $item->rasio_ng,
+                    ),
                     6,
                 );
             }

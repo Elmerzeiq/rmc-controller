@@ -121,12 +121,25 @@ class BomConversionService
                 $quantity = $quantities[$item->part_no_fg_erp][$periodId] ?? null;
                 $months[$periodId] = [
                     'quantity' => $quantity,
-                    'requirement' => $quantity === null ? null : bcmul($quantity, $item->use, 6),
+                    'requirement' => $this->requirement($quantity, $item->use, $item->rasio_ng),
                 ];
             }
 
             return ['bom' => $item, 'months' => $months];
         });
+    }
+
+    public function requirement(?string $quantity, ?string $use, ?string $rasioNg): ?string
+    {
+        if ($quantity === null || $use === null) {
+            return null;
+        }
+
+        $requirement = bcmul($quantity, $use, 6);
+
+        return $rasioNg === null || bccomp($rasioNg, '0', 6) === 0
+            ? $requirement
+            : bcmul($requirement, $rasioNg, 6);
     }
 
     public function all(Builder $query, PlanningState $planning, array $periodIds): \Generator
@@ -280,7 +293,11 @@ class BomConversionService
             $row['previous_months'] = [];
             foreach ($periodIds as $periodId) {
                 $row['previous_months'][$periodId] = isset($previous[$periodId])
-                    ? bcmul($previous[$periodId][$row['bom']->part_no_fg_erp] ?? '0', $row['bom']->use, 6)
+                    ? $this->requirement(
+                        $previous[$periodId][$row['bom']->part_no_fg_erp] ?? '0',
+                        $row['bom']->use,
+                        $row['bom']->rasio_ng,
+                    )
                     : null;
             }
 

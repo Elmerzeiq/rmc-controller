@@ -19,7 +19,7 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | UNIT | `unit` |
 | HARGA | `price`, mempertahankan presisi BOM |
 | PLAN bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
-| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan |
+| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: USE × qty SO, lalu dikali RASIO NG bila terisi dan bukan nol |
 | ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini |
 | LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |

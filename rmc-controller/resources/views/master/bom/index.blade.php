@@ -139,8 +139,8 @@
         @endif
     </div>
     <div class="panel-note mt-3">
-        Kebutuhan material dihitung dari qty SO × USE, lalu dijumlahkan per material dan SOURCE. BOM tidak perlu diimpor
-        ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua periode.
+        Kebutuhan material dihitung dari qty SO × USE, lalu dikali RASIO NG jika terisi dan bukan nol, dan dijumlahkan
+        per material dan SOURCE. BOM tidak perlu diimpor ulang setiap bulan. Perubahan master memengaruhi perhitungan aktif semua periode.
         VALIDASI SO otomatis: OK jika FG memiliki SO aktif pada rencana aktif {{ $planning?->name ?? 'yang dipilih' }},
         CEK jika belum ada. Semua baris material dengan PART NO FG ERP yang sama mengikuti status FG tersebut.
         HARGA ditampilkan dalam Rupiah per UNIT material.

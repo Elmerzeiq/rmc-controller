@@ -114,7 +114,7 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
                 <span>Hasil konversi · {{ $planning->name }}</span>
-                <span class="small text-secondary">Kebutuhan material = qty SO × USE</span>
+                <span class="small text-secondary">Kebutuhan material = qty SO × USE, lalu × RASIO NG jika terisi dan bukan nol</span>
             </div>
             @if ($rows->count())
                 <x-table-column-filters>

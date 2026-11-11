@@ -61,7 +61,7 @@
         </div>
     </x-card>
     <div class="panel-note mt-4">
-        Master aktif dipakai ulang oleh seluruh periode bulanan. Kebutuhan material = qty SO × USE. RASIO NG tidak
-        diterapkan. VALIDASI SO mengikuti data SO aktif pada rencana aktif {{ $planning?->name ?? 'yang dipilih' }}.
+        Master aktif dipakai ulang oleh seluruh periode bulanan. Kebutuhan material = qty SO × USE, lalu dikali RASIO NG
+        jika terisi dan bukan nol. VALIDASI SO mengikuti data SO aktif pada rencana aktif {{ $planning?->name ?? 'yang dipilih' }}.
     </div>
 @endsection

@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\BomMaster;
 use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Services\A3ReportService;
+use App\Services\BomConversionService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
@@ -68,9 +70,29 @@ try {
     $ciRow = fn ($period, $key = null) => $ci->rows($period, '000-CI-MAT')->firstWhere('material_key', $key ?? $ciKey);
     $ciPayload = fn ($values) => ['revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision,
         'period' => $ciDec->id, 'material_key' => $ciKey, ...$values];
+    $conversion = app(BomConversionService::class);
+    $check($conversion->requirement('10', '2', null) === '20.000000' &&
+        $conversion->requirement('10', '2', '0.000000') === '20.000000' &&
+        $conversion->requirement('10', '2', '0.1') === '2.000000' &&
+        $conversion->requirement(null, '2', '0.1') === null,
+        'Material requirement is USE times forecast, additionally multiplied by nonzero RASIO NG; missing forecast stays unknown.');
     $check($ciRow($ciDec)['forecast'] === '110.000000' && $ciRow($ciDec)['next_forecast'] === '135.000000' &&
         $ciRow($ciDec)['fg_count'] === 2 && $ciRow($ciDec, $kgCiKey)['fg_count'] === 1,
         'Forecast and distinct FG counts come from IMPORT material accumulation and remain isolated by UNIT.');
+    DB::beginTransaction();
+    try {
+        BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => '0.1']);
+        $check($ciRow($ciDec)['forecast'] === '20.000000',
+            'Calculation Import applies nonzero RASIO NG to each BOM row before aggregating material forecast.');
+        BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => '0']);
+        $check($ciRow($ciDec)['forecast'] === '110.000000',
+            'A zero RASIO NG leaves material forecast at USE times SO quantity.');
+        BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => null]);
+        $check($ciRow($ciDec)['forecast'] === '110.000000',
+            'A missing RASIO NG leaves material forecast at USE times SO quantity.');
+    } finally {
+        DB::rollBack();
+    }
     $check($ci->rows(null, '000-CI-MAT')->every(fn ($row) => $row['months'] === [] && $row['forecast'] === null),
         'Without a selected month, material rows remain visible with unknown calculations.');
     $check($ci->rows($ciDec, '000-CI-MAT')->count() === 2 &&

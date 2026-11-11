@@ -163,7 +163,7 @@
                     @endcan
                     <p class="small">
                         Erp No harus cocok dengan PART NO FG ERP di master BOM.
-                        Seluruh material FG dihitung menggunakan qty SO × USE.
+                        Seluruh material FG dihitung menggunakan qty SO × USE, lalu dikali RASIO NG jika terisi dan bukan nol.
                     </p>
                     <ul class="small text-secondary ps-3 mb-0" style="line-height: 1.9">
                         <li>Gunakan worksheet pertama dengan header pada baris 1.</li>
