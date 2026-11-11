@@ -62,7 +62,7 @@
         <div class="ci-overview mb-4">
             <div class="ci-overview-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></div>
             <div>
-                <div class="ci-eyebrow">A3 MATERIAL IMPORT</div>
+                <div class="ci-eyebrow">A3 REPORT</div>
                 <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
                 <p>{{ $data['rows']->count() }} material · {{ count($data['dates']) }} hari kerja · Beginning Stock bulan berikutnya mengikuti Actual Stock akhir bulan ini.</p>
             </div>
