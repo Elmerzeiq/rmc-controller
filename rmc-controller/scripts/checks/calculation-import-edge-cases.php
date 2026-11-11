@@ -35,8 +35,8 @@ $ciPcsCells = $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr
 $check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/strong)')) === '0' &&
     trim($ciPcsCells->item(15)->textContent) === '135' &&
     trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[17]/strong)')) === '80' &&
-    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/span)')) === '1,777777',
-    'The next month displays its calculated plan, demand, carried balance and actual stock level.');
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/span)')) === '1,78',
+    'The next month displays its calculated plan, rounded demand, carried balance and two-decimal actual stock level.');
 $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[contains(@href,"/edit")]')->length === 0,
     'One level input button sits in the page actions and repeated monthly edit links are removed.');

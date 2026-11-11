@@ -42,7 +42,7 @@ SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum up
 
 Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu menghitung `(USE × qty SO) × RASIO NG` jika RASIO NG terisi dan bukan nol. Jika RASIO NG kosong atau nol, kebutuhan hanya `USE × qty SO`. Tabel dan export menampilkan 20 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
 
-Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
+Forecast pada tabel BOM Conversion dan Akumulasi Material dibulatkan ke bilangan bulat terdekat untuk tampilan saja. Rumus dan nilai Excel export tetap memakai presisi enam desimal. Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 
 ## Akumulasi Material
 

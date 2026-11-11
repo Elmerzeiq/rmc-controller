@@ -165,7 +165,7 @@
                                                 );
                                             @endphp
                                             <div class="d-flex flex-column align-items-end gap-1">
-                                                <span data-column-value>@number($forecastValue)</span>
+                                                <span data-column-value>{{ \App\Services\ImportCalculationFormula::formatInteger($forecastValue) }}</span>
                                                 <span
                                                     class="d-inline-flex align-items-center gap-1 {{ $forecastIndicator['color'] }}"
                                                     style="font-size: 0.68rem; font-weight: 500"

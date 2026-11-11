@@ -19,9 +19,9 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | UNIT | `unit` |
 | HARGA | `price`, mempertahankan presisi BOM |
 | PLAN bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
-| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: USE × qty SO, lalu dikali RASIO NG bila terisi dan bukan nol |
-| ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini |
-| LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya |
+| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: USE × qty SO, lalu dikali RASIO NG bila terisi dan bukan nol. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
+| ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
+| LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
 
 Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Tidak ada tombol input di setiap sel tabel.
@@ -52,7 +52,7 @@ Stock level aktual = stock end bulan ini ÷ forecast bulan berikutnya
 
 Contoh: stok awal 50, forecast 110, forecast berikutnya 135, target 1,5, SNP 25. Kebutuhan = 262,5; plan = 275; stock end = 215; stock level aktual = 1,592592.
 
-Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desimal sebelum pembulatan SNP; saldo dan level memakai enam desimal. Pembulatan tampilan tidak menjadi dasar perhitungan.
+Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desimal sebelum pembulatan SNP; saldo dan level memakai enam desimal. Forecast dan estimasi stock end di tabel dibulatkan sebagai bilangan bulat, sedangkan level stock ditampilkan dengan dua angka desimal. Perhitungan dan nilai export tidak berubah.
 
 ## Data kosong, pengelompokan, dan pencarian
 

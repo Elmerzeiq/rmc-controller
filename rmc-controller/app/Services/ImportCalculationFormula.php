@@ -16,6 +16,41 @@ class ImportCalculationFormula
         return $whole.($fraction === '' ? '' : ','.$fraction);
     }
 
+    public static function formatInteger(?string $value): string
+    {
+        if ($value === null) {
+            return self::format(null);
+        }
+
+        [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
+        if (($fraction[0] ?? '0') >= '5') {
+            $whole = str_starts_with($whole, '-') ? bcsub($whole, '1', 0) : bcadd($whole, '1', 0);
+        }
+        if (bccomp($whole, '0', 0) === 0) {
+            $whole = '0';
+        }
+
+        return self::format($whole);
+    }
+
+    public static function formatTwoDecimals(?string $value): string
+    {
+        if ($value === null) {
+            return self::format(null);
+        }
+
+        $adjustment = str_starts_with($value, '-') ? '-0.005' : '0.005';
+        $rounded = bcadd($value, $adjustment, 6);
+        $rounded = bcadd($rounded, '0', 2);
+        if (bccomp($rounded, '0', 2) === 0) {
+            $rounded = '0.00';
+        }
+        [$whole, $fraction] = explode('.', $rounded, 2);
+        $whole = preg_replace('/\\B(?=(\\d{3})+(?!\\d))/', '.', $whole);
+
+        return $whole.','.str_pad($fraction, 2, '0');
+    }
+
     public function calculate(?string $opening, ?string $forecast, ?string $next, ?string $target, ?string $snp): array
     {
         $empty = ['plan' => null, 'stock_end' => null, 'stock_level' => null];

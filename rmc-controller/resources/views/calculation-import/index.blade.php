@@ -128,15 +128,15 @@
                                     </small>
                                 @endif
                             </td>
-                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}">{{ $format($calculation['forecast']) }}</td>
+                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}">{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['forecast']) }}</td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
-                                <strong>{{ $format($calculation['stock_end']) }}</strong>
+                                <strong>{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['stock_end']) }}</strong>
                                 @if ($projectionPeriod)
                                     <small class="ci-cell-note" title="{{ $calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan' }}">Awal {{ $format($calculation['opening_stock']) }}</small>
                                 @endif
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
-                                <span class="ci-level ci-level-{{ $levelState }}">{{ $format($calculation['stock_level']) }}</span>
+                                <span class="ci-level ci-level-{{ $levelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
                                 <small class="ci-cell-note">Target {{ $format($calculation['target_level']) }}</small>
                             </td>
                         @endforeach
