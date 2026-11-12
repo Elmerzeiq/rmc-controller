@@ -232,14 +232,19 @@ try {
     $detailImports = app(ImportService::class);
     $detailFields = [
         'part_no_fg_erp' => 'TEST-DETAIL-FG', 'part_no_erp' => 'TEST-DETAIL-MATERIAL',
-        'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1', 'unit' => 'PCS',
+        'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1234567,1234', 'unit' => 'PCS',
         'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm",
         'ukuran_material' => '1234567', 'price' => '1500,50',
     ];
     $detailItem = $detailManager->save($detailFields, $detailMaster->revision());
     $check($detailItem->part_name === 'Baut M10' && $detailItem->specification === $detailFields['specification'] &&
-        $detailItem->ukuran_material === 1234567 && $detailItem->price === '1500.500000',
-        'Manual BOM must retain material size as an integer, name, multiline specification, and comma-decimal price.');
+        $detailItem->use === '1234567.123400' && $detailItem->ukuran_material === 1234567 &&
+        $detailItem->price === '1500.500000',
+        'Manual BOM must retain four-decimal USE, material size, name, multiline specification, and comma-decimal price.');
+    $check(BomMaster::formatUse($detailItem->use) === '1.234.567,1234' &&
+        BomMaster::formatUse('1234.000000') === '1.234' &&
+        BomMaster::formatUse('1.234500') === '1,2345',
+        'USE formatting must group thousands, use a decimal comma, and trim trailing zeros.');
     $check(BomMaster::formatPrice($detailItem->price) === '1.500,50' &&
         BomMaster::formatPrice('0.000001') === '0,000001' &&
         BomMaster::formatPrice('999999999999.123456') === '999.999.999.999,123456' &&
@@ -255,9 +260,10 @@ try {
     $detailRequestRules->setMethod('POST');
     $detailRequestRules->normalizePrice();
     $check($detailRequestRules->input('price') === '1500.50' &&
+        $detailRequestRules->input('use') === '1234567.1234' &&
         $detailRequestRules->input('ukuran_material') === '1234567' &&
         Validator::make($detailRequestRules->all(), $detailRequestRules->rules())->passes(),
-        'HTTP requests must validate the integer size and normalize comma-decimal prices.');
+        'HTTP requests must normalize grouped four-decimal USE and comma-decimal prices.');
     $formattedSizeRequest = new class extends BomRequest
     {
         public function normalizeSize(): void
@@ -271,8 +277,27 @@ try {
     $check($formattedSizeRequest->input('ukuran_material') === '1234567' &&
         Validator::make($formattedSizeRequest->all(), $formattedSizeRequest->rules())->passes(),
         'Formatted material size must normalize to an integer before request validation.');
+    $formattedUseRequest = new class extends BomRequest
+    {
+        public function normalizeUse(): void
+        {
+            $this->prepareForValidation();
+        }
+    };
+    $formattedUseRequest->initialize([], [...$detailFields, 'use' => '1.234.567,1234']);
+    $formattedUseRequest->setMethod('POST');
+    $formattedUseRequest->normalizeUse();
+    $check($formattedUseRequest->input('use') === '1234567.1234' &&
+        Validator::make($formattedUseRequest->all(), $formattedUseRequest->rules())->passes(),
+        'Formatted USE must normalize to a valid four-decimal value before request validation.');
     $check(Validator::make([...$detailFields, 'ukuran_material' => '1.5'], $detailRequestRules->rules())->fails(),
         'HTTP requests must reject fractional material sizes.');
+    $check(Validator::make([...$detailFields, 'use' => '1.12345'], $detailRequestRules->rules())->fails(),
+        'HTTP requests must reject USE values with more than four decimal places.');
+    $check($detailMaster->values([...$detailFields, 'use' => '1.2345'])['use'] === '1.234500',
+        'Manual BOM validation must accept USE values with four decimal places.');
+    $reject(fn () => $detailMaster->values([...$detailFields, 'use' => '1.12345']),
+        'Manual BOM validation must reject USE values with more than four decimal places.');
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
         $reject(fn () => $detailMaster->values([...$detailFields, 'price' => $badPrice]), 'Malformed or negative prices must be rejected.');
     }
@@ -292,6 +317,16 @@ try {
         [array_map(fn ($field) => $detailFields[$field] ?? null, array_values($detailLegacy))]));
     $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1500.500000',
         'Legacy Excel must retain the existing material price.');
+    $fractionalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => [...$detailFields, 'use' => '1.12345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($fractionalUse->status === 'invalid' &&
+        collect($fractionalUse->rows()->first()->errors)->contains(fn ($error) => str_contains($error, 'USE')),
+        'BOM import must reject USE values with more than four decimal places.');
+    $validDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => [...$detailFields, 'use' => '1.2345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($validDecimalUse->status === 'preview' &&
+        $validDecimalUse->rows()->first()->normalized_values['use'] === '1.234500',
+        'BOM import must accept USE values with up to four decimal places.');
     $detailImports->commit($detailPreview);
     $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
@@ -312,7 +347,7 @@ try {
     @$detailDom->loadHTML($detailList);
     $detailXpath = new DOMXPath($detailDom);
     $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1.750,25') &&
-        str_contains($detailList, '1.234.567') &&
+        substr_count($detailList, '1.234.567') >= 1 && str_contains($detailList, '1.234.567,1234') &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="SPESIFIKASI"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="UKURAN MATERIAL"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="PART NAME"]')->length === 1 &&
@@ -331,11 +366,14 @@ try {
     $detailSheet = $detailBook->getActiveSheet();
     $detailPriceColumn = array_search('price', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $detailSizeColumn = array_search('ukuran_material', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $detailUseColumn = array_search('use', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $detailNameColumn = array_search('part_name', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $check($detailSheet->getCell([$detailPriceColumn, 2])->getDataType() === 'n' &&
         (float) $detailSheet->getCell([$detailPriceColumn, 2])->getValue() === 1750.25 &&
         $detailSheet->getCell([$detailSizeColumn, 2])->getDataType() === 'n' &&
         (int) $detailSheet->getCell([$detailSizeColumn, 2])->getValue() === 1234567 &&
+        $detailSheet->getCell([$detailUseColumn, 2])->getDataType() === 'n' &&
+        (float) $detailSheet->getCell([$detailUseColumn, 2])->getValue() === 1234567.1234 &&
         $detailSheet->getCell([$detailNameColumn, 2])->getValue() === 'Baut M10 baru',
         'Excel must export part names as text, material size and prices as numeric values.');
     $detailBook->disconnectWorksheets();

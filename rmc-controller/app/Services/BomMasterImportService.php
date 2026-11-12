@@ -62,8 +62,10 @@ class BomMasterImportService
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
                 $values[$field] = $field === 'ukuran_material'
                     ? $this->validator->integer($value, $map['header'], $errors, true)
-                    : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
-                        ? $this->validator->number($value, $map['header'], $errors, $field !== 'use', true)
+                    : ($field === 'use'
+                        ? $this->validator->number($value, $map['header'], $errors, false, true, 4)
+                        : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
+                            ? $this->validator->number($value, $map['header'], $errors, true, true)
                         : $this->validator->text(
                             is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
                                 ? $row['formatted'][$i] ?? $value
@@ -76,7 +78,7 @@ class BomMasterImportService
                                 'category' => 100,
                                 default => 255,
                             },
-                        ));
+                        )));
             }
             $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
             if ($values['category'] !== null && mb_strlen($values['category']) > 100) {

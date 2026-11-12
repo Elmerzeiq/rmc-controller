@@ -80,14 +80,18 @@ document.querySelectorAll('input[data-bom-price]').forEach((input) => {
     });
 });
 
-function formatMaterialSize(value) {
-    const integer = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+function formatGroupedInteger(value, maxDigits) {
+    const integer = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, maxDigits);
 
     return integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-document.querySelectorAll('input[data-material-size]').forEach((input) => {
-    input.value = formatMaterialSize(input.value);
+document.querySelectorAll('input[data-integer-group]').forEach((input) => {
+    const maxDigits = Number(input.dataset.integerGroup);
+    const initial = input.value.trim();
+    const storedInteger = initial.match(/^(\d+)\.0+$/)?.[1] ?? initial;
+    const hasFraction = /^\d+\.\d*[1-9]\d*$/.test(initial);
+    if (!hasFraction) input.value = formatGroupedInteger(storedInteger, maxDigits);
     input.addEventListener('keydown', (event) => {
         if (event.key.length === 1 && !/\d/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
             event.preventDefault();
@@ -96,13 +100,13 @@ document.querySelectorAll('input[data-material-size]').forEach((input) => {
     input.addEventListener('paste', (event) => {
         event.preventDefault();
         const pasted = event.clipboardData.getData('text');
-        input.setRangeText(pasted.replace(/\D/g, '').slice(0, 10), input.selectionStart, input.selectionEnd, 'end');
+        input.setRangeText(pasted.replace(/\D/g, '').slice(0, maxDigits), input.selectionStart, input.selectionEnd, 'end');
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     input.addEventListener('input', () => {
         const caret = input.selectionStart ?? input.value.length;
         const digitsBeforeCaret = input.value.slice(0, caret).replace(/\D/g, '').length;
-        input.value = formatMaterialSize(input.value);
+        input.value = formatGroupedInteger(input.value, maxDigits);
 
         let nextCaret = 0;
         let digitsSeen = 0;
@@ -114,10 +118,77 @@ document.querySelectorAll('input[data-material-size]').forEach((input) => {
     });
 });
 
+function formatGroupedDecimal(value, maxDigits, maxFractionDigits) {
+    const cleaned = value.replace(/[^\d,]/g, '');
+    const decimalIndex = cleaned.lastIndexOf(',');
+    const rawInteger = decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex);
+    const integer = rawInteger.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, maxDigits) || '0';
+    const fraction = decimalIndex === -1
+        ? ''
+        : cleaned.slice(decimalIndex + 1).replace(/\D/g, '').slice(0, maxFractionDigits);
+    const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+    return grouped + (fraction ? `,${fraction}` : decimalIndex === -1 ? '' : ',');
+}
+
+document.querySelectorAll('input[data-grouped-decimal]').forEach((input) => {
+    const maxDigits = Number(input.dataset.groupedDecimal);
+    const initial = input.value.trim();
+    const storedDecimal = initial.match(/^(\d+)\.(\d{1,6})$/);
+    input.value = formatGroupedDecimal(
+        storedDecimal ? `${storedDecimal[1]},${storedDecimal[2]}` : initial,
+        maxDigits,
+        4,
+    ).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '');
+    input.addEventListener('keydown', (event) => {
+        if (event.key === '.') {
+            event.preventDefault();
+            input.setRangeText(',', input.selectionStart, input.selectionEnd, 'end');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (event.key.length === 1 && !/[\d,]/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('paste', (event) => {
+        event.preventDefault();
+        const pasted = event.clipboardData.getData('text').trim();
+        let normalized = pasted;
+        if (pasted.includes(',')) {
+            normalized = pasted.replace(/\./g, '');
+        } else if (/^\d+\.\d{1,4}$/.test(pasted)) {
+            const decimalIndex = pasted.lastIndexOf('.');
+            normalized = `${pasted.slice(0, decimalIndex)},${pasted.slice(decimalIndex + 1)}`;
+        } else {
+            normalized = pasted.replace(/\./g, '');
+        }
+        input.setRangeText(normalized, input.selectionStart, input.selectionEnd, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', () => {
+        const caret = input.selectionStart ?? input.value.length;
+        const digitsBeforeCaret = input.value.slice(0, caret).replace(/\D/g, '').length;
+        const decimalBeforeCaret = input.value.slice(0, caret).includes(',');
+        input.value = formatGroupedDecimal(input.value, maxDigits, 4);
+
+        let nextCaret = 0;
+        let digitsSeen = 0;
+        while (nextCaret < input.value.length && digitsSeen < digitsBeforeCaret) {
+            if (/\d/.test(input.value[nextCaret])) digitsSeen++;
+            nextCaret++;
+        }
+        if (decimalBeforeCaret && input.value[nextCaret] === ',') nextCaret++;
+        input.setSelectionRange(nextCaret, nextCaret);
+    });
+});
+
 document.addEventListener('submit', (event) => {
     if (!(event.target instanceof HTMLFormElement)) return;
-    const materialSize = event.target.querySelector('input[data-material-size]');
-    if (materialSize) materialSize.value = materialSize.value.replace(/\D/g, '');
+    event.target.querySelectorAll('input[data-integer-group]').forEach((input) => {
+        input.value = input.value.replace(/\D/g, '');
+    });
+    event.target.querySelectorAll('input[data-grouped-decimal]').forEach((input) => {
+        input.value = input.value.replace(/\./g, '').replace(',', '.');
+    });
     const price = event.target.querySelector('input[data-bom-price]');
     if (!price) return;
     const { integer, fraction } = parseBomPrice(price.value);

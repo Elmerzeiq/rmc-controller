@@ -56,7 +56,7 @@ Folder `database/migrations` berisi **23 migration (15 awal, 2 Unit, 1 Calculati
 | RASIO NG | `rasio_ng` |
 | UNIT | `unit` (kode dari `units.code`) |
 
-SNP, USE, dan RASIO NG menggunakan `decimal(20,6)`; UKURAN MATERIAL menggunakan `unsignedInteger`; kolom identitas menggunakan string. PART NO FG ERP, SOURCE, PART NO ERP, dan USE wajib tersedia. Kolom lain boleh null. Enam kolom teknis melengkapi data: `id`, `import_batch_id`, `is_current`, `is_active`, `created_at`, dan `updated_at`.
+SNP, USE, dan RASIO NG menggunakan `decimal(20,6)`; UKURAN MATERIAL menggunakan `unsignedInteger`. USE menerima angka nonnegatif dengan maksimal empat desimal pada input manual dan import. Kolom identitas lain menggunakan string. PART NO FG ERP, SOURCE, PART NO ERP, dan USE wajib tersedia. Kolom lain boleh null. Enam kolom teknis melengkapi data: `id`, `import_batch_id`, `is_current`, `is_active`, `created_at`, dan `updated_at`.
 
 Satu FG boleh memiliki banyak material. Identitas versi ditentukan oleh ERP FG, ERP material, SOURCE, dan nama supplier. Supplier/FG/material disimpan sebagai nilai pada baris ini, bukan foreign key ke master lain. `bom_master` mempunyai foreign key ke batch import dan kode Master Unit. Kode unit yang dipakai dilindungi dari penghapusan/perubahan. Riwayat sumber lengkap tersedia di `import_batch_rows`.
 

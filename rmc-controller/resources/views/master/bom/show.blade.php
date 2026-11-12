@@ -47,6 +47,8 @@
                         @integer($bom->snp)
                     @elseif ($field === 'ukuran_material')
                         @integer($bom->ukuran_material)
+                    @elseif ($field === 'use')
+                        {{ \App\Models\BomMaster::formatUse($bom->use) }}
                     @elseif ($field === 'validasi_so')
                         <x-status-badge :status="$bom->validasi_so" />
                     @else

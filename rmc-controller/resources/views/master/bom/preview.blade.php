@@ -36,6 +36,9 @@
                             @elseif ($field === 'ukuran_material')
                                 <td>@integer($old?->ukuran_material)</td>
                                 <td>@integer($fields['ukuran_material'] ?? null)</td>
+                            @elseif ($field === 'use')
+                                <td>{{ \App\Models\BomMaster::formatUse($old?->use) ?? '—' }}</td>
+                                <td>{{ \App\Models\BomMaster::formatUse($fields['use'] ?? null) ?? '—' }}</td>
                             @else
                                 <td>{{ $old?->$field ?? '—' }}</td>
                                 <td>{{ $fields[$field] ?? '—' }}</td>

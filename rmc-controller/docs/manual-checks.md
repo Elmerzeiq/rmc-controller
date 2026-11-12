@@ -164,7 +164,7 @@ Tabel dan export memakai urutan header BOM yang diminta pengguna, langsung diiku
 
 ### Implementasi awal BOM Conversion
 
-Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dari detail batch SO setelah commit. Tabel menggabungkan identitas SO dan seluruh material BOM aktif berdasarkan ERP FG, lalu menampilkan kebutuhan material per bulan: qty SO × USE, kemudian × RASIO NG bila terisi dan bukan nol. Filter meliputi siklus, bulan, SOURCE, dan pencarian; export mencakup seluruh 7 identitas SO, 16 atribut BOM, dan hasil bulan terpilih.
+Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dari detail batch SO setelah commit. Tabel menggabungkan identitas SO dan seluruh material BOM aktif berdasarkan ERP FG, lalu menampilkan kebutuhan material per bulan: qty SO × USE, dibagi UKURAN MATERIAL bila terisi, kemudian × RASIO NG bila terisi dan bukan nol. Filter meliputi siklus, bulan, SOURCE, dan pencarian; export mencakup seluruh identitas SO, atribut BOM, dan hasil bulan terpilih.
 
 - `php scripts/check-bom-master.php`: **127 pemeriksaan lulus** pada SQLite `:memory:` dan storage sementara privat. Termasuk banyak material per FG, destination dan material bersama, kedua SOURCE, USE desimal, nol eksplisit, bulan kosong, batas siklus, revisi SO sebagian bulan, pembaruan/nonaktifkan BOM, batch yang belum commit, filter, render/sidebar, export dengan tipe sel yang benar, dan permission halaman/export.
 - Empat request halaman konversi pada MySQL lokal (tanpa filter, LOCAL, IMPORT, pencarian FG) merespons 200. Pemeriksaan MySQL hanya membaca data operasional.
@@ -173,7 +173,7 @@ Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dar
 
 ### Dukungan desimal koma pada BOM
 
-SNP, USE, dan RASIO NG pada import/input manual BOM menerima koma atau titik sebagai tanda desimal, tanpa pemisah ribuan. Contoh 2,344 → 2.344000 dan 1,05 → 1.050000. Field opsional berisi spasi nonbreaking dinormalisasi menjadi kosong. Format angka SO tetap mengikuti aturan sebelumnya.
+USE pada input/import BOM menerima angka nonnegatif dengan maksimal empat desimal; form menampilkan pemisah ribuan otomatis dan memakai koma desimal. SNP dan RASIO NG menerima koma atau titik sebagai tanda desimal tanpa pemisah ribuan. Field opsional berisi spasi nonbreaking dinormalisasi menjadi kosong. Format angka SO tetap mengikuti aturan sebelumnya.
 
 `php scripts/check-bom-master.php`: **95 pemeriksaan lulus**, termasuk angka koma/titik, presisi, batas nilai, pemisah campuran yang ditolak, input manual, import Excel, dan normalisasi HTTP. Seluruh pemeriksaan regresi tetap memakai SQLite di memori. Data operasional pengguna disimpan melalui batch import aplikasi dan source workbook privat, tanpa ditambahkan ke source code.
 

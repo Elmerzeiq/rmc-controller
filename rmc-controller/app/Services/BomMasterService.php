@@ -115,8 +115,10 @@ class BomMasterService
         foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
             $fields[$field] = $field === 'ukuran_material'
                 ? $validator->integer($data[$field] ?? null, $label, $errors, true)
-                : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
-                    ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
+                : ($field === 'use'
+                    ? $validator->number($data[$field] ?? null, $label, $errors, false, true, 4)
+                    : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
+                        ? $validator->number($data[$field] ?? null, $label, $errors, true, true)
                     : $validator->text(
                         $data[$field] ?? null,
                         $label,
@@ -127,7 +129,7 @@ class BomMasterService
                             'category' => 100,
                             default => 255,
                         },
-                    ));
+                    )));
         }
         $fields['source'] = strtoupper($fields['source'] ?? '');
         if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {

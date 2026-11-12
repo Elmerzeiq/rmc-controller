@@ -18,11 +18,39 @@ class BomRequest extends BaseRequest
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
             $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
-            $rules[$field] = $field === 'ukuran_material'
-                ? ['nullable', 'integer', 'min:1', 'max:4294967295']
-                : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
-                ? [$required ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6']
-                : [$required ? 'required' : 'nullable', 'string', $field === 'specification' ? 'max:1000' : 'max:255']);
+            $presenceRule = 'nullable';
+            if ($required) {
+                $presenceRule = 'required';
+            }
+            if ($field === 'ukuran_material') {
+                $minimum = 1;
+                $maximum = 4294967295;
+                $rules[$field] = [
+                    $presenceRule,
+                    'integer',
+                    'min:'.$minimum,
+                    'max:'.$maximum,
+                ];
+            } elseif (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)) {
+                $maximumDecimals = $field === 'use' ? 4 : 6;
+                $rules[$field] = [
+                    $presenceRule,
+                    'numeric',
+                    'min:0',
+                    'max:999999999999',
+                    'decimal:0,'.$maximumDecimals,
+                ];
+            } else {
+                $maximumLength = 255;
+                if ($field === 'specification') {
+                    $maximumLength = 1000;
+                }
+                $rules[$field] = [
+                    $presenceRule,
+                    'string',
+                    'max:'.$maximumLength,
+                ];
+            }
         }
         $rules['category'] = ['nullable', 'string', 'max:100'];
         $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
@@ -40,14 +68,26 @@ class BomRequest extends BaseRequest
     {
         foreach ($this->all() as $field => $value) {
             if (is_string($value)) {
-                $this->merge([$field => in_array($field, ['source', 'unit', 'category'], true) ? mb_strtoupper(trim($value)) : trim($value)]);
+                $value = trim($value);
+                if (in_array($field, ['source', 'unit', 'category'], true)) {
+                    $value = mb_strtoupper($value);
+                }
+                $this->merge([$field => $value]);
             }
         }
-        if (is_string($this->input('ukuran_material')) &&
-            preg_match('/^\\d{1,3}(?:\\.\\d{3})+$/D', $this->input('ukuran_material'))) {
-            $this->merge(['ukuran_material' => str_replace('.', '', $this->input('ukuran_material'))]);
+        $use = $this->input('use');
+        if (is_string($use)) {
+            $use = trim($use);
+            if (preg_match('/^\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,4})?$/D', $use)) {
+                $use = str_replace('.', '', $use);
+            }
+            $this->merge(['use' => str_replace(',', '.', $use)]);
         }
-        foreach (['snp', 'use', 'rasio_ng', 'price'] as $field) {
+        $size = $this->input('ukuran_material');
+        if (is_string($size) && preg_match('/^\\d{1,3}(?:\\.\\d{3})+$/D', $size)) {
+            $this->merge(['ukuran_material' => str_replace('.', '', $size)]);
+        }
+        foreach (['snp', 'rasio_ng', 'price'] as $field) {
             if ($this->has($field)) {
                 $value = $this->input($field);
                 if ($field === 'price' && is_string($value)) {

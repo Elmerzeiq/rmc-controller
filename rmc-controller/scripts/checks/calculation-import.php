@@ -84,6 +84,7 @@ try {
     $check($conversion->requirement('10', '2', null) === '20.000000' &&
         $conversion->requirement('10', '2', '0.000000') === '20.000000' &&
         $conversion->requirement('10', '2', '0.1') === '2.000000' &&
+        $conversion->requirement('10', '1.2345', '0.1', 4) === '0.308625' &&
         $conversion->requirement('10', '2', null, 4) === '5.000000' &&
         $conversion->requirement('10', '2', '0.1', 4) === '0.500000' &&
         $conversion->requirement('10', '2', '0', 4) === '5.000000' &&

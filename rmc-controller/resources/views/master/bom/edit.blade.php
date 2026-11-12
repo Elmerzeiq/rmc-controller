@@ -129,7 +129,7 @@
                         inputmode="numeric"
                         pattern="[1-9][0-9]*|[1-9][0-9]{0,2}(\.[0-9]{3})+"
                         maxlength="13"
-                        data-material-size
+                        data-integer-group="10"
                         :value="$bom->ukuran_material"
                         help="Bilangan bulat positif dengan pemisah ribuan otomatis; digunakan untuk perhitungan forecast."
                     />
@@ -170,7 +170,9 @@
                         name="use"
                         label="USE"
                         inputmode="decimal"
-                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        pattern="([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]{1,4})?"
+                        maxlength="21"
+                        data-grouped-decimal="12"
                         :value="$bom->use"
                         required
                     />
@@ -198,8 +200,9 @@
         </x-card>
         <div class="panel-note mt-4">
             Satu baris menghubungkan satu FG dengan satu material. Tambahkan baris lain untuk material berikutnya pada FG yang
-            sama. VALIDASI SO dihitung otomatis dari SO aktif pada rencana aktif yang dipilih. Gunakan koma atau titik untuk desimal, tanpa
-            pemisah ribuan; contoh USE 2,344 berarti 2.344. Master BOM ini dipakai ulang oleh SO pada seluruh periode bulanan.
+            sama. VALIDASI SO dihitung otomatis dari SO aktif pada rencana aktif yang dipilih. USE dapat memakai maksimal 4 angka desimal
+            dan pemisah ribuan ditambahkan otomatis. SNP dan RASIO NG dapat memakai desimal koma atau titik tanpa pemisah ribuan.
+            Master BOM ini dipakai ulang oleh SO pada seluruh periode bulanan.
         </div>
         <div class="d-flex gap-2 mt-4">
             <button class="btn btn-primary" type="submit">Preview BOM</button>
