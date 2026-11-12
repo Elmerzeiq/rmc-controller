@@ -1,6 +1,6 @@
 # Calculation Local
 
-Menu **Perencanaan → Calculation Local** menampilkan kebutuhan material SOURCE LOCAL. Pilih satu bulan pada rencana aktif. Baris dikelompokkan per PART NO ERP dan UNIT; kebutuhan seluruh FG dan supplier mengikuti Akumulasi Material. Setiap kontribusi BOM dihitung sebagai USE × qty SO, dikali RASIO NG bila nilainya terisi dan bukan nol. Stok dan PO dihitung sekali untuk setiap kelompok.
+Menu **Perencanaan → Calculation Local** menampilkan kebutuhan material SOURCE LOCAL. Pilih satu bulan pada rencana aktif. Baris dikelompokkan per PART NO ERP dan UNIT; kebutuhan seluruh FG dan supplier mengikuti Akumulasi Material. Setiap kontribusi BOM dihitung sebagai qty SO × USE, dibagi UKURAN MATERIAL bila terisi, lalu dikali RASIO NG bila nilainya terisi dan bukan nol. Stok dan PO dihitung sekali untuk setiap kelompok.
 
 ## Penggunaan
 

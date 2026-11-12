@@ -84,22 +84,25 @@ try {
     $check($conversion->requirement('10', '2', null) === '20.000000' &&
         $conversion->requirement('10', '2', '0.000000') === '20.000000' &&
         $conversion->requirement('10', '2', '0.1') === '2.000000' &&
+        $conversion->requirement('10', '2', null, 4) === '5.000000' &&
+        $conversion->requirement('10', '2', '0.1', 4) === '0.500000' &&
+        $conversion->requirement('10', '2', '0', 4) === '5.000000' &&
         $conversion->requirement(null, '2', '0.1') === null,
-        'Material requirement is USE times forecast, additionally multiplied by nonzero RASIO NG; missing forecast stays unknown.');
+        'Material requirement divides by a positive material size when provided, then applies nonzero RASIO NG; missing forecast stays unknown.');
     $check($ciRow($ciDec)['forecast'] === '110.000000' && $ciRow($ciDec)['next_forecast'] === '135.000000' &&
         $ciRow($ciDec)['fg_count'] === 2 && $ciRow($ciDec, $kgCiKey)['fg_count'] === 1,
         'Forecast and distinct FG counts come from IMPORT material accumulation and remain isolated by UNIT.');
     DB::beginTransaction();
     try {
-        BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => '0.1']);
-        $check($ciRow($ciDec)['forecast'] === '20.000000',
-            'Calculation Import applies nonzero RASIO NG to each BOM row before aggregating material forecast.');
+        BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => '0.1', 'ukuran_material' => 4]);
+        $check($ciRow($ciDec)['forecast'] === '12.500000',
+            'Calculation Import divides each BOM requirement by material size before applying RASIO NG and aggregating.');
         BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => '0']);
-        $check($ciRow($ciDec)['forecast'] === '110.000000',
-            'A zero RASIO NG leaves material forecast at USE times SO quantity.');
+        $check($ciRow($ciDec)['forecast'] === '35.000000',
+            'A zero RASIO NG leaves the USE × SO ÷ material size result unchanged.');
         BomMaster::whereKey($ciBom->id)->update(['rasio_ng' => null]);
-        $check($ciRow($ciDec)['forecast'] === '110.000000',
-            'A missing RASIO NG leaves material forecast at USE times SO quantity.');
+        $check($ciRow($ciDec)['forecast'] === '35.000000',
+            'A missing RASIO NG leaves the USE × SO ÷ material size result unchanged.');
     } finally {
         DB::rollBack();
     }

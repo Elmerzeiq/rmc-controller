@@ -121,7 +121,12 @@ class BomConversionService
                 $quantity = $quantities[$item->part_no_fg_erp][$periodId] ?? null;
                 $months[$periodId] = [
                     'quantity' => $quantity,
-                    'requirement' => $this->requirement($quantity, $item->use, $item->rasio_ng),
+                    'requirement' => $this->requirement(
+                        $quantity,
+                        $item->use,
+                        $item->rasio_ng,
+                        $item->ukuran_material,
+                    ),
                 ];
             }
 
@@ -129,13 +134,20 @@ class BomConversionService
         });
     }
 
-    public function requirement(?string $quantity, ?string $use, ?string $rasioNg): ?string
-    {
+    public function requirement(
+        ?string $quantity,
+        ?string $use,
+        ?string $rasioNg,
+        int|string|null $ukuranMaterial = null,
+    ): ?string {
         if ($quantity === null || $use === null) {
             return null;
         }
 
         $requirement = bcmul($quantity, $use, 6);
+        if ($ukuranMaterial !== null && bccomp((string) $ukuranMaterial, '0', 0) > 0) {
+            $requirement = bcdiv($requirement, (string) $ukuranMaterial, 6);
+        }
 
         return $rasioNg === null || bccomp($rasioNg, '0', 6) === 0
             ? $requirement
@@ -297,6 +309,7 @@ class BomConversionService
                         $previous[$periodId][$row['bom']->part_no_fg_erp] ?? '0',
                         $row['bom']->use,
                         $row['bom']->rasio_ng,
+                        $row['bom']->ukuran_material,
                     )
                     : null;
             }

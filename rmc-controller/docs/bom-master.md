@@ -18,7 +18,7 @@ VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung d
 
 ## Detail dan harga material
 
-PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer dan disediakan untuk kebutuhan perhitungan forecast; saat ini tidak mengubah formula forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
+PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer positif dan menjadi pembagi kebutuhan material dalam forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
 
 File lama tanpa kolom detail tetap mempertahankan nilai yang sudah tersimpan. Kolom baru yang sengaja dikosongkan akan mengosongkan nilainya. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
 
@@ -40,7 +40,7 @@ Dialog konfirmasi menyebut FG, material, dan SOURCE yang dipilih. Backend memeri
 
 SO memiliki 7 kolom identitas dan qty per bulan. Pilih bulan forecast sebelum upload. `SO.Erp No` harus persis cocok dengan `bom_master.part_no_fg_erp` pada baris aktif; tidak ada ID FG tambahan. ERP tanpa BOM aktif ditolak pada preview dan commit SO. Customer Code dan Customer Name SO langsung disimpan pada baris SO, tanpa tabel/opsi pembentukan master customer. CUSTOMER pada BOM tetap mengikuti nilai sumber BOM dan tidak ditimpa oleh import SO.
 
-Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan, lalu menghitung `(USE × qty SO) × RASIO NG` jika RASIO NG terisi dan bukan nol. Jika RASIO NG kosong atau nol, kebutuhan hanya `USE × qty SO`. Tabel dan export menampilkan 20 kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
+Conversion menjumlahkan qty SO aktif seluruh customer/destination per ERP FG/bulan. Jika UKURAN MATERIAL terisi, kebutuhan dihitung `((qty SO × USE) ÷ UKURAN MATERIAL) × RASIO NG`; bila ukuran kosong, bagian pembagiannya diabaikan. RASIO NG hanya dikalikan jika terisi dan bukan nol. UKURAN MATERIAL harus bilangan bulat positif. Tabel dan export menampilkan kolom BOM diikuti satu hasil per bulan. SOURCE/supplier/FG yang berbeda tetap terpisah. SNP tidak mengubah formula. Perhitungan memakai BCMath dengan enam desimal.
 
 Forecast pada tabel BOM Conversion dan Akumulasi Material dibulatkan ke bilangan bulat terdekat untuk tampilan saja. Rumus dan nilai Excel export tetap memakai presisi enam desimal. Hasil mengikuti SO aktif dan versi BOM terbaru. Qty nol eksplisit ditampilkan nol, sedangkan bulan tanpa SO tetap kosong. ERP yang kehilangan seluruh BOM aktif dan bulan tanpa SO ditampilkan sebagai pemberitahuan. Export mengikuti filter cycle, bulan, SOURCE, dan pencarian; seluruh hasil diekspor tanpa dibatasi halaman tabel.
 

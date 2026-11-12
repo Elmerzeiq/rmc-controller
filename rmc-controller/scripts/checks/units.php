@@ -276,7 +276,7 @@ try {
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
         $reject(fn () => $detailMaster->values([...$detailFields, 'price' => $badPrice]), 'Malformed or negative prices must be rejected.');
     }
-    foreach (['-1', '1.5', '4294967296'] as $badSize) {
+    foreach (['0', '-1', '1.5', '4294967296'] as $badSize) {
         $reject(fn () => $detailMaster->values([...$detailFields, 'ukuran_material' => $badSize]),
             'Material size must reject negative, fractional, and out-of-range values.');
     }

@@ -47,8 +47,8 @@ class ImportValidationService
         $valid = is_int($value) ||
             (is_float($value) && is_finite($value) && floor($value) === $value) ||
             (is_string($value) && preg_match('/^\\d+(?:\\.0+)?$/D', trim($value)));
-        if (! $valid || (float) $value < 0 || (float) $value > 4294967295) {
-            $errors[] = "$header: harus berupa bilangan bulat nonnegatif maksimum 4294967295.";
+        if (! $valid || (float) $value < 1 || (float) $value > 4294967295) {
+            $errors[] = "$header: harus berupa bilangan bulat positif maksimum 4294967295.";
 
             return null;
         }

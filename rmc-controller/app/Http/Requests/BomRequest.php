@@ -19,7 +19,7 @@ class BomRequest extends BaseRequest
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
             $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
             $rules[$field] = $field === 'ukuran_material'
-                ? ['nullable', 'integer', 'min:0', 'max:4294967295']
+                ? ['nullable', 'integer', 'min:1', 'max:4294967295']
                 : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
                 ? [$required ? 'required' : 'nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6']
                 : [$required ? 'required' : 'nullable', 'string', $field === 'specification' ? 'max:1000' : 'max:255']);

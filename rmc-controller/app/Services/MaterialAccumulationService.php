@@ -88,6 +88,7 @@ class MaterialAccumulationService
                         $quantities[$item->part_no_fg_erp] ?? '0',
                         $item->use,
                         $item->rasio_ng,
+                        $item->ukuran_material,
                     ),
                     6,
                 );
