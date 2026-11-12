@@ -82,8 +82,44 @@ document.querySelectorAll('input[data-bom-price]').forEach((input) => {
     });
 });
 
+function formatMaterialSize(value) {
+    const integer = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+
+    return integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+document.querySelectorAll('input[data-material-size]').forEach((input) => {
+    input.value = formatMaterialSize(input.value);
+    input.addEventListener('keydown', (event) => {
+        if (event.key.length === 1 && !/\d/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('paste', (event) => {
+        event.preventDefault();
+        const pasted = event.clipboardData.getData('text');
+        input.setRangeText(pasted.replace(/\D/g, '').slice(0, 10), input.selectionStart, input.selectionEnd, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', () => {
+        const caret = input.selectionStart ?? input.value.length;
+        const digitsBeforeCaret = input.value.slice(0, caret).replace(/\D/g, '').length;
+        input.value = formatMaterialSize(input.value);
+
+        let nextCaret = 0;
+        let digitsSeen = 0;
+        while (nextCaret < input.value.length && digitsSeen < digitsBeforeCaret) {
+            if (/\d/.test(input.value[nextCaret])) digitsSeen++;
+            nextCaret++;
+        }
+        input.setSelectionRange(nextCaret, nextCaret);
+    });
+});
+
 document.addEventListener('submit', (event) => {
     if (!(event.target instanceof HTMLFormElement)) return;
+    const materialSize = event.target.querySelector('input[data-material-size]');
+    if (materialSize) materialSize.value = materialSize.value.replace(/\D/g, '');
     const price = event.target.querySelector('input[data-bom-price]');
     if (!price) return;
     const { integer, fraction } = parseBomPrice(price.value);

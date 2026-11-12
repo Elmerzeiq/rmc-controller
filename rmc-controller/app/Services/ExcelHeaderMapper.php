@@ -31,6 +31,7 @@ class ExcelHeaderMapper
         'PART NO ERP' => 'part_no_erp',
         'PART NAME' => 'part_name',
         'SPESIFIKASI' => 'specification',
+        'UKURAN MATERIAL' => 'ukuran_material',
         'HARGA' => 'price',
         'PART NO OLD' => 'part_no_old',
         'SNP' => 'snp',
@@ -48,7 +49,7 @@ class ExcelHeaderMapper
     {
         return array_keys(array_filter(
             array_values(self::BOM),
-            fn ($field) => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true),
+            fn ($field) => in_array($field, ['snp', 'use', 'rasio_ng', 'ukuran_material', 'price'], true),
         ));
     }
 
@@ -170,7 +171,7 @@ class ExcelHeaderMapper
             }
         }
         foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so', 'part_name', 'specification', 'price'], true))) {
+            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so', 'part_name', 'specification', 'ukuran_material', 'price'], true))) {
                 $errors[] = "Header wajib tidak ditemukan: $original.";
             }
         }

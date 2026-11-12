@@ -123,6 +123,18 @@
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
+                        name="ukuran_material"
+                        label="UKURAN MATERIAL"
+                        inputmode="numeric"
+                        pattern="[0-9]{1,3}(\.[0-9]{3})*|[0-9]+"
+                        maxlength="13"
+                        data-material-size
+                        :value="$bom->ukuran_material"
+                        help="Bilangan bulat dengan pemisah ribuan otomatis; digunakan untuk perhitungan forecast."
+                    />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <x-form.input
                         name="price"
                         label="HARGA"
                         :value="$bom->price"

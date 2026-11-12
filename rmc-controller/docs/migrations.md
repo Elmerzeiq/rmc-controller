@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, dan 1 A3 Report)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **25 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **23 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, 1 A3 Report, dan 1 ukuran material BOM)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **25 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -28,8 +28,9 @@ Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculati
 | 20 | [2026_11_05_000005_use_single_active_planning.php](../database/migrations/2026_11_05_000005_use_single_active_planning.php) | `planning_state`, periode/SO/batch | Satu revision rencana, bulan global unik, arsip metadata cycle lama, dan penghapusan tabel cycle. |
 | 21 | [2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php) | `import_calculation_inputs` | Input stok awal dan target level per material IMPORT dan bulan. |
 | 22 | [2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php) | `a3_reports`, `a3_report_lines`, `a3_daily_values`, `a3_holidays` | Laporan bulanan, baris material, nilai harian, dan kalender hari libur A3. |
+| 23 | [2026_11_12_000001_add_ukuran_material_to_bom_master_table.php](../database/migrations/2026_11_12_000001_add_ukuran_material_to_bom_master_table.php) | `bom_master` | Kolom bilangan bulat nullable untuk ukuran material. |
 
-## Tujuh belas kolom data BOM
+## Dua puluh satu kolom data BOM
 
 | Header sumber | Kolom database |
 | --- | --- |
@@ -45,13 +46,17 @@ Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Calculati
 | STATUS | `status` |
 | CATEGORY | `category` |
 | PART NO ERP | `part_no_erp` |
+| PART NAME | `part_name` |
+| SPESIFIKASI | `specification` |
+| UKURAN MATERIAL | `ukuran_material` (unsigned integer nullable) |
+| HARGA | `price` |
 | PART NO OLD | `part_no_old` |
 | SNP | `snp` |
 | USE | `use` |
 | RASIO NG | `rasio_ng` |
 | UNIT | `unit` (kode dari `units.code`) |
 
-SNP, USE, dan RASIO NG menggunakan `decimal(20,6)`; kolom identitas menggunakan string. PART NO FG ERP, SOURCE, PART NO ERP, dan USE wajib tersedia. Kolom lain boleh null. Enam kolom teknis melengkapi data: `id`, `import_batch_id`, `is_current`, `is_active`, `created_at`, dan `updated_at`.
+SNP, USE, dan RASIO NG menggunakan `decimal(20,6)`; UKURAN MATERIAL menggunakan `unsignedInteger`; kolom identitas menggunakan string. PART NO FG ERP, SOURCE, PART NO ERP, dan USE wajib tersedia. Kolom lain boleh null. Enam kolom teknis melengkapi data: `id`, `import_batch_id`, `is_current`, `is_active`, `created_at`, dan `updated_at`.
 
 Satu FG boleh memiliki banyak material. Identitas versi ditentukan oleh ERP FG, ERP material, SOURCE, dan nama supplier. Supplier/FG/material disimpan sebagai nilai pada baris ini, bukan foreign key ke master lain. `bom_master` mempunyai foreign key ke batch import dan kode Master Unit. Kode unit yang dipakai dilindungi dari penghapusan/perubahan. Riwayat sumber lengkap tersedia di `import_batch_rows`.
 
@@ -71,9 +76,9 @@ php artisan migrate --seed
 
 Migration penambahan unit menghapus foreign key dan kolom unit saat rollback. Migration pembentukan tabel menghapus tabelnya; rollback penuh mengikuti urutan anak ke induk foreign key. Migrate–rollback–migrate telah diperiksa pada SQLite di memori dan MySQL terpisah.
 
-Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Baseline memiliki 15 migration, diikuti 2 migration penambahan Unit. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
+Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Baseline memiliki 15 migration, diikuti migration Unit, penambahan detail, dan ukuran material BOM. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
 
-Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit dan kolom nullable tanpa mengisi atau mengganti satuan pada BOM lama.
+Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit, kolom nullable, dan ukuran material BOM tanpa mengisi nilai pada BOM lama.
 
 Calculation Local memakai dua tabel baru dan tidak memakai tabel calculation/stok lama. Draft mengikuti periode; penghapusan periode menghapus draft terkait. Perubahan rentang siklus dilindungi agar tidak mengeluarkan bulan yang memiliki draft. Panduan lengkap: [Calculation Local](calculation-local.md).
 

@@ -23,6 +23,7 @@ class BomMaster extends DomainModel
         'part_no_erp',
         'part_name',
         'specification',
+        'ukuran_material',
         'price',
         'part_no_old',
         'snp',
@@ -52,6 +53,7 @@ class BomMaster extends DomainModel
             'use' => 'decimal:6',
             'rasio_ng' => 'decimal:6',
             'price' => 'decimal:6',
+            'ukuran_material' => 'integer',
             'is_current' => 'boolean',
             'is_active' => 'boolean',
         ];

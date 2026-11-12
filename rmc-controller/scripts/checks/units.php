@@ -233,11 +233,13 @@ try {
     $detailFields = [
         'part_no_fg_erp' => 'TEST-DETAIL-FG', 'part_no_erp' => 'TEST-DETAIL-MATERIAL',
         'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1', 'unit' => 'PCS',
-        'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm", 'price' => '1500,50',
+        'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm",
+        'ukuran_material' => '1234567', 'price' => '1500,50',
     ];
     $detailItem = $detailManager->save($detailFields, $detailMaster->revision());
     $check($detailItem->part_name === 'Baut M10' && $detailItem->specification === $detailFields['specification'] &&
-        $detailItem->price === '1500.500000', 'Manual BOM must retain name, multiline specification, and comma-decimal price.');
+        $detailItem->ukuran_material === 1234567 && $detailItem->price === '1500.500000',
+        'Manual BOM must retain material size as an integer, name, multiline specification, and comma-decimal price.');
     $check(BomMaster::formatPrice($detailItem->price) === '1.500,50' &&
         BomMaster::formatPrice('0.000001') === '0,000001' &&
         BomMaster::formatPrice('999999999999.123456') === '999.999.999.999,123456' &&
@@ -253,16 +255,39 @@ try {
     $detailRequestRules->setMethod('POST');
     $detailRequestRules->normalizePrice();
     $check($detailRequestRules->input('price') === '1500.50' &&
+        $detailRequestRules->input('ukuran_material') === '1234567' &&
         Validator::make($detailRequestRules->all(), $detailRequestRules->rules())->passes(),
-        'HTTP requests must normalize comma-decimal prices.');
+        'HTTP requests must validate the integer size and normalize comma-decimal prices.');
+    $formattedSizeRequest = new class extends BomRequest
+    {
+        public function normalizeSize(): void
+        {
+            $this->prepareForValidation();
+        }
+    };
+    $formattedSizeRequest->initialize([], [...$detailFields, 'ukuran_material' => '1.234.567']);
+    $formattedSizeRequest->setMethod('POST');
+    $formattedSizeRequest->normalizeSize();
+    $check($formattedSizeRequest->input('ukuran_material') === '1234567' &&
+        Validator::make($formattedSizeRequest->all(), $formattedSizeRequest->rules())->passes(),
+        'Formatted material size must normalize to an integer before request validation.');
+    $check(Validator::make([...$detailFields, 'ukuran_material' => '1.5'], $detailRequestRules->rules())->fails(),
+        'HTTP requests must reject fractional material sizes.');
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
         $reject(fn () => $detailMaster->values([...$detailFields, 'price' => $badPrice]), 'Malformed or negative prices must be rejected.');
     }
+    foreach (['-1', '1.5', '4294967296'] as $badSize) {
+        $reject(fn () => $detailMaster->values([...$detailFields, 'ukuran_material' => $badSize]),
+            'Material size must reject negative, fractional, and out-of-range values.');
+    }
+    $check($detailMaster->values([...$detailFields, 'ukuran_material' => '4294967295'])['ukuran_material'] === 4294967295 &&
+        $detailMaster->values([...$detailFields, 'ukuran_material' => null])['ukuran_material'] === null,
+        'Material size must accept the unsigned integer limit and allow an empty value.');
     $check($detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1000)])['specification'] === str_repeat('S', 1000),
         'Specifications must support one thousand characters.');
     $reject(fn () => $detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1001)]),
         'Specifications above one thousand characters must be rejected.');
-    $detailLegacy = array_filter(ExcelHeaderMapper::BOM, fn ($field) => ! in_array($field, ['part_name', 'specification', 'price'], true));
+    $detailLegacy = array_filter(ExcelHeaderMapper::BOM, fn ($field) => ! in_array($field, ['part_name', 'specification', 'ukuran_material', 'price'], true));
     $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys($detailLegacy),
         [array_map(fn ($field) => $detailFields[$field] ?? null, array_values($detailLegacy))]));
     $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1500.500000',
@@ -270,7 +295,8 @@ try {
     $detailImports->commit($detailPreview);
     $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
-        $detailCurrent->specification === $detailFields['specification'], 'Legacy import must preserve every material detail.');
+        $detailCurrent->specification === $detailFields['specification'] && $detailCurrent->ukuran_material === 1234567,
+        'Legacy import must preserve every material detail, including size.');
     $detailNewFields = [...$detailFields, 'part_name' => 'Baut M10 baru', 'price' => '1750,25'];
     $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => $detailNewFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
@@ -286,7 +312,9 @@ try {
     @$detailDom->loadHTML($detailList);
     $detailXpath = new DOMXPath($detailDom);
     $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1.750,25') &&
+        str_contains($detailList, '1.234.567') &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="SPESIFIKASI"]')->length === 1 &&
+        $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="UKURAN MATERIAL"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="PART NAME"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="HARGA"]')->length === 1,
         'Master BOM must display all new headers and the formatted price.');
@@ -302,18 +330,22 @@ try {
     $detailBook = IOFactory::load($detailExportPath);
     $detailSheet = $detailBook->getActiveSheet();
     $detailPriceColumn = array_search('price', array_values(ExcelHeaderMapper::BOM), true) + 1;
+    $detailSizeColumn = array_search('ukuran_material', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $detailNameColumn = array_search('part_name', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $check($detailSheet->getCell([$detailPriceColumn, 2])->getDataType() === 'n' &&
         (float) $detailSheet->getCell([$detailPriceColumn, 2])->getValue() === 1750.25 &&
+        $detailSheet->getCell([$detailSizeColumn, 2])->getDataType() === 'n' &&
+        (int) $detailSheet->getCell([$detailSizeColumn, 2])->getValue() === 1234567 &&
         $detailSheet->getCell([$detailNameColumn, 2])->getValue() === 'Baut M10 baru',
-        'Excel must export part names as text and prices as numeric values.');
+        'Excel must export part names as text, material size and prices as numeric values.');
     $detailBook->disconnectWorksheets();
-    $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null];
+    $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null, 'ukuran_material' => null];
     $detailBlank = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => $detailBlankFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
     $detailImports->commit($detailBlank);
     $detailCleared = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
-    $check($detailCleared->price === null && $detailCleared->part_name === null && $detailCleared->specification === null,
+    $check($detailCleared->price === null && $detailCleared->part_name === null &&
+        $detailCleared->specification === null && $detailCleared->ukuran_material === null,
         'Explicit empty fields in new workbooks must clear optional material details.');
     $detailZero = $detailManager->save([...$detailFields, 'bom_id' => $detailCleared->id, 'price' => '0'], $detailMaster->revision());
     $check($detailZero->price === '0.000000', 'Zero must be preserved as a valid price.');

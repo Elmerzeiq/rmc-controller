@@ -60,21 +60,23 @@ class BomMasterImportService
                 }
                 $field = $map['field'];
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
-                $values[$field] = in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
-                    ? $this->validator->number($value, $map['header'], $errors, $field !== 'use', true)
-                    : $this->validator->text(
-                        is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
-                            ? $row['formatted'][$i] ?? $value
-                            : $value,
-                        $map['header'],
-                        $errors,
-                        in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
-                        match ($field) {
-                            'specification' => 1000,
-                            'category' => 100,
-                            default => 255,
-                        },
-                    );
+                $values[$field] = $field === 'ukuran_material'
+                    ? $this->validator->integer($value, $map['header'], $errors, true)
+                    : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
+                        ? $this->validator->number($value, $map['header'], $errors, $field !== 'use', true)
+                        : $this->validator->text(
+                            is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
+                                ? $row['formatted'][$i] ?? $value
+                                : $value,
+                            $map['header'],
+                            $errors,
+                            in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                            match ($field) {
+                                'specification' => 1000,
+                                'category' => 100,
+                                default => 255,
+                            },
+                        ));
             }
             $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
             if ($values['category'] !== null && mb_strlen($values['category']) > 100) {
@@ -93,7 +95,7 @@ class BomMasterImportService
             $seen[$key] = $row['line'];
             $old = $existing[$key] ?? null;
             // Older files may omit material details already entered in the master.
-            foreach (['part_name', 'specification', 'price'] as $field) {
+            foreach (['part_name', 'specification', 'ukuran_material', 'price'] as $field) {
                 if (! array_key_exists($field, $values)) {
                     $values[$field] = $old?->$field;
                 }

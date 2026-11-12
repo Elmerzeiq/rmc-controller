@@ -56,7 +56,7 @@
                     <thead>
                         <tr>
                             @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
-                                <th @class(['numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng'], true)])>{{ $header }}</th>
+                                <th @class(['numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng', 'ukuran_material'], true)])>{{ $header }}</th>
                             @endforeach
                             <th data-column-filter-skip>Aksi</th>
                         </tr>
@@ -68,7 +68,7 @@
                                     <td
                                         @class([
                                             'code fw-semibold' => in_array($field, ['part_no_fg_erp', 'part_no_erp'], true),
-                                            'numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng'], true),
+                                            'numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng', 'ukuran_material'], true),
                                             'wrap' => in_array($field, ['part_name', 'specification'], true)
                                         ])
                                     >
@@ -83,6 +83,8 @@
                                             @endif
                                         @elseif ($field === 'snp')
                                             @integer($bom->snp)
+                                        @elseif ($field === 'ukuran_material')
+                                            @integer($bom->ukuran_material)
                                         @elseif (in_array($field, ['part_name', 'specification'], true))
                                             <span class="d-block" style="max-width: 320px; white-space: pre-line; overflow-wrap: anywhere">{{ $bom->$field ?? '—' }}</span>
                                         @elseif (in_array($field, ['source', 'validasi_so'], true))

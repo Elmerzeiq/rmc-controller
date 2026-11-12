@@ -45,6 +45,8 @@
                         @endif
                     @elseif ($field === 'snp')
                         @integer($bom->snp)
+                    @elseif ($field === 'ukuran_material')
+                        @integer($bom->ukuran_material)
                     @elseif ($field === 'validasi_so')
                         <x-status-badge :status="$bom->validasi_so" />
                     @else

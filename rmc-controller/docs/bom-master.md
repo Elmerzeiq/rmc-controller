@@ -1,6 +1,6 @@
 # Satu tabel BOM Master
 
-Data BOM disimpan pada **`bom_master`**. Dua puluh kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NAME, SPESIFIKASI, HARGA, PART NO OLD, SNP, USE, RASIO NG, UNIT. Daftar nama kolom database tersedia pada [migration](migrations.md).
+Data BOM disimpan pada **`bom_master`**. Dua puluh satu kolom data mengikuti urutan workbook: Div, CUSTOMER, MODEL NAME, MODEL CODE, PART NO FG, PART NO FG ERP, VALIDASI SO, SOURCE, SUPPLIER, STATUS, CATEGORY, PART NO ERP, PART NAME, SPESIFIKASI, UKURAN MATERIAL, HARGA, PART NO OLD, SNP, USE, RASIO NG, UNIT. Daftar nama kolom database tersedia pada [migration](migrations.md).
 
 FG, material, dan supplier disimpan sebagai teks pada baris BOM tersebut. Tidak ada tabel master terpisah atau ID relasi ke ketiganya. Satu FG boleh mempunyai banyak baris material dengan USE masing-masing. ERP FG, ERP material, SOURCE, dan supplier menentukan satu identitas komposisi. SOURCE/supplier berbeda tetap menjadi baris terpisah.
 
@@ -8,7 +8,7 @@ Enam kolom teknis menyimpan ID, batch import, versi/status aktif, dan waktu peru
 
 ## Import dan input manual
 
-Import dan form manual menggunakan 19 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
+Import dan form manual menggunakan 20 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. UKURAN MATERIAL adalah bilangan bulat opsional (0–4294967295); file lama tanpa kolom ini mempertahankan nilai yang sudah tersimpan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
 
 SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh `2,344` disimpan sebagai `2.344000`. HARGA pada form manual memformat pemisah ribuan otomatis; gunakan koma untuk desimal, maksimal enam angka. Angka negatif, pemisah campuran, atau lebih dari enam desimal ditolak. Kode mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi yang membingungkan ditolak pada validasi.
 
@@ -18,9 +18,9 @@ VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung d
 
 ## Detail dan harga material
 
-PART NAME, SPESIFIKASI, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
+PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer dan disediakan untuk kebutuhan perhitungan forecast; saat ini tidak mengubah formula forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
 
-File lama tanpa ketiga kolom tersebut tetap mempertahankan detail yang sudah tersimpan. Kolom baru yang sengaja dikosongkan akan mengosongkan nilainya. Template berisi 19 kolom input; export berisi 20 kolom termasuk VALIDASI SO otomatis.
+File lama tanpa kolom detail tetap mempertahankan nilai yang sudah tersimpan. Kolom baru yang sengaja dikosongkan akan mengosongkan nilainya. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
 
 Untuk database yang sudah terpasang, jalankan php artisan rmc:upgrade-bom-details dari folder aplikasi. Perintah ini hanya menambahkan kolom yang belum ada dan dapat dijalankan ulang. Instalasi baru langsung mendapat kolom tersebut dari migration dasar yang sudah ada.
 

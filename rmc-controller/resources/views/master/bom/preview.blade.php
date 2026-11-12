@@ -33,6 +33,9 @@
                             @elseif ($field === 'snp')
                                 <td>@integer($old?->snp)</td>
                                 <td>@integer($fields['snp'] ?? null)</td>
+                            @elseif ($field === 'ukuran_material')
+                                <td>@integer($old?->ukuran_material)</td>
+                                <td>@integer($fields['ukuran_material'] ?? null)</td>
                             @else
                                 <td>{{ $old?->$field ?? '—' }}</td>
                                 <td>{{ $fields[$field] ?? '—' }}</td>

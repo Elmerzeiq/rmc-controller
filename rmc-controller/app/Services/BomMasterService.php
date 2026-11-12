@@ -113,19 +113,21 @@ class BomMasterService
         $errors = [];
         $validator = app(ImportValidationService::class);
         foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
-            $fields[$field] = in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
-                ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
-                : $validator->text(
-                    $data[$field] ?? null,
-                    $label,
-                    $errors,
-                    in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
-                    match ($field) {
-                        'specification' => 1000,
-                        'category' => 100,
-                        default => 255,
-                    },
-                );
+            $fields[$field] = $field === 'ukuran_material'
+                ? $validator->integer($data[$field] ?? null, $label, $errors, true)
+                : (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)
+                    ? $validator->number($data[$field] ?? null, $label, $errors, $field !== 'use', true)
+                    : $validator->text(
+                        $data[$field] ?? null,
+                        $label,
+                        $errors,
+                        in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                        match ($field) {
+                            'specification' => 1000,
+                            'category' => 100,
+                            default => 255,
+                        },
+                    ));
         }
         $fields['source'] = strtoupper($fields['source'] ?? '');
         if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {

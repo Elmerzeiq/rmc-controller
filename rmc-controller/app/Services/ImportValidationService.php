@@ -39,6 +39,23 @@ class ImportValidationService
         return bcadd((string) $value, '0', 6);
     }
 
+    public function integer(mixed $value, string $header, array &$errors, bool $optional = false): ?int
+    {
+        if ($optional && ($value === null || $value === '')) {
+            return null;
+        }
+        $valid = is_int($value) ||
+            (is_float($value) && is_finite($value) && floor($value) === $value) ||
+            (is_string($value) && preg_match('/^\\d+(?:\\.0+)?$/D', trim($value)));
+        if (! $valid || (float) $value < 0 || (float) $value > 4294967295) {
+            $errors[] = "$header: harus berupa bilangan bulat nonnegatif maksimum 4294967295.";
+
+            return null;
+        }
+
+        return (int) $value;
+    }
+
     public function text(mixed $value, string $header, array &$errors, bool $required = false, int $maxLength = 255): ?string
     {
         if (is_array($value) || is_object($value)) {
