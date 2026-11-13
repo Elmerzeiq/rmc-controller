@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\A3ReportLine;
 use App\Models\BomMaster;
 use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
@@ -23,6 +24,7 @@ class ImportCalculationService
     public const MONTH_COLUMNS = [
         'PO' => 'plan', 'USE' => 'forecast',
         'ESTIMASI STOK END' => 'stock_end', 'LEVEL STOCK' => 'stock_level',
+        'LEVEL AKTUAL' => 'actual_stock_level',
     ];
 
     public function __construct(private MaterialAccumulationService $accumulation, private ImportCalculationFormula $formula,
@@ -102,12 +104,14 @@ class ImportCalculationService
                 $counts[$this->key($demand['part_no_erp'], $demand['unit'])] = $demand['fg_count'];
             }
         }
+        $actualStocks = $period ? $this->actualStocks($materials, $selected, $end) : [];
         $byMaterial = $inputs->groupBy('material_key');
 
-        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts) {
+        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts, $actualStocks) {
             $row += ['opening_stock' => null, 'opening_auto' => false, 'opening_editable' => true, 'initial_month' => null, 'target_level' => null, 'target_month' => null,
                 'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
-                'stock_level' => null, 'error' => null, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
+                'stock_level' => null, 'actual_stock' => null, 'actual_stock_level' => null, 'actual_as_of' => null,
+                'error' => null, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
             if (! $period) {
                 return $row;
             }
@@ -129,6 +133,11 @@ class ImportCalculationService
                 $current = $forecast[$row['material_key']][$date] ?? null;
                 $next = $forecast[$row['material_key']][$month->addMonth()->format('Y-m-d')] ?? null;
                 $calculation = $this->formula->calculate($opening, $current, $next, $target, $row['snp']);
+                $actual = $actualStocks[$row['material_key']][$date] ?? null;
+                $calculation['actual_stock'] = $actual['stock'] ?? null;
+                $calculation['actual_as_of'] = $actual['as_of'] ?? null;
+                $calculation['actual_stock_level'] = $calculation['actual_stock'] !== null && $next !== null && bccomp($next, '0', 6) > 0
+                    ? bcdiv($calculation['actual_stock'], $next, 6) : null;
                 $previousEnd = $calculation['stock_end'];
                 $result = array_replace($calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
                     'opening_editable' => $openingEditable, 'initial_month' => $initialMonth, 'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
@@ -143,6 +152,34 @@ class ImportCalculationService
 
             return $row;
         });
+    }
+
+    private function actualStocks(Collection $materials, string $from, string $through): array
+    {
+        $today = CarbonImmutable::today(config('app.timezone'));
+        $lastMonth = min($through, $today->startOfMonth()->format('Y-m-d'));
+        if ($materials->isEmpty() || $from > $lastMonth) {
+            return [];
+        }
+        $lines = A3ReportLine::whereIn('material_key', $materials->pluck('material_key'))
+            ->whereHas('report', fn ($query) => $query->whereBetween('month', [$from, $lastMonth]))
+            ->with([
+                'report',
+                'dailyValues' => fn ($query) => $query->whereIn('type', ['actual_receipt', 'actual_out'])
+                    ->whereDate('date', '<=', $today->format('Y-m-d')),
+            ])->get();
+        $balances = [];
+        foreach ($lines as $line) {
+            $asOf = min($today->format('Y-m-d'), $line->report->month->copy()->endOfMonth()->format('Y-m-d'));
+            $stock = $line->actualStockAt($asOf);
+            if ($stock !== null) {
+                $balances[$line->material_key][$line->report->month->format('Y-m-d')] = [
+                    'stock' => $stock, 'as_of' => $asOf,
+                ];
+            }
+        }
+
+        return $balances;
     }
 
     public function save(array $data): string

@@ -75,7 +75,7 @@
                         ])>{{ $label }}</th>
                     @endforeach
                     @foreach ($projectionPeriods as $projectionPeriod)
-                        <th scope="colgroup" colspan="4" class="ci-month-title ci-tone-{{ $loop->index % 3 }}">{{ $projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST' }}</th>
+                        <th scope="colgroup" colspan="{{ count($monthColumns) }}" class="ci-month-title ci-tone-{{ $loop->index % 3 }}">{{ $projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST' }}</th>
                     @endforeach
                     <th scope="col" rowspan="2" class="numeric ci-fg">JUMLAH FG</th>
                 </tr>
@@ -119,6 +119,9 @@
                                 $levelState = $calculation['stock_level'] === null || $calculation['target_level'] === null
                                     ? 'empty'
                                     : (bccomp($calculation['stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');
+                                $actualLevelState = $calculation['actual_stock_level'] === null || $calculation['target_level'] === null
+                                    ? 'empty'
+                                    : (bccomp($calculation['actual_stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');
                             @endphp
                             <td class="numeric ci-month-cell ci-month-start ci-plan ci-tone-{{ $tone }}">
                                 <strong>{{ $format($calculation['plan']) }}</strong>
@@ -145,7 +148,21 @@
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <span class="ci-level ci-level-{{ $levelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
-                                <small class="ci-cell-note">Target {{ $format($calculation['target_level']) }}</small>
+                                <small class="ci-cell-note">Proyeksi · Target {{ $format($calculation['target_level']) }}</small>
+                            </td>
+                            <td class="numeric ci-month-cell ci-tone-{{ $tone }}" data-ci-actual-as-of="{{ $calculation['actual_as_of'] }}">
+                                <span class="ci-level ci-level-{{ $actualLevelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['actual_stock_level']) }}</span>
+                                @if ($projectionPeriod && $calculation['actual_stock'] !== null)
+                                    <a class="ci-cell-note d-block" href="{{ route('a3-report.index', ['date_from' => $projectionPeriod->month->format('Y-m-d'), 'date_to' => $calculation['actual_as_of']]) }}">
+                                        Stok A3 {{ $format($calculation['actual_stock']) }}
+                                    </a>
+                                    <small class="ci-cell-note">s.d. {{ \Carbon\Carbon::parse($calculation['actual_as_of'])->translatedFormat('d M Y') }}</small>
+                                    @if ($calculation['actual_stock_level'] === null)
+                                        <small class="ci-cell-note">Perlu USE bulan berikutnya</small>
+                                    @endif
+                                @else
+                                    <small class="ci-cell-note">Belum tersedia</small>
+                                @endif
                             </td>
                         @endforeach
                         <td class="numeric ci-fg">
@@ -158,7 +175,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ count($columns) + 4 * $projectionPeriods->count() + 1 }}" class="p-0">
+                        <td colspan="{{ count($columns) + count($monthColumns) * $projectionPeriods->count() + 1 }}" class="p-0">
                             <x-empty-state icon="globe2"
                                 :title="request()->filled('q') ? 'Material tidak ditemukan' : 'Belum ada material IMPORT'"
                                 :message="request()->filled('q') ? 'Coba kata pencarian lain.' : 'Tambahkan material SOURCE IMPORT pada BOM Master.'" />
@@ -171,6 +188,6 @@
     </div>
     <details class="ci-help mt-3">
         <summary><i class="bi bi-info-circle" aria-hidden="true"></i>Dasar perhitungan</summary>
-        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock = estimasi stok end ÷ forecast bulan kalender berikutnya. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
+        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock proyeksi = estimasi stok end ÷ forecast bulan kalender berikutnya. Level aktual = saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini ÷ USE bulan berikutnya. Transaksi bertanggal mendatang belum dihitung. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
     </details>
 @endsection

@@ -177,7 +177,7 @@ try {
     foreach ([$ciDec, $ciJan, $ciFeb, $ciMar] as $projectionPeriod) {
         $single = $ciRow($projectionPeriod);
         $projected = $ciProjection['months'][$projectionPeriod->month->format('Y-m-d')];
-        $check(collect(['plan', 'forecast', 'stock_end', 'stock_level', 'opening_stock', 'opening_auto', 'target_level'])
+        $check(collect(['plan', 'forecast', 'stock_end', 'stock_level', 'opening_stock', 'opening_auto', 'target_level', 'actual_stock', 'actual_stock_level', 'actual_as_of'])
             ->every(fn ($field) => $projected[$field] === $single[$field]),
             'Projected calculations match the independently selected month, including carry-over and missing data.');
     }

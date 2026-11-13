@@ -2,7 +2,7 @@
 
 Buka **Perencanaan → Calculation Import**, pilih **Bulan awal perhitungan**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
 
-Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki empat kolom: **PO**, **USE**, **ESTIMASI STOK END**, dan **LEVEL STOCK**. Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
+Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki lima kolom: **PO**, **USE**, **ESTIMASI STOK END**, **LEVEL STOCK** (proyeksi), dan **LEVEL AKTUAL** (A3). Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
 
 ## Kolom
 
@@ -21,7 +21,8 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | PO bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
 | USE bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: qty SO × USE, dibagi UKURAN MATERIAL bila terisi, lalu dikali RASIO NG bila terisi dan bukan nol. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
 | ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
-| LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
+| LEVEL STOCK bulan | Proyeksi stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
+| LEVEL AKTUAL bulan | Saldo aktual A3 sampai tanggal acuan dibagi USE bulan kalender berikutnya. Saldo A3 = Beginning + Actual Receipt − Actual Out; Schedule Receipt tidak dihitung. Tabel dua desimal; export tetap presisi |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
 
 Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Pada kolom ESTIMASI STOK END bulan pertama setiap material terdapat tombol **Input stok awal**, atau **Ubah stok awal** jika sudah diisi. Tombol ini tidak ditampilkan pada bulan lanjutan.
@@ -36,7 +37,7 @@ Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat 
 4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis sehingga tidak perlu input stok lagi. Gunakan **Input level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Input saldo awal hanya tersedia pada bulan pertama tiap material dan UNIT. Jika forecast terputus, lengkapi data sumber agar penerusan stok dapat dilanjutkan.
 5. Untuk mengoreksi saldo awal, kembali ke bulan pertama dan klik **Ubah stok awal**. Perubahan menghitung ulang stok akhir dan saldo awal bulan berikutnya. Untuk mengganti target, gunakan **Input level stok**; form tersebut tidak mengubah saldo awal.
 6. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Mengosongkan override target mengikuti target sebelumnya jika tersedia.
-7. **Stock level** pada tabel adalah hasil aktual. Nilainya dapat melebihi target karena pembulatan SNP.
+7. **LEVEL STOCK** adalah proyeksi akhir bulan. **LEVEL AKTUAL** mengikuti stok yang tersedia di A3 dan berubah saat Actual Receipt atau Actual Out disimpan. Proyeksi PO, estimasi stok akhir, dan penerusan saldo proyeksi tidak dikurangi lagi oleh transaksi aktual.
 
 ```text
 Kebutuhan = maks(0, forecast bulan ini
@@ -47,12 +48,20 @@ Plan = pembulatan kebutuhan ke atas ke kelipatan SNP
 
 Stock end = stock end bulan sebelumnya + plan − forecast bulan ini
 
-Stock level aktual = stock end bulan ini ÷ forecast bulan berikutnya
+Level stock proyeksi = stock end bulan ini ÷ forecast bulan berikutnya
 ```
 
-Contoh: stok awal 50, forecast 110, forecast berikutnya 135, target 1,5, SNP 25. Kebutuhan = 262,5; plan = 275; stock end = 215; stock level aktual = 1,592592.
+Contoh: stok awal 50, forecast 110, forecast berikutnya 135, target 1,5, SNP 25. Kebutuhan = 262,5; plan = 275; stock end = 215; level stock proyeksi = 1,592592.
 
 Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desimal sebelum pembulatan SNP; saldo dan level memakai enam desimal. Forecast dan estimasi stock end di tabel dibulatkan sebagai bilangan bulat, sedangkan level stock ditampilkan dengan dua angka desimal. Perhitungan dan nilai export tidak berubah.
+
+## Level aktual dari A3
+
+LEVEL AKTUAL membaca saldo A3 per material dan UNIT sampai hari ini dalam zona waktu aplikasi. Untuk bulan lampau, saldo dibatasi sampai akhir bulan tersebut. Bulan mendatang belum menampilkan level aktual; transaksi bertanggal mendatang belum mengurangi saldo hari ini.
+
+Contoh: Beginning 1.000, Actual Receipt 200, dan Actual Out 500 menghasilkan saldo 700. Jika USE bulan berikutnya 1.000, level aktual tampil **0,70**. Schedule Receipt dan PO yang belum diterima tidak menambah saldo aktual.
+
+Kolom aktual menampilkan saldo sumber dan tautan A3 beserta tanggal acuannya. Isi Beginning di A3 agar saldo dapat dihitung. Jika Beginning belum tersedia atau USE berikutnya kosong/nol, level aktual ditampilkan kosong, bukan dianggap nol. Perubahan transaksi dibaca saat halaman dibuka atau dimuat ulang. Pembacaan Calculation Import tidak membuat laporan atau mengubah transaksi A3.
 
 ## Data kosong, pengelompokan, dan pencarian
 

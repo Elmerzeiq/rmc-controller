@@ -15,6 +15,8 @@ Menu **Perencanaan → A3 Report** menampilkan material `IMPORT` dari BOM aktif 
 - Plan Use dibagi ke hari kerja Senin–Jumat yang tidak ditandai sebagai hari libur custom. Hari yang sudah memiliki transaksi harian tidak dapat diubah menjadi hari libur. Kalender harus menyisakan setidaknya satu hari kerja setiap bulan jika forecast tidak nol.
 - Status stok: merah saat actual stock ≤ MIN; kuning saat di atas MIN sampai MIN + 1 SNP; hijau di atas ambang tersebut. Status kosong jika MIN atau beginning stock belum tersedia.
 
+Calculation Import menampilkan **LEVEL AKTUAL** berdasarkan saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini dibagi USE bulan berikutnya. Actual Receipt menaikkan level dan Actual Out menurunkannya; Schedule Receipt tidak berpengaruh. Level proyeksi tetap ditampilkan terpisah. Untuk bulan lampau digunakan saldo akhir bulan, sedangkan transaksi bertanggal mendatang belum dihitung.
+
 Seluruh kuantitas dihitung memakai BCMath enam desimal. Plan Use dan Simulated Stock ditampilkan sebagai bilangan bulat dengan pembulatan standar, tanpa mengubah presisi perhitungannya. Actual Stock tidak boleh negatif pada hari mana pun. Perubahan tersimpan dalam transaksi database, mengunci revisi laporan dan revisi planning, serta dicatat pada audit log.
 
 Migration A3 `2026_11_10_000001_create_a3_report_tables.php` membuat tabel laporan bulanan, baris material, nilai harian, dan hari libur. Seluruh transaksi aktual baru dicatat langsung di A3 Report.

@@ -156,22 +156,7 @@ class A3ReportService
 
     private function stockAtEnd(A3ReportLine $line): ?string
     {
-        if ($line->beginning_stock === null) {
-            return null;
-        }
-        $month = CarbonImmutable::parse($line->report->month);
-        $days = $this->actualAmounts(
-            $line,
-            $month->format('Y-m-d'),
-            $month->endOfMonth()->format('Y-m-d'),
-        );
-        $stock = $line->beginning_stock;
-        foreach ($days as $amounts) {
-            $stock = bcadd($stock, $amounts['actual_receipt'] ?? '0', self::SCALE);
-            $stock = bcsub($stock, $amounts['actual_out'] ?? '0', self::SCALE);
-        }
-
-        return $stock;
+        return $line->actualStockAt($line->report->month->copy()->endOfMonth()->format('Y-m-d'));
     }
 
     private function actualAmounts(A3ReportLine $line, string $from, string $to): array

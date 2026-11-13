@@ -42,7 +42,7 @@ class ImportCalculationController extends Controller
                 foreach ($monthColumns as $label => $field) {
                     $index = count($headers);
                     $headers[] = $label.' '.($projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST');
-                    if ($field === 'plan' || $field === 'stock_level') {
+                    if (in_array($field, ['plan', 'stock_level', 'actual_stock_level'], true)) {
                         $numberFormats[$index] = $field === 'plan' ? '#,##0' : '0.######';
                     }
                 }

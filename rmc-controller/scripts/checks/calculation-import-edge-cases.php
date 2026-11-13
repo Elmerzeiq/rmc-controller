@@ -12,7 +12,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 $ciPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']);
 $ciPageXpath = $ciXpath($ciPage);
 $ciMonthLabels = ['Dec-2038', 'Jan-2039', 'Feb-2039', 'Mar-2039'];
-$ciMonthHeaders = ['PO', 'USE', 'ESTIMASI STOK END', 'LEVEL STOCK'];
+$ciMonthHeaders = ['PO', 'USE', 'ESTIMASI STOK END', 'LEVEL STOCK', 'LEVEL AKTUAL'];
 $expectedCiHeaders = ['PART NO ERP', 'PART NO CUSTOMER', 'PART NAME', 'SPESIFIKASI', 'STATUS', 'SUPPLIER',
     'CATEGORY', 'SNP', 'UNIT', 'HARGA'];
 foreach ($ciMonthLabels as $monthLabel) {
@@ -22,7 +22,7 @@ foreach ($ciMonthLabels as $monthLabel) {
 }
 $expectedCiHeaders[] = 'JUMLAH FG';
 $ciGroupHeaders = array_map(fn ($node) => trim($node->textContent),
-    iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"]')));
+    iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"]')));
 $ciDetailHeaders = array_map(fn ($node) => trim($node->textContent),
     iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[2]/th')));
 $check($ciPage->getStatusCode() === 200 && $ciGroupHeaders === $ciMonthLabels &&
@@ -32,10 +32,10 @@ $check($ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr')->len
     $ciPageXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Import"]')->length === 1,
     'The monthly page has one shared stock row per ERP/UNIT and one active navigation entry.');
 $ciPcsCells = $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td');
-$check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/strong)')) === '0' &&
-    trim($ciPcsCells->item(15)->textContent) === '135' &&
-    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[17]/strong)')) === '80' &&
-    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/span)')) === '1,78',
+$check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[16]/strong)')) === '0' &&
+    trim($ciPcsCells->item(16)->textContent) === '135' &&
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/strong)')) === '80' &&
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[19]/span)')) === '1,78',
     'The next month displays its calculated plan, rounded demand, carried balance and two-decimal actual stock level.');
 $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr/td[13]//a[@data-input-opening-stock]')->length === 2 &&
@@ -45,8 +45,8 @@ $check($ciPageXpath->query('//button[@data-ci-details-toggle and @aria-pressed="
     $ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[contains(@class,"ci-material")]')->length === 1,
     'The compact report offers optional material detail and a fixed ERP identity column.');
 $ciLaterPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan->id, 'q' => '000-CI-MAT']));
-$check($ciLaterPage->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"]')->length === 3 &&
-    trim($ciLaterPage->evaluate('string(//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"][1])')) === 'Jan-2039',
+$check($ciLaterPage->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"]')->length === 3 &&
+    trim($ciLaterPage->evaluate('string(//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"][1])')) === 'Jan-2039',
     'Selecting a later start month shows that month through the last available period.');
 $check($ciLaterPage->query('//a[@data-input-opening-stock]')->length === 0,
     'Selecting a later month cannot offer a new opening balance for an initialized material.');
@@ -72,7 +72,7 @@ $readCiExport = function ($query, $name) use ($http, $temp, $check) {
 };
 $ciBook = $readCiExport(['period' => $ciDec->id, 'q' => '000-CI-MAT'], 'ci-monthly');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->rangeToArray('A1:AA1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'AA' &&
+$check($ciSheet->rangeToArray('A1:AE1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'AE' &&
     $ciSheet->getHighestRow() === 3, 'Excel contains four complete monthly groups with explicit month labels and one row per material/UNIT.');
 $ciPcsRow = $ciSheet->getCell('I2')->getValue() === 'PCS' ? 2 : 3;
 $ciKgRow = $ciPcsRow === 2 ? 3 : 2;
@@ -81,31 +81,123 @@ $check($ciSheet->getCell('B'.$ciPcsRow)->getValue() === '000009' &&
 $check($ciSheet->getCell('K'.$ciPcsRow)->getValue() == 275 &&
     $ciSheet->getStyle('K'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '#,##0' &&
     $ciSheet->getCell('L'.$ciPcsRow)->getValue() == 110 && $ciSheet->getCell('M'.$ciPcsRow)->getValue() == 215 &&
-    $ciSheet->getCell('N'.$ciPcsRow)->getValue() == 1.592592 && $ciSheet->getCell('AA'.$ciPcsRow)->getValue() == 2,
+    $ciSheet->getCell('N'.$ciPcsRow)->getValue() == 1.592592 && $ciSheet->getCell('AE'.$ciPcsRow)->getValue() == 2,
     'Excel contains numeric SNP-rounded plan, forecast, end stock, actual level and distinct FG count.');
 $check($ciSheet->getCell('J'.$ciKgRow)->getDataType() === 'n' && $ciSheet->getCell('J'.$ciKgRow)->getValue() == 0 &&
     abs($ciSheet->getCell('J'.$ciPcsRow)->getValue() - 1500.500001) < 0.0000001, 'Excel preserves zero price and BOM price precision.');
-$check($ciSheet->getCell('O'.$ciPcsRow)->getValue() == 0 &&
-    $ciSheet->getCell('P'.$ciPcsRow)->getValue() == 135 &&
-    $ciSheet->getCell('Q'.$ciPcsRow)->getValue() == 80 &&
-    $ciSheet->getCell('R'.$ciPcsRow)->getValue() == 1.777777 &&
-    $ciSheet->getStyle('O'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '#,##0' &&
-    $ciSheet->getStyle('R'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '0.######' &&
-    $ciSheet->getCell('T'.$ciKgRow)->getValue() == 20,
+$check($ciSheet->getCell('P'.$ciPcsRow)->getValue() == 0 &&
+    $ciSheet->getCell('Q'.$ciPcsRow)->getValue() == 135 &&
+    $ciSheet->getCell('R'.$ciPcsRow)->getValue() == 80 &&
+    $ciSheet->getCell('S'.$ciPcsRow)->getValue() == 1.777777 &&
+    $ciSheet->getStyle('P'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '#,##0' &&
+    $ciSheet->getStyle('S'.$ciPcsRow)->getNumberFormat()->getFormatCode() === '0.######' &&
+    $ciSheet->getCell('V'.$ciKgRow)->getValue() == 20,
     'Excel exports the next month plan, forecast, balance and level with correct formats and independent UNIT totals.');
-$check($ciSheet->getCell('X'.$ciPcsRow)->getValue() == 0 &&
-    $ciSheet->getCell('X'.$ciPcsRow)->getDataType() === 'n' &&
-    in_array($ciSheet->getCell('W'.$ciPcsRow)->getValue(), [null, ''], true) &&
-    in_array($ciSheet->getCell('Y'.$ciPcsRow)->getValue(), [null, ''], true) &&
-    in_array($ciSheet->getCell('Z'.$ciPcsRow)->getValue(), [null, ''], true),
+$check($ciSheet->getCell('AA'.$ciPcsRow)->getValue() == 0 &&
+    $ciSheet->getCell('AA'.$ciPcsRow)->getDataType() === 'n' &&
+    in_array($ciSheet->getCell('Z'.$ciPcsRow)->getValue(), [null, ''], true) &&
+    in_array($ciSheet->getCell('AB'.$ciPcsRow)->getValue(), [null, ''], true) &&
+    in_array($ciSheet->getCell('AC'.$ciPcsRow)->getValue(), [null, ''], true),
     'The final forecast stays numeric zero while calculations needing the unknown next forecast stay empty.');
 $ciBook->disconnectWorksheets();
 $ciBook = $readCiExport(['period' => $ciJan->id, 'q' => '000-CI-MAT'], 'ci-later-start');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->getHighestColumn() === 'W' && $ciSheet->getCell('K1')->getValue() === 'PO Jan-2039' &&
-    $ciSheet->getCell('V1')->getValue() === 'LEVEL STOCK Mar-2039',
+$check($ciSheet->getHighestColumn() === 'Z' && $ciSheet->getCell('K1')->getValue() === 'PO Jan-2039' &&
+    $ciSheet->getCell('X1')->getValue() === 'LEVEL STOCK Mar-2039',
     'Excel follows the selected start month and includes the complete remaining monthly groups.');
 $ciBook->disconnectWorksheets();
+
+// Real A3 receipts and issues feed a separate live level without changing projections.
+$ciClock = \Carbon\CarbonImmutable::getTestNow();
+\Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+DB::beginTransaction();
+try {
+    $ciActualService = app(\App\Services\A3ReportService::class);
+    $ciActualReport = \App\Models\A3Report::whereDate('month', '2038-12-01')->firstOrFail();
+    $ciActualLine = $ciActualReport->lines()->where('material_key', $ciKey)->firstOrFail();
+    $ciActualDate = $ciDec->month->copy()->startOfMonth()->nextWeekday()->format('Y-m-d');
+    $ciFutureDate = '2038-12-22';
+    $check($ciRow($ciDec)['actual_stock'] === null && $ciRow($ciDec)['actual_stock_level'] === null,
+        'An unknown A3 beginning stays unknown rather than becoming a projected or zero actual balance.');
+    $ciActualService->saveMaterialSettings($ciActualReport, [
+        'revision' => $ciActualReport->revision, 'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $ciActualLine->id, 'address' => null, 'minimum_stock' => '0',
+        'maximum_stock' => null, 'beginning_stock' => '200',
+    ]);
+    $ciActualWrite = function ($type, $quantity, $date = null) use ($ciActualService, $ciActualReport, $ciActualLine, $ciActualDate) {
+        $report = $ciActualReport->fresh();
+        $ciActualService->saveDailyValue($report, [
+            'revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $ciActualLine->id, 'date' => $date ?? $ciActualDate,
+            'type' => $type, 'quantity' => $quantity,
+        ]);
+    };
+    $ciActualWrite('schedule_receipt', '999');
+    $check($ciRow($ciDec)['actual_stock'] === '200.000000',
+        'A planned receipt does not increase actual available stock.');
+    $ciActualWrite('actual_receipt', '20');
+    $check($ciRow($ciDec)['actual_stock'] === '220.000000',
+        'An actual receipt increases available stock immediately.');
+    $ciActualWrite('actual_out', '125.5');
+    $actual = $ciRow($ciDec);
+    $check($actual['actual_stock'] === '94.500000' && $actual['actual_stock_level'] === '0.700000' &&
+        $actual['actual_as_of'] === '2038-12-15',
+        'Actual issues reduce the live level to 0.70 using the following calendar month USE.');
+    $check($actual['plan'] === '275' && $actual['stock_end'] === '215.000000' &&
+        $actual['stock_level'] === '1.592592' && $ciRow($ciJan)['opening_stock'] === '215.000000',
+        'Actual transactions do not subtract demand twice or overwrite projected PO, end stock, level or carry-over.');
+    $check($ciRow($ciDec, $kgCiKey)['actual_stock_level'] === null && $ciRow($ciDec, $kgCiKey)['stock_level'] === '0.000000',
+        'Actual stock is isolated by ERP and UNIT even when material codes match.');
+    $check($ciActualLine->fresh()->actualStockAt('2038-12-15') === '94.500000' &&
+        $ciActualLine->fresh()->load(['report', 'dailyValues'])->actualStockAt('2038-12-15') === '94.500000',
+        'The shared A3 balance agrees for lazy and eagerly loaded transactions.');
+    $ciActualWrite('actual_out', '10', $ciFutureDate);
+    $check($ciRow($ciDec)['actual_stock_level'] === '0.700000',
+        'Future-dated issues are excluded from the level available today.');
+    $ciActualService->report($ciJan);
+    $check($ciRow($ciJan)['actual_stock'] === null && $ciRow($ciJan)['actual_stock_level'] === null,
+        'Future monthly reports do not display a balance as if it were already actual.');
+    $ciReadState = [\App\Models\A3Report::count(), AuditLog::count(), $ci->revision()];
+    $actualPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
+    $check(trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/span)')) === '0,70' &&
+        trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[14]/span)')) === '1,59' &&
+        $actualPage->query('//*[@data-ci-actual-as-of="2038-12-15"]//a[contains(@href,"/a3-report")]')->length === 1,
+        'The report displays actual and projected levels in separate columns with an A3 source date.');
+    $actualBook = $readCiExport(['period' => $ciDec->id, 'q' => '000-CI-MAT'], 'ci-a3-actual');
+    $actualSheet = $actualBook->getActiveSheet();
+    $actualPcs = $actualSheet->getCell('I2')->getValue() === 'PCS' ? 2 : 3;
+    $check($actualSheet->getCell('O1')->getValue() === 'LEVEL AKTUAL Dec-2038' &&
+        $actualSheet->getCell('O'.$actualPcs)->getDataType() === 'n' &&
+        $actualSheet->getCell('O'.$actualPcs)->getValue() == 0.7 &&
+        $actualSheet->getCell('N'.$actualPcs)->getValue() == 1.592592,
+        'Excel exports the actual 0.70 level separately from the unchanged projected level.');
+    $actualBook->disconnectWorksheets();
+    $check($ciReadState === [\App\Models\A3Report::count(), AuditLog::count(), $ci->revision()],
+        'Calculation pages and exports only read A3 balances without creating reports or rewriting inputs.');
+    \Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2039-01-15 12:00:00', 'Asia/Jakarta'));
+    $check($ciRow($ciDec)['actual_stock'] === '84.500000' && $ciRow($ciDec)['actual_as_of'] === '2038-12-31' &&
+        $ciRow($ciJan)['actual_stock'] === '84.500000',
+        'A closed month uses its month-end balance and A3 rollover supplies the next month actual beginning.');
+    \Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+    $ciActualWrite('actual_out', '112');
+    $check($ciRow($ciDec)['actual_stock'] === '108.000000' && $ciRow($ciDec)['actual_stock_level'] === '0.800000',
+        'Correcting an issue replaces the original amount rather than adding a second deduction.');
+    $ciActualWrite('actual_out', '0', $ciFutureDate);
+    $ciActualWrite('actual_out', '220');
+    $check($ciRow($ciDec)['actual_stock'] === '0.000000' && $ciRow($ciDec)['actual_stock_level'] === '0.000000',
+        'A genuine zero balance produces a zero actual level instead of falling back to projection.');
+    DB::beginTransaction();
+    try {
+        \App\Models\SalesOrderQuantity::where('planning_period_id', $ciJan->id)->update(['quantity' => 0]);
+        $check($ciRow($ciDec)['next_forecast'] === '0.000000' && $ciRow($ciDec)['actual_stock_level'] === null,
+            'Zero following-month USE does not cause division by zero or a misleading level.');
+    } finally {
+        DB::rollBack();
+    }
+} finally {
+    DB::rollBack();
+    \Carbon\CarbonImmutable::setTestNow($ciClock);
+}
 
 $staleCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
 $check($http('POST', '/calculation-import', $ciPayload(['target_level' => '2']))->getStatusCode() === 302 &&
