@@ -27,7 +27,7 @@ class A3ReportService
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
         $report = DB::transaction(function () use ($sourceRows, $month, $monthDate) {
-            $report = A3Report::whereDate('month', $monthDate)->first();
+            $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
             $before = $report?->toArray();
             $changed = false;
             if (! $report) {

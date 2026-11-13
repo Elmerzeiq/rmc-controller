@@ -204,6 +204,7 @@ try {
     }
     require __DIR__.'/calculation-import-level.php';
     require __DIR__.'/calculation-import-edge-cases.php';
+    require __DIR__.'/a3-out-import.php';
 } finally {
     DB::rollBack();
     auth()->guard('web')->setUser($user->fresh());

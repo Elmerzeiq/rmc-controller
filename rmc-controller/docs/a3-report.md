@@ -4,6 +4,18 @@ Menu **Perencanaan → A3 Report** menampilkan material SOURCE IMPORT dan LOCAL 
 
 Stok, transaksi harian, alamat, batas stok, serta rollover dibedakan berdasarkan ERP, UNIT, dan SOURCE. Kalender hari libur tetap berlaku bersama untuk kedua SOURCE. Filter SOURCE dipertahankan setelah penyimpanan.
 
+## Import banyak material dalam satu hari
+
+Klik **Import barang keluar**, pilih **Tanggal pengeluaran** dan SOURCE, lalu upload Excel. Satu file memuat banyak material untuk satu tanggal; satu baris merupakan total Actual Out harian satu ERP, UNIT, dan SOURCE. Pilih LOCAL & IMPORT jika file memuat kedua sumber.
+
+Download template dengan header **SOURCE**, **PART NO ERP**, **UNIT**, **QTY KELUAR**, serta **REFERENSI** dan **KETERANGAN** opsional. UNIT kosong hanya untuk material tanpa UNIT. Part number dipertahankan sebagai teks; qty menerima titik atau koma desimal tanpa pemisah ribuan, maksimal enam desimal. Jangan mengulang kombinasi material/UNIT/SOURCE dalam satu file.
+
+Buka laporan A3 bulan tersebut dan isi Beginning terlebih dahulu. Tanggal harus hari kerja dan bukan hari libur A3. Preview menampilkan qty lama, total baru, stok setelah import pada tanggal itu, dan kesalahan tiap baris. Kesalahan pada satu baris menahan seluruh file, termasuk jika perubahan membuat stok negatif pada hari berikutnya atau laporan bulan berikutnya.
+
+Total baru **mengganti** Actual Out material pada tanggal yang dipilih; import ulang tidak menambah pengeluaran dua kali. Qty 0 mengosongkan total. Material dan tanggal di luar file, Actual Receipt, serta Schedule Receipt tetap tersimpan. Referensi/keterangan kosong tidak menghapus metadata lama. Periksa preview, centang konfirmasi, lalu simpan semua. Saldo A3, Beginning laporan berikutnya, dan Level Aktual Calculation Material mengikuti perubahan ini.
+
+Preview berlaku 30 menit dan harus diulang jika A3/BOM berubah. File asli serta riwayat disimpan secara privat dan hanya tersedia bagi pengunggah dengan izin kelola. Penulisan seluruh baris, audit, revisi, serta rollover berada dalam satu transaksi. Modul memakai tabel import dan A3 yang sudah tersedia; tidak membutuhkan migration tambahan.
+
 ## Input dan perhitungan
 
 - `ADDRESS`, `MIN`, dan `MAX` disimpan per material dan bulan karena belum tersedia pada master BOM. Nilainya otomatis diteruskan ke bulan baru dan dapat diubah terpisah pada setiap bulan.

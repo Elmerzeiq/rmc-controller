@@ -9,7 +9,7 @@ Aplikasi internal Raw Material Control System berbasis Laravel 12, PHP 8.3+, MyS
 - BOM Conversion: 20 kolom BOM diikuti kebutuhan material per bulan forecast, dihitung dari total qty SO per FG/bulan × USE, dengan filter dan export Excel.
 - SO dan master BOM: template sesuai jenis sumber, upload Excel, pemeriksaan header, preview, kesalahan per baris, perbandingan revisi, konfirmasi commit, riwayat, reprocess, file asli, dan export seluruh kolom sumber.
 - Calculation Material: filter SOURCE IMPORT/LOCAL, harga, jumlah FG, plan bulat kelipatan SNP, input stok awal/target level, stock end lintas bulan, dan export; input disimpan melalui migration pada database aplikasi. Panduan: [Calculation Material](docs/calculation-import.md).
-- A3 Report: kontrol bulanan material IMPORT/LOCAL dari BOM aktif dan Calculation Material, input receipt/out harian, rollover stok awal, kalender hari libur, dan audit. Panduan: [A3 Report](docs/a3-report.md).
+- A3 Report: kontrol bulanan material IMPORT/LOCAL dari BOM aktif dan Calculation Material, input receipt/out harian, import Excel banyak material untuk pengeluaran satu tanggal, rollover stok awal, kalender hari libur, dan audit. Panduan: [A3 Report](docs/a3-report.md).
 - Satu rencana aktif, periode `YYYY-MM-01` global, tambah bulan, tambah/perbarui SO, dan revisi bulan.
 - Pemeriksaan integrasi terisolasi tersedia melalui `php scripts/check-bom-master.php` dan `php scripts/check-a3-report.php` (SQLite di memori, tanpa mengubah database operasional). Tidak memerlukan PHPUnit/Pest.
 

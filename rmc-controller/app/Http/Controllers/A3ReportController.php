@@ -5,13 +5,19 @@ namespace App\Http\Controllers;
 use App\Http\Requests\A3DailyValueRequest;
 use App\Http\Requests\A3HolidayRequest;
 use App\Http\Requests\A3MaterialSettingsRequest;
+use App\Http\Requests\A3OutImportRequest;
 use App\Http\Requests\A3RevisionRequest;
+use App\Http\Requests\ImportCommitRequest;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
+use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
+use App\Services\A3OutImportService;
 use App\Services\A3ReportService;
+use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class A3ReportController extends Controller
@@ -71,6 +77,57 @@ class A3ReportController extends Controller
         }
 
         return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source'));
+    }
+
+    public function importOut(Request $request)
+    {
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'source' => ['nullable', 'string', 'in:LOCAL,IMPORT']]);
+
+        return $this->outImportPage($request);
+    }
+
+    public function outImportTemplate(ReportExportService $exports)
+    {
+        return $exports->download('template-a3-barang-keluar', array_keys(A3OutImportService::HEADERS), [], textColumns: [0, 1, 2, 4, 5]);
+    }
+
+    public function previewOutImport(A3OutImportRequest $request, A3OutImportService $service)
+    {
+        $batch = $service->preview($request->file('file'), $request->validated());
+
+        return redirect()->route('a3-report.out-import.show', $batch);
+    }
+
+    public function showOutImport(Request $request, ImportBatch $batch, A3OutImportService $service)
+    {
+        $service->check($batch);
+
+        return $this->outImportPage($request, $batch);
+    }
+
+    public function commitOutImport(ImportCommitRequest $request, ImportBatch $batch, A3OutImportService $service)
+    {
+        $batch = $service->commit($batch);
+
+        return redirect()->route('a3-report.out-import.show', $batch)->with('success', 'Import barang keluar berhasil disimpan.');
+    }
+
+    public function outImportSource(ImportBatch $batch, A3OutImportService $service)
+    {
+        $service->check($batch);
+        abort_unless($batch->stored_path && Storage::disk('local')->exists($batch->stored_path), 404);
+
+        return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
+    }
+
+    private function outImportPage(Request $request, ?ImportBatch $batch = null)
+    {
+        $date = $batch ? $batch->summary['date'] : ($request->input('date') ?? now()->format('Y-m-d'));
+        $source = $batch ? $batch->summary['source'] : $request->input('source', 'IMPORT');
+        $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
+        $history = ImportBatch::where('type', A3OutImportService::TYPE)->where('user_id', auth()->id())->latest()->limit(10)->get();
+
+        return view('a3-report.import-out', compact('date', 'source', 'batch', 'rows', 'history'));
     }
 
     public function saveMaterialSettings(

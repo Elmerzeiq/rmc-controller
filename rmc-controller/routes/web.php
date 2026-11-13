@@ -86,6 +86,14 @@ Route::middleware('auth')->group(function () {
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])
         ->middleware('can:import.manage')->name('calculation-import.store');
+    Route::middleware('can:import.manage')->prefix('a3-report/import-out')->name('a3-report.out-import.')->group(function () {
+        Route::get('/', [C\A3ReportController::class, 'importOut'])->name('index');
+        Route::get('template', [C\A3ReportController::class, 'outImportTemplate'])->name('template');
+        Route::post('preview', [C\A3ReportController::class, 'previewOutImport'])->name('preview');
+        Route::get('{batch}', [C\A3ReportController::class, 'showOutImport'])->name('show');
+        Route::post('{batch}/commit', [C\A3ReportController::class, 'commitOutImport'])->name('commit');
+        Route::get('{batch}/source', [C\A3ReportController::class, 'outImportSource'])->name('source');
+    });
     Route::get('a3-report', [C\A3ReportController::class, 'index'])
         ->middleware('can:import.view')->name('a3-report.index');
     Route::middleware('can:import.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {

@@ -2,7 +2,7 @@
 
 Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Import, dan A3 Report dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file tercantum: **197**.
+Jumlah file tercantum: **201**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -207,3 +207,10 @@ Jumlah file tercantum: **197**.
 - [docs/a3-report.md](../docs/a3-report.md)
 - [resources/views/a3-report/index.blade.php](../resources/views/a3-report/index.blade.php)
 - [scripts/check-a3-report.php](../scripts/check-a3-report.php)
+
+## Import barang keluar A3
+
+- [app/Http/Requests/A3OutImportRequest.php](../app/Http/Requests/A3OutImportRequest.php)
+- [app/Services/A3OutImportService.php](../app/Services/A3OutImportService.php)
+- [resources/views/a3-report/import-out.blade.php](../resources/views/a3-report/import-out.blade.php)
+- [scripts/checks/a3-out-import.php](../scripts/checks/a3-out-import.php)

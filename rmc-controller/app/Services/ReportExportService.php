@@ -11,13 +11,17 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ReportExportService
 {
-    public function download(string $name, array $headers, iterable $rows, array $numericColumns = [], array $numberFormats = [])
+    public function download(string $name, array $headers, iterable $rows, array $numericColumns = [], array $numberFormats = [], array $textColumns = [])
     {
         return response()->streamDownload(
-            function () use ($headers, $rows, $numericColumns, $numberFormats) {
+            function () use ($headers, $rows, $numericColumns, $numberFormats, $textColumns) {
                 $book = new Spreadsheet;
                 $sheet = $book->getActiveSheet();
                 $sheet->setTitle('RMC Control');
+                foreach ($textColumns as $index) {
+                    $column = Coordinate::stringFromColumnIndex($index + 1);
+                    $sheet->getStyle($column.':'.$column)->getNumberFormat()->setFormatCode('@');
+                }
                 foreach ($headers as $i => $header) {
                     $sheet->setCellValueExplicit([$i + 1, 1], (string) $header, DataType::TYPE_STRING);
                 }
