@@ -11,7 +11,7 @@
         </a>
         @can('import.manage')
             <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id, 'source' => $source ?? '']) }}" data-input-stock-level>
-                <i class="bi bi-sliders" aria-hidden="true"></i>Input level stok
+                <i class="bi bi-sliders" aria-hidden="true"></i>Import level stok
             </a>
         @endcan
     </x-page-header>

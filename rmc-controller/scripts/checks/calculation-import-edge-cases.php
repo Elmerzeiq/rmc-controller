@@ -226,10 +226,10 @@ try {
         $localPage->query('//a[contains(@href,"bom-conversion") and contains(@href,"source=LOCAL")]')->length === 1,
         'Opening input and BOM Conversion links retain the selected SOURCE.');
     $localForm = $ciXpath($http('GET', '/calculation-import/input-level', ['period' => $ciDec->id, 'source' => 'LOCAL']));
-    $check($localForm->query('//form[@data-import-level-form]//input[@name="source" and @value="LOCAL"]')->length === 1 &&
-        $localForm->query('//select[@name="material_key"]/option[@value="'.$localKey.'"]')->length === 1 &&
-        $localForm->query('//select[@name="material_key"]/option[@value="'.$ciKey.'"]')->length === 0,
-        'The LOCAL target form only offers LOCAL keys and carries SOURCE into its submission.');
+    $check($localForm->query('//*[@data-level-import-upload]//input[@name="source" and @value="LOCAL"]')->length === 1 &&
+        $localForm->query('//*[@data-level-import-upload]//input[@name="file"]')->length === 1 &&
+        $localForm->query('//*[@data-import-level-form]')->length === 0,
+        'The LOCAL target form offers Excel import scoped to LOCAL instead of the removed editable table.');
     $localEdit = $ciXpath($http('GET', '/calculation-import/'.$localKey.'/edit', ['period' => $ciDec->id, 'source' => 'LOCAL']));
     $check($localEdit->query('//input[@name="source" and @value="LOCAL"]')->length === 1 &&
         $localEdit->query('//input[@name="opening_stock"]')->length === 1,

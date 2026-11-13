@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ImportCalculationLevelImportRequest;
 use App\Http\Requests\ImportCalculationRequest;
+use App\Http\Requests\ImportCommitRequest;
+use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Services\ImportCalculationLevelImportService;
 use App\Services\ImportCalculationService;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Storage;
 
 class ImportCalculationController extends Controller
 {
@@ -79,14 +84,76 @@ class ImportCalculationController extends Controller
         return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source'));
     }
 
-    public function create(Request $request, ImportCalculationService $service)
+    public function create(Request $request, ImportCalculationLevelImportService $imports)
     {
-        [$periods, $period, $source] = $this->context($request);
-        $materials = $service->materialOptions($source);
-        $planning = PlanningState::current();
-        $revision = $service->revision();
+        return $this->levelImportPage($request, $imports);
+    }
 
-        return view('calculation-import.create', compact('periods', 'period', 'materials', 'planning', 'revision', 'source'));
+    public function levelTemplate(Request $request, ImportCalculationLevelImportService $imports, ReportExportService $exports)
+    {
+        [, $period, $source] = $this->context($request);
+        $request->validate(['through' => ['required', 'integer', 'exists:planning_periods,id']]);
+        abort_unless($period, 422, 'Tambahkan bulan forecast melalui SO terlebih dahulu.');
+        $periods = $imports->periods($period, PlanningPeriod::findOrFail($request->integer('through')));
+        $template = $imports->template($periods, $source);
+        $numeric = range(3, count($template['headers']) - 1);
+
+        return $exports->download('template-level-stok', $template['headers'], $template['rows'],
+            $numeric, array_fill_keys($numeric, '0.######'), [0, 1, 2]);
+    }
+
+    public function previewLevels(ImportCalculationLevelImportRequest $request, ImportCalculationLevelImportService $imports)
+    {
+        $batch = $imports->preview($request->file('file'), $request->validated());
+
+        return redirect()->route('calculation-import.levels.show', $batch);
+    }
+
+    public function showLevels(Request $request, ImportBatch $batch, ImportCalculationLevelImportService $imports)
+    {
+        $imports->check($batch);
+
+        return $this->levelImportPage($request, $imports, $batch);
+    }
+
+    public function commitLevels(ImportCommitRequest $request, ImportBatch $batch, ImportCalculationLevelImportService $imports)
+    {
+        $batch = $imports->commit($batch);
+
+        return redirect()->route('calculation-import.levels.show', $batch)
+            ->with('success', 'Import target level stok tersimpan. PO dan estimasi stok mengikuti target setiap bulan.');
+    }
+
+    public function levelSource(ImportBatch $batch, ImportCalculationLevelImportService $imports)
+    {
+        $imports->check($batch);
+        abort_unless($batch->stored_path && Storage::disk('local')->exists($batch->stored_path), 404);
+
+        return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
+    }
+
+    private function levelImportPage(Request $request, ImportCalculationLevelImportService $imports, ?ImportBatch $batch = null)
+    {
+        if ($batch) {
+            $request->validate(['page' => 'nullable|integer|min:1']);
+            $periods = PlanningPeriod::orderBy('month')->get();
+            $period = $periods->firstWhere('id', $batch->summary['period']);
+            $through = $periods->firstWhere('id', $batch->summary['through']);
+            $source = $batch->summary['source'];
+            $months = $batch->summary['months'];
+        } else {
+            [$periods, $period, $source] = $this->context($request);
+            $request->validate(['through' => 'nullable|integer|exists:planning_periods,id']);
+            $through = $request->filled('through') ? $periods->firstWhere('id', $request->integer('through'))
+                : ($period ? $periods->filter(fn ($item) => $item->month->gte($period->month))->take(3)->last() : null);
+            $months = $period && $through
+                ? $imports->periods($period, $through)->map(fn ($item) => $item->month->format('Y-m-d'))->all() : [];
+        }
+        $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
+        $history = ImportBatch::where('type', ImportCalculationLevelImportService::TYPE)
+            ->where('user_id', auth()->id())->latest()->limit(10)->get();
+
+        return view('calculation-import.create', compact('periods', 'period', 'through', 'source', 'months', 'batch', 'rows', 'history'));
     }
 
     public function edit(Request $request, string $key, ImportCalculationService $service)

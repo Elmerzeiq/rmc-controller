@@ -82,6 +82,13 @@ Route::middleware('auth')->group(function () {
         ->middleware('can:import.view')->name('calculation-import.index');
     Route::get('calculation-import/input-level', [C\ImportCalculationController::class, 'create'])
         ->middleware('can:import.manage')->name('calculation-import.create');
+    Route::middleware('can:import.manage')->prefix('calculation-import/input-level')->name('calculation-import.levels.')->group(function () {
+        Route::get('template', [C\ImportCalculationController::class, 'levelTemplate'])->name('template');
+        Route::post('preview', [C\ImportCalculationController::class, 'previewLevels'])->name('preview');
+        Route::get('{batch}', [C\ImportCalculationController::class, 'showLevels'])->whereNumber('batch')->name('show');
+        Route::post('{batch}/commit', [C\ImportCalculationController::class, 'commitLevels'])->whereNumber('batch')->name('commit');
+        Route::get('{batch}/source', [C\ImportCalculationController::class, 'levelSource'])->whereNumber('batch')->name('source');
+    });
     Route::get('calculation-import/{key}/edit', [C\ImportCalculationController::class, 'edit'])
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::post('calculation-import', [C\ImportCalculationController::class, 'store'])
