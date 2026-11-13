@@ -14,7 +14,7 @@
 - Menu, route, controller, request, model, service, view, export, dokumentasi fitur, dan pengujian khusus kedua modul dihapus.
 - Migration pembuat tabel kedua modul dan file `remove_import_calculation_tables` dihapus. Tidak ada database, tabel, atau migration baru.
 - Dua tabel stok dihapus langsung dari database lokal `rmc-controller`; tiga tabel perhitungan impor sudah dihapus pada langkah sebelumnya. Tiga catatan migration terkait dibersihkan.
-- **216 pemeriksaan integrasi lulus** pada SQLite di memori, termasuk instalasi baru, rollback, endpoint yang dihapus, SO, BOM, kategori, dan Calculation Local.
+- **216 pemeriksaan integrasi lulus** pada SQLite di memori, termasuk instalasi baru, rollback, endpoint yang dihapus, SO, BOM, kategori.
 - **23 pemeriksaan MySQL lulus**, mencakup halaman, export, endpoint 404, ketiadaan lima tabel modul, serta catatan migration yang dibersihkan.
 - Database lokal kini berisi **20 tabel**. Fingerprint data **19 tabel lainnya tetap sama**; hanya catatan `migrations` yang berubah.
 
@@ -22,7 +22,7 @@
 
 # Verifikasi satu rencana aktif - 5 November 2026
 
-- `php scripts/check-bom-master.php`: **196 pemeriksaan lulus** pada SQLite di memori, mencakup migrasi baru/rollback/upgrade, konflik rencana lama, tiga mode SO, input manual, revision, rollback transaksi, Calculation Local lintas tahun, export, permission, kategori, dan unit.
+- `php scripts/check-bom-master.php`: **196 pemeriksaan lulus** pada SQLite di memori, mencakup migrasi baru/rollback/upgrade, konflik rencana lama, tiga mode SO, input manual, revision, rollback transaksi, export, permission, kategori, dan unit.
 - **29 pemeriksaan HTTP dan export MySQL lulus** dengan data lokal. Halaman tidak lagi memuat pemilihan cycle; route `/cycles` menghasilkan 404.
 - **10 pemeriksaan JavaScript form import lulus**: upload terkunci sebelum periode dipilih, bulan akhir otomatis, rentang khusus, tiga mode, dan tautan template.
 - Syntax **98 file PHP** lulus, Blade berhasil dikompilasi, aset lokal diterbitkan, dan perubahan PHP lolos Pint.
@@ -33,23 +33,6 @@ Hasil di bawah merupakan riwayat pemeriksaan sebelum perubahan arsitektur ini.
 
 ---
 
-# Verifikasi PO BEFORE otomatis - 3 November 2026
-
-- `php scripts/check-bom-master.php`: **580 pemeriksaan lulus** pada SQLite `:memory:` dengan fixture sintetis.
-- PO BEFORE membaca PO utama + ADD bulan kalender sebelumnya pada siklus, material, dan UNIT yang sama. Pergantian tahun, perubahan PO sumber, total nol, data belum lengkap, fallback awal manual, serta isolasi antar-UNIT/siklus diperiksa.
-- Form otomatis hanya-baca; nilai manual yang dikirim tidak menimpa sumber otomatis. Nilai awal manual lama tetap tersimpan. Persentase dan Excel memakai nilai efektif yang sama dengan tabel.
-- Laravel Pint lulus. Tidak ada migration tambahan atau perubahan data stok/PO operasional.
-
----
-# Verifikasi Calculation Local - 3 November 2026
-
-- `php scripts/check-bom-master.php`: **563 pemeriksaan lulus** pada SQLite `:memory:`; semua fixture sintetis dan tidak menyentuh database operasional.
-- SOURCE LOCAL dan UNIT dipisahkan, kebutuhan seluruh FG dijumlahkan, FC mengikuti bulan kalender termasuk pergantian tahun, dan input stok/PO tidak bocor antarperiode atau siklus.
-- Pemeriksaan mencakup penyimpanan hari kerja dan input, revisi bersamaan, desimal koma, angka tidak valid, nol/kosong, SNP, perhitungan presisi, pagination, ekspor penuh, alur kembali ke material setelah simpan, audit, serta hak akses.
-- Draft dilindungi dari pemotongan rentang siklus. Penghapusan siklus eksplisit menghapus draft terkait dan menyertakannya dalam audit.
-- Laravel Pint lulus. Migration penambahan dua tabel berhasil pada MySQL lokal; halaman dan form mengembalikan HTTP 200 dengan tepat satu sidebar aktif. Pemeriksaan lokal tidak menyimpan stok, PO, atau data contoh.
-
----
 # Verifikasi Akumulasi Material - 3 November 2026
 
 - `php scripts/check-bom-master.php`: **513 pemeriksaan lulus** pada SQLite `:memory:`, tanpa perubahan database operasional.

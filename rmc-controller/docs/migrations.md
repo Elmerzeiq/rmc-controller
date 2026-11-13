@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **23 migration (15 awal, 2 Unit, 1 Calculation Local, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, 1 A3 Report, dan 1 ukuran material BOM)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **25 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, 1 A3 Report, dan 1 ukuran material BOM)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **23 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -23,12 +23,11 @@ Folder `database/migrations` berisi **23 migration (15 awal, 2 Unit, 1 Calculati
 | 15 | [2026_11_01_000015_create_audit_logs_table.php](../database/migrations/2026_11_01_000015_create_audit_logs_table.php) | `audit_logs` | Riwayat aktivitas dan penanda revision BOM. |
 | 16 | [2026_11_03_000001_create_units_table.php](../database/migrations/2026_11_03_000001_create_units_table.php) | `units` | Kode unik satuan, nama, status aktif, dan timestamps. |
 | 17 | [2026_11_03_000002_add_unit_to_bom_master_table.php](../database/migrations/2026_11_03_000002_add_unit_to_bom_master_table.php) | `bom_master` | Kolom unit nullable dengan foreign key ke `units.code`. |
-| 18 | [2026_11_03_000003_create_local_calculation_tables.php](../database/migrations/2026_11_03_000003_create_local_calculation_tables.php) | `local_calculation_plans`, `local_calculation_inputs` | Draft hari kerja dan stok/PO material LOCAL per periode. |
-| 19 | [2026_11_05_000004_create_category_name_master.php](../database/migrations/2026_11_05_000004_create_category_name_master.php) | `categories` | Master nama kategori tanpa kode, status, atau data bawaan. |
-| 20 | [2026_11_05_000005_use_single_active_planning.php](../database/migrations/2026_11_05_000005_use_single_active_planning.php) | `planning_state`, periode/SO/batch | Satu revision rencana, bulan global unik, arsip metadata cycle lama, dan penghapusan tabel cycle. |
-| 21 | [2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php) | `import_calculation_inputs` | Input stok awal dan target level per material IMPORT dan bulan. |
-| 22 | [2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php) | `a3_reports`, `a3_report_lines`, `a3_daily_values`, `a3_holidays` | Laporan bulanan, baris material, nilai harian, dan kalender hari libur A3. |
-| 23 | [2026_11_12_000001_add_ukuran_material_to_bom_master_table.php](../database/migrations/2026_11_12_000001_add_ukuran_material_to_bom_master_table.php) | `bom_master` | Kolom bilangan bulat nullable untuk ukuran material. |
+| 18 | [2026_11_05_000004_create_category_name_master.php](../database/migrations/2026_11_05_000004_create_category_name_master.php) | `categories` | Master nama kategori tanpa kode, status, atau data bawaan. |
+| 19 | [2026_11_05_000005_use_single_active_planning.php](../database/migrations/2026_11_05_000005_use_single_active_planning.php) | `planning_state`, periode/SO/batch | Satu revision rencana, bulan global unik, arsip metadata cycle lama, dan penghapusan tabel cycle. |
+| 20 | [2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php) | `import_calculation_inputs` | Input stok awal dan target level per material IMPORT dan bulan. |
+| 21 | [2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php) | `a3_reports`, `a3_report_lines`, `a3_daily_values`, `a3_holidays` | Laporan bulanan, baris material, nilai harian, dan kalender hari libur A3. |
+| 22 | [2026_11_12_000001_add_ukuran_material_to_bom_master_table.php](../database/migrations/2026_11_12_000001_add_ukuran_material_to_bom_master_table.php) | `bom_master` | Kolom bilangan bulat nullable untuk ukuran material. |
 
 ## Dua puluh satu kolom data BOM
 
@@ -80,19 +79,17 @@ Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. S
 
 Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit, kolom nullable, dan ukuran material BOM tanpa mengisi nilai pada BOM lama.
 
-Calculation Local memakai dua tabel baru dan tidak memakai tabel calculation/stok lama. Draft mengikuti periode; penghapusan periode menghapus draft terkait. Perubahan rentang siklus dilindungi agar tidak mengeluarkan bulan yang memiliki draft. Panduan lengkap: [Calculation Local](calculation-local.md).
-
 ## Satu rencana aktif
 
 Migration `2026_11_05_000005_use_single_active_planning.php` mengganti `planning_cycles` dengan satu baris `planning_state`. Kolom cycle pada periode, SO, dan batch dihapus; `cycle_revision` menjadi `planning_revision`. Bulan periode unik secara global.
 
-SO, qty dan riwayatnya, input Calculation Local, serta sumber impor dipertahankan. Periode yang sama digabung dan referensi disesuaikan. Metadata cycle lama disimpan pada summary batch. Migrasi menolak SO aktif identik yang tumpang tindih antarcycle dan beberapa draft pada bulan yang sama sebelum perubahan skema.
+SO, qty dan riwayatnya, serta sumber impor dipertahankan. Periode yang sama digabung dan referensi disesuaikan. Metadata cycle lama disimpan pada summary batch. Migrasi menolak SO aktif identik yang tumpang tindih antarcycle sebelum perubahan skema.
 
 Rollback membentuk satu cycle pemulihan; pemisahan cycle lama tidak direkonstruksi. Cadangkan database sebelum upgrade. Migration awal yang membuat cycle tetap dipertahankan sebagai riwayat urutan migrasi, lalu diubah oleh migration ini.
 
 ## Calculation Import
 
-Migration `2026_11_06_000001_create_import_calculation_inputs.php` menambahkan tabel `import_calculation_inputs` pada database aplikasi yang sama dengan SO, BOM, dan Calculation Local. Jalankan `php artisan migrate`; tidak ada koneksi atau database tambahan.
+Migration `2026_11_06_000001_create_import_calculation_inputs.php` menambahkan tabel `import_calculation_inputs` pada database aplikasi yang sama dengan SO dan BOM. Jalankan `php artisan migrate`; tidak ada koneksi atau database tambahan.
 
 Tabel menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision, tanpa data contoh. Satu input unik per bulan/material/UNIT. Forecast, jumlah FG, plan, stock end, dan level aktual dihitung dari SO/BOM terbaru. Input dan audit disimpan dalam satu transaksi database.
 

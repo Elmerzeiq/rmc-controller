@@ -13,11 +13,6 @@ class PlanningPeriod extends DomainModel
         return ['month' => 'date:Y-m-d'];
     }
 
-    public function localCalculationPlan()
-    {
-        return $this->hasOne(LocalCalculationPlan::class);
-    }
-
     public function salesQuantities()
     {
         return $this->hasMany(SalesOrderQuantity::class);

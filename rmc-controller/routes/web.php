@@ -94,12 +94,6 @@ Route::middleware('auth')->group(function () {
         Route::post('holidays', [C\A3ReportController::class, 'storeHoliday'])->name('holidays.store');
         Route::delete('holidays/{holiday}', [C\A3ReportController::class, 'deleteHoliday'])->name('holidays.destroy');
     });
-    Route::get('calculation-local', [C\LocalCalculationController::class, 'index'])
-        ->middleware('can:import.view')->name('calculation-local.index');
-    Route::get('calculation-local/{key}/edit', [C\LocalCalculationController::class, 'edit'])
-        ->middleware('can:import.manage')->name('calculation-local.edit');
-    Route::post('calculation-local', [C\LocalCalculationController::class, 'store'])
-        ->middleware('can:import.manage')->name('calculation-local.store');
     Route::prefix('imports/so')
         ->name('imports.so.')
         ->group(function () {

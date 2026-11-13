@@ -18,4 +18,4 @@ File dan rentang yang pernah dikonfirmasi memerlukan pilihan penggunaan ulang fi
 
 Input manual memakai rentang dan mode yang sama. Revisi manual hanya memperbarui identitas SO yang sedang diisi; penggantian seluruh dataset bulan dilakukan melalui Revisi bulan pada impor Excel. Qty manual yang kosong dilewati pada Tambah/perbarui SO. Pilih **Tampilkan bulan**, isi identitas dan qty, lalu periksa preview sebelum konfirmasi.
 
-Data SO, BOM Conversion, Akumulasi Material, dan Calculation Local membaca periode global yang sama. Menghapus SO tidak menghapus periodenya. Tidak ada menu atau tabel planning cycle pada skema akhir.
+Data SO, BOM Conversion, dan Akumulasi Material membaca periode global yang sama. Menghapus SO tidak menghapus periodenya. Tidak ada menu atau tabel planning cycle pada skema akhir.

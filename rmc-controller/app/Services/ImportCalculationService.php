@@ -105,13 +105,14 @@ class ImportCalculationService
         $byMaterial = $inputs->groupBy('material_key');
 
         return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts) {
-            $row += ['opening_stock' => null, 'opening_auto' => false, 'target_level' => null, 'target_month' => null,
+            $row += ['opening_stock' => null, 'opening_auto' => false, 'opening_editable' => true, 'initial_month' => null, 'target_level' => null, 'target_month' => null,
                 'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
                 'stock_level' => null, 'error' => null, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
             if (! $period) {
                 return $row;
             }
             $settings = $byMaterial->get($row['material_key'], collect())->keyBy(fn ($input) => $input->month->format('Y-m-d'));
+            $initialMonth = $settings->first(fn ($setting) => $setting->opening_stock !== null)?->month->format('Y-m-d');
             $previousEnd = null;
             $target = null;
             $targetMonth = null;
@@ -123,13 +124,14 @@ class ImportCalculationService
                     $targetMonth = $date;
                 }
                 $automatic = $previousEnd !== null;
-                $opening = $automatic ? $previousEnd : $input?->opening_stock;
+                $openingEditable = ! $automatic && ($initialMonth === null || $date <= $initialMonth);
+                $opening = $automatic ? $previousEnd : ($openingEditable ? $input?->opening_stock : null);
                 $current = $forecast[$row['material_key']][$date] ?? null;
                 $next = $forecast[$row['material_key']][$month->addMonth()->format('Y-m-d')] ?? null;
                 $calculation = $this->formula->calculate($opening, $current, $next, $target, $row['snp']);
                 $previousEnd = $calculation['stock_end'];
                 $result = array_replace($calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
-                    'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
+                    'opening_editable' => $openingEditable, 'initial_month' => $initialMonth, 'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
                     'forecast' => $current, 'next_forecast' => $next]);
                 if ($date >= $selected) {
                     $row['months'][$date] = $result;
@@ -155,15 +157,17 @@ class ImportCalculationService
             if (! $row) {
                 throw ValidationException::withMessages(['material_key' => 'Material IMPORT sudah tidak tersedia pada BOM aktif.']);
             }
-            if ($row['opening_auto'] && array_key_exists('opening_stock', $data)) {
-                throw ValidationException::withMessages(['opening_stock' => 'Stok awal berasal dari stock end bulan sebelumnya. Ubah bulan sumbernya.']);
+            if (! $row['opening_editable'] && array_key_exists('opening_stock', $data)) {
+                throw ValidationException::withMessages(['opening_stock' => $row['opening_auto']
+                    ? 'Stok awal berasal dari stock end bulan sebelumnya. Ubah bulan sumbernya.'
+                    : 'Stok awal hanya dapat diisi pada bulan pertama. Lengkapi forecast dan target untuk meneruskan stok antarbulan.']);
             }
             $input = ImportCalculationInput::firstOrNew(['month' => $period->month->format('Y-m-d'),
                 'material_key' => $data['material_key']]);
             $before = $input->exists ? $input->toArray() : null;
             $values = ['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
                 'target_level' => $this->decimal($data['target_level']), 'revision' => $input->revision + 1];
-            if (! $row['opening_auto'] && array_key_exists('opening_stock', $data)) {
+            if ($row['opening_editable'] && array_key_exists('opening_stock', $data)) {
                 $values['opening_stock'] = $this->decimal($data['opening_stock']);
             }
             $input->fill($values)->save();

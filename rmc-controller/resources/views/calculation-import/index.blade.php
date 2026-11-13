@@ -133,6 +133,14 @@
                                 <strong>{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['stock_end']) }}</strong>
                                 @if ($projectionPeriod)
                                     <small class="ci-cell-note" title="{{ $calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan' }}">Awal {{ $format($calculation['opening_stock']) }}</small>
+                                    @can('import.manage')
+                                        @if ($loop->first && $calculation['opening_editable'])
+                                            <a class="btn btn-outline-primary btn-sm mt-2 d-block" data-input-opening-stock
+                                                href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $projectionPeriod->id]) }}">
+                                                {{ $calculation['input']?->opening_stock !== null ? 'Ubah stok awal' : 'Input stok awal' }}
+                                            </a>
+                                        @endif
+                                    @endcan
                                 @endif
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">

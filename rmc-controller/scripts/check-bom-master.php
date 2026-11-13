@@ -4,8 +4,6 @@ use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
-use App\Models\LocalCalculationInput;
-use App\Models\LocalCalculationPlan;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
@@ -17,7 +15,6 @@ use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
-use App\Services\LocalCalculationService;
 use App\Services\MaterialAccumulationService;
 use App\Services\PlanningLockService;
 use App\Services\PlanningPeriodService;
@@ -108,13 +105,11 @@ try {
     }
     $check($conflict && ! Schema::hasTable('planning_state'), 'Ambiguous overlapping legacy demand must fail before any mutation.');
     DB::table('sales_order_rows')->where('id', 2)->update(['destination' => 'B']);
-    $legacyPlan = DB::table('local_calculation_plans')->insertGetId(['planning_period_id' => 2, 'revision' => 2, 'working_days' => 20]);
-    DB::table('local_calculation_inputs')->insert(['local_calculation_plan_id' => $legacyPlan, 'material_key' => str_repeat('a', 64), 'part_no_erp' => 'MAT', 'po_quantity' => 0]);
     $migration->up();
     $check(PlanningState::current()->revision === 9 && PlanningPeriod::count() === 1, 'Upgrade keeps the revision and merges duplicate months.');
     $check(SalesOrderQuantity::orderBy('id')->pluck('quantity')->all() === ['10.000000', '20.000000'], 'Upgrade preserves all quantity values and IDs.');
-    $check(SalesOrderQuantity::where('planning_period_id', 1)->count() === 2 && LocalCalculationPlan::find($legacyPlan)->planning_period_id === 1, 'Upgrade remaps both SO and local drafts to the canonical month.');
-    $check(LocalCalculationInput::first()->po_quantity === '0.000000' && ImportBatch::find(2)->summary['legacy_cycle']['name'] === 'Second', 'Draft inputs and legacy batch metadata are preserved.');
+    $check(SalesOrderQuantity::where('planning_period_id', 1)->count() === 2, 'Upgrade remaps SO quantities to the canonical month.');
+    $check(ImportBatch::find(2)->summary['legacy_cycle']['name'] === 'Second', 'Legacy batch metadata is preserved.');
     $check(Artisan::call('migrate:reset', ['--database' => 'sqlite', '--force' => true]) === 0, 'Complete migration rollback must succeed.');
     $check(Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) === 0, 'Migrations must run again after rollback.');
 
@@ -149,15 +144,18 @@ try {
     $initial = $http('GET', '/sales-orders/create', ['base_month' => '2026-12', 'end_month' => '2027-02']);
     $check($initial->getStatusCode() === 200 && str_contains($initial->getContent(), 'quantities[2027-01-01]'), 'Manual input must work before the first period exists.');
     $check(PlanningPeriod::count() === 0, 'Opening an input form must not create periods.');
-    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-import', '/calculation-import/input-level', '/a3-report', '/imports/so', '/imports/bom'] as $uri) {
+    foreach (['/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-import', '/calculation-import/input-level', '/a3-report', '/imports/so', '/imports/bom'] as $uri) {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="planning_cycle_id"') && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Empty-state page renders without cycle controls: '.$uri.' (HTTP '.$page->getStatusCode().') '.substr(strip_tags($page->getContent()), 0, 250));
     }
     foreach (['import_calculation_openings', 'import_calculation_targets', 'import_calculation_state',
-        'stock_movements', 'stock_accounts', 'import_stock_accounts', 'import_stock_movements'] as $removedTable) {
+        'stock_movements', 'stock_accounts', 'import_stock_accounts', 'import_stock_movements',
+        'local_calculation_plans', 'local_calculation_inputs'] as $removedTable) {
         $check(! Schema::hasTable($removedTable), 'Removed modules must not create database tables: '.$removedTable);
     }
     foreach ([
+        ['GET', '/calculation-local'], ['GET', '/calculation-local?export=1'],
+        ['GET', '/calculation-local/'.str_repeat('a', 64).'/edit'], ['POST', '/calculation-local'],
         ['GET', '/calculation-import/targets'],
         ['GET', '/import-stock'], ['GET', '/import-stock/history'],
         ['GET', '/import-stock/create'],
@@ -172,8 +170,9 @@ try {
     $removedModuleDashboard = $http('GET', '/');
     $check($removedModuleDashboard->getStatusCode() === 200 &&
         str_contains($removedModuleDashboard->getContent(), 'calculation-import') &&
+        ! str_contains($removedModuleDashboard->getContent(), 'calculation-local') &&
         ! str_contains($removedModuleDashboard->getContent(), 'stock-transactions'),
-        'Dashboard includes Calculation Import and excludes stock transactions.');
+        'Dashboard includes Calculation Import and excludes removed modules.');
     $master = app(BomMasterService::class);
     $bom = app(BomManagementService::class)->save(['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'MAT-A', 'source' => 'LOCAL', 'supplier_raw' => 'SUP', 'use' => 2, 'snp' => 4, 'unit' => 'PCS'], $master->revision());
     $imports = app(ImportService::class);
@@ -250,20 +249,7 @@ try {
     $dec = $periods->first(fn ($p) => $p->month->format('Y-m') === '2026-12');
     $jan = $periods->first(fn ($p) => $p->month->format('Y-m') === '2027-01');
     $check($accum['months'][$dec->id] === '30.000000' && $accum['months'][$jan->id] === '16.000000', 'Material accumulation combines destinations and applies USE.');
-    $local = app(LocalCalculationService::class);
-    $localRow = $local->rows($planning, $dec)->firstWhere('part_no_erp', 'MAT-A');
-    $check($localRow['demand'] === '30.000000' && $localRow['fc1'] === '16.000000' && $localRow['fc2'] === '104.000000', 'Local FC+1/FC+2 follows calendar months across year boundaries.');
-    $check($localRow['po_before'] === null && $localRow['stock_level'] === null, 'Missing calculation inputs remain blank.');
-    $plan = $local->save(['period' => $dec->id, 'revision' => 0, 'planning_revision' => $planning->revision, 'kind' => 'days', 'working_days' => 20]);
-    $plan = $local->save(['period' => $dec->id, 'revision' => $plan->revision, 'planning_revision' => $planning->revision, 'kind' => 'material',
-        'material_key' => $localRow['material_key'], 'supplier' => 'SUP', 'stock_wh1' => 2, 'stock_wh2' => 3, 'po_quantity' => 40, 'additional_po' => 4]);
-    $january = $local->rows($planning, $jan)->firstWhere('part_no_erp', 'MAT-A');
-    $check($january['po_before_auto'] && $january['po_before'] === '44.000000', 'January PO BEFORE reads the previous December draft globally.');
-    $computed = $local->rows($planning, $dec)->firstWhere('part_no_erp', 'MAT-A');
-    $check($computed['stock_total'] === '5.000000' && $computed['recommended_po'] === '28.000000', 'Calculation uses stock and rounds recommended PO to SNP.');
-    $reject(fn () => $local->save(['period' => $dec->id, 'revision' => 0, 'planning_revision' => $planning->revision, 'kind' => 'days', 'working_days' => 22]), 'Stale draft revisions cannot overwrite calculation inputs.');
-
-    foreach (['/', '/bom', '/bom/create', '/bom/'.$bom->id, '/sales-orders', '/sales-orders/create', '/sales-orders/'.$saved->id.'/edit', '/bom-conversion', '/material-accumulation', '/calculation-local', '/calculation-local/'.$localRow['material_key'].'/edit?period='.$dec->id, '/imports/so', '/imports/so/history', '/imports/so/'.$first->id, '/imports/bom', '/imports/bom/history', '/units', '/categories', '/audit-logs', '/roles', '/users'] as $uri) {
+    foreach (['/', '/bom', '/bom/create', '/bom/'.$bom->id, '/sales-orders', '/sales-orders/create', '/sales-orders/'.$saved->id.'/edit', '/bom-conversion', '/material-accumulation', '/imports/so', '/imports/so/history', '/imports/so/'.$first->id, '/imports/bom', '/imports/bom/history', '/units', '/categories', '/audit-logs', '/roles', '/users'] as $uri) {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Populated page renders without cycles: '.$uri);
     }
@@ -275,7 +261,7 @@ try {
     @$modeDom->loadHTML($modePage);
     $modeXpath = new DOMXPath($modeDom);
     $check($modeXpath->query('//select[@name="mode"]/option[@value!=""]')->length === 3, 'Import offers exactly three modes.');
-    foreach (['/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local'] as $uri) {
+    foreach (['/sales-orders', '/bom-conversion', '/material-accumulation'] as $uri) {
         $export = $http('GET', $uri, ['export' => 1, 'period' => $dec->id]);
         $check($export->getStatusCode() === 200 && str_contains($export->headers->get('Content-Disposition'), '.xlsx'), 'Global monthly export works: '.$uri);
         ob_start();
@@ -291,7 +277,7 @@ try {
         $book->disconnectWorksheets();
     }
     auth()->guard('web')->setUser($viewer);
-    foreach (['/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-local'] as $uri) {
+    foreach (['/sales-orders', '/bom-conversion', '/material-accumulation'] as $uri) {
         $check($http('GET', $uri)->getStatusCode() === 200, 'Viewer can read global planning: '.$uri);
     }
     foreach (['/sales-orders/create', '/imports/so', '/imports/bom'] as $uri) {
@@ -300,10 +286,6 @@ try {
     auth()->guard('web')->setUser($user->fresh());
 
     // HTTP writes must use the same month-only context as the forms.
-    $daysHttp = $http('POST', '/calculation-local', ['period' => $dec->id, 'revision' => $plan->revision,
-        'planning_revision' => PlanningState::current()->revision, 'kind' => 'days', 'working_days' => 22]);
-    $check($daysHttp->getStatusCode() === 302 && str_contains($daysHttp->headers->get('Location'), 'period='.$dec->id) &&
-        ! str_contains($daysHttp->headers->get('Location'), 'planning='), 'Saving working days redirects using only the selected month.');
     $httpData = [...$manualData, 'revision' => PlanningState::current()->revision, 'destination' => 'HTTP',
         'base_month' => '2027-05', 'end_month' => '2027-05', 'quantities' => ['2027-05-01' => 12]];
     $httpPreview = $http('POST', '/sales-orders/preview', $httpData);

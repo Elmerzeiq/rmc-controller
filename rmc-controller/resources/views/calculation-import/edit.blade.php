@@ -2,7 +2,7 @@
 @section('title', 'Input Calculation Import')
 @section('content')
     @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
-    <x-page-header section="Calculation Import" :title="$row['opening_auto'] ? 'Edit level stok' : 'Input stok awal dan level stok'" :subtitle="$row['part_no_erp'] . ' · ' . ($row['unit'] ?? 'Tanpa UNIT')">
+    <x-page-header section="Calculation Import" :title="$row['opening_editable'] ? 'Input stok awal dan level stok' : 'Edit level stok'" :subtitle="$row['part_no_erp'] . ' · ' . ($row['unit'] ?? 'Tanpa UNIT')">
         <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp']]) }}">Kembali</a>
     </x-page-header>
     <div class="panel-note mb-3">
@@ -11,6 +11,9 @@
         <div>Contoh target 1,5 berarti stock end minimal mencukupi 1,5 kali forecast bulan berikutnya. Plan dibulatkan ke atas sesuai kelipatan SNP.</div>
         @if ($row['opening_auto'])
             <div>Stok awal otomatis: {{ $format($row['opening_stock']) }}, mengikuti estimasi stok akhir {{ $period->month->copy()->subMonth()->translatedFormat('F Y') }}. Cukup ubah target level stok di bawah.</div>
+        @endif
+        @if (! $row['opening_auto'] && ! $row['opening_editable'])
+            <div>Saldo awal mengikuti bulan pertama {{ \Carbon\Carbon::parse($row['initial_month'])->translatedFormat('F Y') }}. Lengkapi forecast dan target agar stok akhir dapat diteruskan ke bulan ini.</div>
         @endif
         @if ($row['target_month'] && $row['target_month'] !== $period->month->format('Y-m-d'))
             <div>Target saat ini mengikuti input {{ \Carbon\Carbon::parse($row['target_month'])->translatedFormat('F Y') }}.</div>
@@ -26,10 +29,10 @@
             @error('revision')<x-alert type="warning">{{ $message }}</x-alert>@enderror
             @error('material_key')<x-alert type="warning">{{ $message }}</x-alert>@enderror
             <div class="row g-3">
-                @if (! $row['opening_auto'])
+                @if ($row['opening_editable'])
                     <div class="col-md-6">
-                        <x-form.input name="opening_stock" label="Stok awal perhitungan" inputmode="decimal" maxlength="21"
-                            :value="$row['input']?->opening_stock" help="Isi stok akhir bulan sebelumnya untuk memulai perhitungan. Bulan berikutnya memakai estimasi stok akhir otomatis. Isi 0 jika nol; kosong berarti belum tersedia." />
+                        <x-form.input name="opening_stock" :label="'Stok akhir ' . $period->month->copy()->subMonth()->translatedFormat('F Y')" inputmode="decimal" maxlength="21"
+                            :value="$row['input']?->opening_stock" help="Saldo awal perhitungan bulan ini. Isi hanya pada bulan pertama; bulan berikutnya mengikuti estimasi stok akhir otomatis. Isi 0 jika nol; kosong berarti belum tersedia." />
                     </div>
                 @endif
                 <div class="col-md-6">

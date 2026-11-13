@@ -1,8 +1,8 @@
 # Daftar file proyek
 
-Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Local, Calculation Import, dan A3 Report dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
+Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Import, dan A3 Report dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file: **197**.
+Jumlah file tercantum: **197**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)

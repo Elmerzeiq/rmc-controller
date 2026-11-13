@@ -22,11 +22,6 @@ return new class extends Migration
             }
             $identities[$key] = $row->planning_cycle_id;
         }
-        $duplicatePlans = DB::table('local_calculation_plans as plan')->join('planning_periods as period', 'period.id', '=', 'plan.planning_period_id')
-            ->select('period.month')->groupBy('period.month')->havingRaw('COUNT(*) > 1')->exists();
-        if ($duplicatePlans) {
-            throw new RuntimeException('Ada lebih dari satu draft perhitungan untuk bulan yang sama. Gabungkan draft sebelum migrasi.');
-        }
         $revision = (int) DB::table('planning_cycles')->max('revision') + 1;
         $legacyCycles = DB::table('planning_cycles')->get()->keyBy('id');
         Schema::create('planning_state', function (Blueprint $table) {
@@ -51,7 +46,6 @@ return new class extends Migration
             }
             $target = $canonical[$period->month];
             DB::table('sales_order_quantities')->where('planning_period_id', $period->id)->update(['planning_period_id' => $target]);
-            DB::table('local_calculation_plans')->where('planning_period_id', $period->id)->update(['planning_period_id' => $target]);
             DB::table('planning_periods')->where('id', $period->id)->delete();
         }
         foreach (['import_batches', 'sales_order_rows', 'planning_periods'] as $name) {

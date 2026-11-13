@@ -38,8 +38,9 @@ $check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//
     trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/span)')) === '1,78',
     'The next month displays its calculated plan, rounded demand, carried balance and two-decimal actual stock level.');
 $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
-    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[contains(@href,"/edit")]')->length === 0,
-    'One level input button sits in the page actions and repeated monthly edit links are removed.');
+    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr/td[13]//a[@data-input-opening-stock]')->length === 2 &&
+    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 2,
+    'Opening stock can be edited once per material in the first month, alongside the shared level input action.');
 $check($ciPageXpath->query('//button[@data-ci-details-toggle and @aria-pressed="false"]')->length === 1 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[contains(@class,"ci-material")]')->length === 1,
     'The compact report offers optional material detail and a fixed ERP identity column.');
@@ -47,6 +48,8 @@ $ciLaterPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan-
 $check($ciLaterPage->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"]')->length === 3 &&
     trim($ciLaterPage->evaluate('string(//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="4"][1])')) === 'Jan-2039',
     'Selecting a later start month shows that month through the last available period.');
+$check($ciLaterPage->query('//a[@data-input-opening-stock]')->length === 0,
+    'Selecting a later month cannot offer a new opening balance for an initialized material.');
 foreach (['000009', 'CI 50%', 'CI-SUP-', 'CI BOLT', '0'] as $ciSearch) {
     $searchPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => $ciSearch]);
     $check($searchPage->getStatusCode() === 200 && str_contains($searchPage->getContent(), '000-CI-MAT'),
@@ -147,6 +150,35 @@ $check($ciGapProjection['months']['2039-04-01']['forecast'] === null &&
     ! $ciGapProjection['months']['2039-05-01']['opening_auto'],
     'A multi-month projection walks missing calendar months without carrying stock across an unknown balance.');
 
+$check(! $ciRow($gapCi)['opening_editable'] &&
+    $ciXpath($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $gapCi->id]))
+        ->query('//input[@name="opening_stock"]')->length === 0,
+    'A forecast gap does not reopen stock input after the first initialization.');
+$ciGapRevision = $ci->revision();
+$check($http('POST', '/calculation-import', $ciPayload(['period' => $gapCi->id,
+    'opening_stock' => '999', 'target_level' => '1.5']))->getStatusCode() === 422 &&
+    $ci->revision() === $ciGapRevision,
+    'A crafted request cannot insert a second opening balance after a calendar gap.');
+DB::beginTransaction();
+try {
+    \App\Models\ImportCalculationInput::create(['month' => $gapCi->month->format('Y-m-d'),
+        'material_key' => $ciKey, 'part_no_erp' => '000-CI-MAT', 'unit' => 'PCS',
+        'opening_stock' => '999', 'target_level' => '1.5']);
+    $check($ciRow($gapCi)['opening_stock'] === null && ! $ciRow($gapCi)['opening_editable'],
+        'Legacy later-month manual values cannot replace the first balance when the carry-over is unknown.');
+} finally {
+    DB::rollBack();
+}
+DB::beginTransaction();
+try {
+    $response = $http('POST', '/calculation-import', $ciPayload(['opening_stock' => '60', 'target_level' => '1.5']));
+    $check($response->getStatusCode() === 302 && $ciRow($ciDec)['stock_end'] === '225.000000' &&
+        $ciRow($ciJan)['opening_stock'] === '225.000000' && $ciRow($ciJan)['stock_end'] === '90.000000',
+        'Correcting the first opening stock recalculates the first end stock and the following month automatically.');
+} finally {
+    DB::rollBack();
+}
+
 $ciAudit = app(AuditLogService::class);
 $ciRevisionBeforeFailure = $ci->revision();
 $app->instance(AuditLogService::class, new class extends AuditLogService
@@ -197,8 +229,8 @@ $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->
     $http('POST', '/calculation-import', $ciPayload(['target_level' => '1']))->getStatusCode() === 403,
     'Viewers cannot edit stock or target levels.');
 $check($http('GET', '/calculation-import/input-level')->getStatusCode() === 403 &&
-    $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id]))->query('//a[@data-input-stock-level]')->length === 0,
-    'Viewers cannot open the central level input form and do not see its button.');
+    $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id]))->query('//a[@data-input-stock-level or @data-input-opening-stock]')->length === 0,
+    'Viewers cannot open the central level input form and do not see stock or target input buttons.');
 foreach ([$denied, $inactive] as $ciBlocked) {
     auth()->guard('web')->setUser($ciBlocked);
     $check($http('GET', '/calculation-import')->getStatusCode() === 403 &&

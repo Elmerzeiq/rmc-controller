@@ -128,8 +128,13 @@ try {
         'Managers can open manual stock and target inputs.');
     $initialCiForm = $ciXpath($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id]));
     $check($initialCiForm->query('//input[@name="opening_stock"]')->length === 1 &&
-        $initialCiForm->query('//input[@name="target_level"]')->length === 1,
+        $initialCiForm->query('//input[@name="target_level"]')->length === 1 &&
+        str_contains($initialCiForm->evaluate('string(//label[@for="opening_stock"])'), 'November 2038'),
         'Initial setup offers the starting stock and target needed to begin monthly calculations.');
+    $initialCiPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
+    $check($initialCiPage->query('//*[@data-calculation-import-table]//tbody/tr/td[13]//a[@data-input-opening-stock]')->length === 2 &&
+        $initialCiPage->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 2,
+        'Before initialization, each material offers opening stock input only in the first displayed month.');
     $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'opening_stock' => '777', 'target_level' => null]))->getStatusCode() === 302,
         'An initial stock fallback can be recorded before an earlier month is initialized.');
     $planningBeforeCiInput = PlanningState::current()->revision;

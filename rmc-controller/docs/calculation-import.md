@@ -24,17 +24,17 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
 
-Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Tidak ada tombol input di setiap sel tabel.
+Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Pada kolom ESTIMASI STOK END bulan pertama setiap material terdapat tombol **Input stok awal**, atau **Ubah stok awal** jika sudah diisi. Tombol ini tidak ditampilkan pada bulan lanjutan.
 
 Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat tabel digeser. Badge level stok berwarna hijau jika mencapai target, kuning jika di bawah target, dan abu-abu jika belum dapat dihitung.
 
 ## Input manual dan rumus
 
-1. Klik **Input level stok**, pilih bulan dan PART NO ERP beserta satuannya.
-2. Isi **Level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
-3. Simpan. Plan dihitung otomatis dan selalu berupa bilangan bulat kelipatan SNP.
-4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis sehingga tidak perlu input stok lagi. Gunakan **Input level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Nilai awal manual yang sudah tersimpan tetap dipertahankan sebagai cadangan; proyeksi tidak menimpanya.
-5. Stok awal yang telah tersimpan tetap digunakan; form level tidak mengubah stok awal atau menganggap stok yang belum tersedia sebagai nol. Form stok awal lama tetap didukung untuk inisialisasi/koreksi melalui URL edit material.
+1. Pada bulan pertama perhitungan, klik **Input stok awal** pada material yang dipilih. Isi **Stok akhir bulan sebelumnya** sebagai saldo awal. Contoh: perhitungan November memakai stok akhir Oktober. Isi 0 jika stok nol; kosong berarti belum tersedia.
+2. Isi **Target level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
+3. Klik **Simpan & hitung**. Plan dihitung otomatis dan selalu berupa bilangan bulat kelipatan SNP.
+4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis sehingga tidak perlu input stok lagi. Gunakan **Input level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Input saldo awal hanya tersedia pada bulan pertama tiap material dan UNIT. Jika forecast terputus, lengkapi data sumber agar penerusan stok dapat dilanjutkan.
+5. Untuk mengoreksi saldo awal, kembali ke bulan pertama dan klik **Ubah stok awal**. Perubahan menghitung ulang stok akhir dan saldo awal bulan berikutnya. Untuk mengganti target, gunakan **Input level stok**; form tersebut tidak mengubah saldo awal.
 6. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Mengosongkan override target mengikuti target sebelumnya jika tersedia.
 7. **Stock level** pada tabel adalah hasil aktual. Nilainya dapat melebihi target karena pembulatan SNP.
 
