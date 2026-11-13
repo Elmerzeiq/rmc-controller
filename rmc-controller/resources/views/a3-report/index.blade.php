@@ -147,6 +147,7 @@
                             <th scope="col" class="numeric">MIN</th>
                             <th scope="col" class="numeric">MAX</th>
                             <th scope="col" class="numeric">BEGINNING</th>
+                            <th scope="col">STATUS</th>
                             <th scope="col">CONTROL</th>
                             <th scope="col" class="numeric">TOTAL</th>
                             @foreach ($data['dates'] as $date)
@@ -260,7 +261,7 @@
                             @endforeach
                         @empty
                             <tr>
-                                <td colspan="{{ 11 + count($data['dates']) }}" class="p-0">
+                                <td colspan="{{ 12 + count($data['dates']) }}" class="p-0">
                                     <x-empty-state icon="box-seam" title="Belum ada material aktif sesuai SOURCE" message="Aktifkan material dengan SOURCE yang dipilih pada BOM untuk menampilkan A3 Report." />
                                 </td>
                             </tr>
