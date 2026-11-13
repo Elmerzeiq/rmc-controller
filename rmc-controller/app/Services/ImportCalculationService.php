@@ -21,7 +21,7 @@ class ImportCalculationService
     ];
 
     public const MONTH_COLUMNS = [
-        'PLAN' => 'plan', 'FORECAST' => 'forecast',
+        'PO' => 'plan', 'USE' => 'forecast',
         'ESTIMASI STOK END' => 'stock_end', 'LEVEL STOCK' => 'stock_level',
     ];
 

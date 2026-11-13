@@ -12,7 +12,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 $ciPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']);
 $ciPageXpath = $ciXpath($ciPage);
 $ciMonthLabels = ['Dec-2038', 'Jan-2039', 'Feb-2039', 'Mar-2039'];
-$ciMonthHeaders = ['PLAN', 'FORECAST', 'ESTIMASI STOK END', 'LEVEL STOCK'];
+$ciMonthHeaders = ['PO', 'USE', 'ESTIMASI STOK END', 'LEVEL STOCK'];
 $expectedCiHeaders = ['PART NO ERP', 'PART NO CUSTOMER', 'PART NAME', 'SPESIFIKASI', 'STATUS', 'SUPPLIER',
     'CATEGORY', 'SNP', 'UNIT', 'HARGA'];
 foreach ($ciMonthLabels as $monthLabel) {
@@ -27,7 +27,7 @@ $ciDetailHeaders = array_map(fn ($node) => trim($node->textContent),
     iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[2]/th')));
 $check($ciPage->getStatusCode() === 200 && $ciGroupHeaders === $ciMonthLabels &&
     $ciDetailHeaders === array_merge(...array_fill(0, 4, $ciMonthHeaders)),
-    'Every available month has its own Plan, Forecast, Estimated End Stock and Stock Level group.');
+    'Every available month has its own PO, USE, Estimated End Stock and Stock Level group.');
 $check($ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2 &&
     $ciPageXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Import"]')->length === 1,
     'The monthly page has one shared stock row per ERP/UNIT and one active navigation entry.');
@@ -102,7 +102,7 @@ $check($ciSheet->getCell('X'.$ciPcsRow)->getValue() == 0 &&
 $ciBook->disconnectWorksheets();
 $ciBook = $readCiExport(['period' => $ciJan->id, 'q' => '000-CI-MAT'], 'ci-later-start');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->getHighestColumn() === 'W' && $ciSheet->getCell('K1')->getValue() === 'PLAN Jan-2039' &&
+$check($ciSheet->getHighestColumn() === 'W' && $ciSheet->getCell('K1')->getValue() === 'PO Jan-2039' &&
     $ciSheet->getCell('V1')->getValue() === 'LEVEL STOCK Mar-2039',
     'Excel follows the selected start month and includes the complete remaining monthly groups.');
 $ciBook->disconnectWorksheets();

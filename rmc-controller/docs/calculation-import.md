@@ -2,7 +2,7 @@
 
 Buka **Perencanaan → Calculation Import**, pilih **Bulan awal perhitungan**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
 
-Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki empat kolom: **PLAN**, **FORECAST**, **ESTIMASI STOK END**, dan **LEVEL STOCK**. Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
+Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki empat kolom: **PO**, **USE**, **ESTIMASI STOK END**, dan **LEVEL STOCK**. Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
 
 ## Kolom
 
@@ -18,8 +18,8 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | SNP | `snp` |
 | UNIT | `unit` |
 | HARGA | `price`, mempertahankan presisi BOM |
-| PLAN bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
-| FORECAST bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: qty SO × USE, dibagi UKURAN MATERIAL bila terisi, lalu dikali RASIO NG bila terisi dan bukan nol. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
+| PO bulan | Kebutuhan untuk mencapai target, dibulatkan ke atas ke kelipatan SNP |
+| USE bulan | Hasil Akumulasi Material SOURCE IMPORT pada masing-masing bulan: qty SO × USE, dibagi UKURAN MATERIAL bila terisi, lalu dikali RASIO NG bila terisi dan bukan nol. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
 | ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
 | LEVEL STOCK bulan | Stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
 | JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
