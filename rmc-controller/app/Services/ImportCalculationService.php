@@ -30,9 +30,10 @@ class ImportCalculationService
     public function __construct(private MaterialAccumulationService $accumulation, private ImportCalculationFormula $formula,
         private AuditLogService $audit) {}
 
-    public function key(string $erp, ?string $unit): string
+    public function key(string $erp, ?string $unit, string $source = 'IMPORT'): string
     {
-        return hash('sha256', json_encode([$erp, $unit], JSON_THROW_ON_ERROR));
+        // Preserve existing IMPORT identities and separate LOCAL stock by SOURCE.
+        return hash('sha256', json_encode($source === 'IMPORT' ? [$erp, $unit] : [$source, $erp, $unit], JSON_THROW_ON_ERROR));
     }
 
     public function revision(): string
@@ -40,12 +41,12 @@ class ImportCalculationService
         return hash('sha256', ImportCalculationInput::orderBy('id')->get(['id', 'revision'])->toJson());
     }
 
-    private function materials(?string $search): Collection
+    private function materials(?string $search, ?string $source): Collection
     {
-        return BomMaster::currentMaster()->source('IMPORT')->orderBy('part_no_erp')->orderBy('supplier_raw')->orderBy('id')
-            ->get(array_values(self::COLUMNS))->groupBy(fn ($item) => $this->key($item->part_no_erp, $item->unit))
+        return BomMaster::currentMaster()->when($source, fn ($query) => $query->source($source))->orderBy('part_no_erp')->orderBy('supplier_raw')->orderBy('id')
+            ->get([...array_values(self::COLUMNS), 'source'])->groupBy(fn ($item) => $this->key($item->part_no_erp, $item->unit, $item->source))
             ->map(function ($items, $key) {
-                $row = ['material_key' => $key, 'part_no_erp' => $items->first()->part_no_erp, 'unit' => $items->first()->unit];
+                $row = ['material_key' => $key, 'part_no_erp' => $items->first()->part_no_erp, 'unit' => $items->first()->unit, 'source' => $items->first()->source];
                 foreach (array_values(self::COLUMNS) as $field) {
                     $row['metadata'][$field] = $items->pluck($field)->filter(fn ($value) => $value !== null && $value !== '')
                         ->uniqueStrict()->values()->all();
@@ -69,19 +70,19 @@ class ImportCalculationService
 
                 return false;
             })->sort(fn ($a, $b) => strcmp($a['part_no_erp'], $b['part_no_erp'])
-                ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
+                ?: strcmp($a['source'], $b['source']) ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
     }
 
-    public function materialOptions(): Collection
+    public function materialOptions(?string $source = 'IMPORT'): Collection
     {
-        return $this->materials(null)->map(fn ($row) => [
-            'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
+        return $this->materials(null, $source)->map(fn ($row) => [
+            'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'], 'source' => $row['source'],
         ]);
     }
 
-    public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null): Collection
+    public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
     {
-        $materials = $this->materials($search);
+        $materials = $this->materials($search, $source);
         $selected = $period?->month->format('Y-m-d');
         $end = $period ? max($selected, $through?->month->format('Y-m-d') ?? $selected) : null;
         $inputs = $period && $materials->isNotEmpty()
@@ -94,14 +95,14 @@ class ImportCalculationService
             $planning = PlanningState::current();
             $periods = PlanningPeriod::whereBetween('month', [$start, CarbonImmutable::parse($end)->addMonth()->format('Y-m-d')])
                 ->orderBy('month')->get()->keyBy('id');
-            foreach ($this->accumulation->rows($planning, $periods->keys()->all(), 'IMPORT') as $demand) {
-                $key = $this->key($demand['part_no_erp'], $demand['unit']);
+            foreach ($this->accumulation->rows($planning, $periods->keys()->all(), $source) as $demand) {
+                $key = $this->key($demand['part_no_erp'], $demand['unit'], $demand['source']);
                 foreach ($demand['months'] as $id => $value) {
                     $forecast[$key][$periods[$id]->month->format('Y-m-d')] = $value;
                 }
             }
-            foreach ($this->accumulation->rows($planning, [$period->id], 'IMPORT') as $demand) {
-                $counts[$this->key($demand['part_no_erp'], $demand['unit'])] = $demand['fg_count'];
+            foreach ($this->accumulation->rows($planning, [$period->id], $source) as $demand) {
+                $counts[$this->key($demand['part_no_erp'], $demand['unit'], $demand['source'])] = $demand['fg_count'];
             }
         }
         $actualStocks = $period ? $this->actualStocks($materials, $selected, $end) : [];
@@ -190,9 +191,10 @@ class ImportCalculationService
                 throw ValidationException::withMessages(['revision' => 'Data berubah sejak halaman dibuka. Muat ulang sebelum menyimpan.']);
             }
             $period = PlanningPeriod::findOrFail($data['period']);
-            $row = $this->rows($period)->firstWhere('material_key', $data['material_key']);
+            $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
+            $row = $this->rows($period, null, null, $source)->firstWhere('material_key', $data['material_key']);
             if (! $row) {
-                throw ValidationException::withMessages(['material_key' => 'Material IMPORT sudah tidak tersedia pada BOM aktif.']);
+                throw ValidationException::withMessages(['material_key' => 'Material tidak tersedia pada BOM aktif untuk SOURCE yang dipilih.']);
             }
             if (! $row['opening_editable'] && array_key_exists('opening_stock', $data)) {
                 throw ValidationException::withMessages(['opening_stock' => $row['opening_auto']

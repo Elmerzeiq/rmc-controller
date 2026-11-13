@@ -17,24 +17,26 @@ class ImportCalculationController extends Controller
         $request->validate([
             'period' => 'nullable|integer|exists:planning_periods,id', 'q' => 'nullable|string|max:255',
             'page' => 'nullable|integer|min:1', 'export' => 'nullable|boolean',
+            'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
         ]);
         $periods = PlanningPeriod::orderBy('month')->get();
         $period = $request->filled('period') ? $periods->firstWhere('id', $request->integer('period'))
             : $periods->first(fn ($item) => $item->month->format('Y-m') === now()->format('Y-m')) ?? $periods->first();
 
-        return [$periods, $period];
+        return [$periods, $period, $request->input('source', 'IMPORT')];
     }
 
     public function index(Request $request, ImportCalculationService $service, ReportExportService $exports)
     {
-        [$periods, $period] = $this->context($request);
+        [$periods, $period, $source] = $this->context($request);
         $columns = ImportCalculationService::COLUMNS;
         $monthColumns = ImportCalculationService::MONTH_COLUMNS;
         $projectionPeriods = $period
             ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
             : collect([null]);
-        $all = $service->rows($period, $request->input('q'), $projectionPeriods->last());
+        $all = $service->rows($period, $request->input('q'), $projectionPeriods->last(), $source);
         $query = array_filter(['period' => $period?->id, 'q' => $request->input('q')], fn ($value) => $value !== null && $value !== '');
+        $query['source'] = $source ?? '';
         if ($request->boolean('export')) {
             $headers = array_keys($columns);
             $numberFormats = [7 => '#,##0.######', 9 => '#,##0.00####'];
@@ -49,6 +51,7 @@ class ImportCalculationController extends Controller
             }
             $numberFormats[count($headers)] = '#,##0';
             $headers[] = 'JUMLAH FG';
+            $headers[] = 'SOURCE';
             $values = $all->map(function ($row) use ($columns, $monthColumns, $projectionPeriods) {
                 $values = [];
                 foreach ($columns as $field) {
@@ -63,39 +66,39 @@ class ImportCalculationController extends Controller
                     }
                 }
 
-                return [...$values, $row['fg_count']];
+                return [...$values, $row['fg_count'], $row['source']];
             });
 
-            return $exports->download('calculation-import'.($period ? '-'.$period->month->format('Y-m') : ''),
-                $headers, $values, [7, 9, ...range(count($columns), count($headers) - 1)], $numberFormats);
+            return $exports->download('calculation-material-'.strtolower($source ?? 'all').($period ? '-'.$period->month->format('Y-m') : ''),
+                $headers, $values, [7, 9, ...range(count($columns), count($headers) - 2)], $numberFormats);
         }
         $page = $request->integer('page', 1);
         $rows = new LengthAwarePaginator($all->forPage($page, 20)->values(), $all->count(), 20, $page,
             ['path' => $request->url(), 'query' => $query]);
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods'));
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source'));
     }
 
     public function create(Request $request, ImportCalculationService $service)
     {
-        [$periods, $period] = $this->context($request);
-        $materials = $service->materialOptions();
+        [$periods, $period, $source] = $this->context($request);
+        $materials = $service->materialOptions($source);
         $planning = PlanningState::current();
         $revision = $service->revision();
 
-        return view('calculation-import.create', compact('periods', 'period', 'materials', 'planning', 'revision'));
+        return view('calculation-import.create', compact('periods', 'period', 'materials', 'planning', 'revision', 'source'));
     }
 
     public function edit(Request $request, string $key, ImportCalculationService $service)
     {
-        [, $period] = $this->context($request);
+        [, $period, $source] = $this->context($request);
         abort_unless($period && preg_match('/^[a-f0-9]{64}$/D', $key), 404);
         $planning = PlanningState::current();
         $revision = $service->revision();
-        $row = $service->rows($period)->firstWhere('material_key', $key);
+        $row = $service->rows($period, null, null, $source)->firstWhere('material_key', $key);
         abort_unless($row, 404);
 
-        return view('calculation-import.edit', compact('period', 'row', 'revision', 'planning'));
+        return view('calculation-import.edit', compact('period', 'row', 'revision', 'planning', 'source'));
     }
 
     public function store(ImportCalculationRequest $request, ImportCalculationService $service)
@@ -103,7 +106,8 @@ class ImportCalculationController extends Controller
         $data = $request->validated();
         $erp = $service->save($data);
 
-        return redirect()->route('calculation-import.index', ['period' => $data['period'], 'q' => $erp])
+        return redirect()->route('calculation-import.index', ['period' => $data['period'], 'q' => $erp,
+            'source' => array_key_exists('source', $data) ? ($data['source'] ?? '') : 'IMPORT'])
             ->with('success', 'Input tersimpan. Plan, stock end, dan level stok dihitung ulang mengikuti SNP dan forecast terbaru.');
     }
 }

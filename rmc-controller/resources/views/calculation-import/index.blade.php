@@ -1,16 +1,16 @@
 @extends('layouts.app')
-@section('title', 'Calculation Import')
+@section('title', 'Calculation Material')
 @section('content')
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
         $detailFields = ['part_no_old', 'specification', 'status', 'supplier_raw', 'category', 'price'];
     @endphp
-    <x-page-header section="Perencanaan" title="Calculation Import" subtitle="Pantau plan pembelian, forecast, dan posisi stok material IMPORT setiap bulan.">
+    <x-page-header section="Perencanaan" title="Calculation Material" subtitle="Pantau plan pembelian, forecast, dan posisi stok material LOCAL dan IMPORT setiap bulan.">
         <a class="btn btn-outline-primary" href="{{ route('calculation-import.index', [...$query, 'export' => 1]) }}">
             <i class="bi bi-download" aria-hidden="true"></i>Export Excel
         </a>
         @can('import.manage')
-            <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id]) }}" data-input-stock-level>
+            <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id, 'source' => $source ?? '']) }}" data-input-stock-level>
                 <i class="bi bi-sliders" aria-hidden="true"></i>Input level stok
             </a>
         @endcan
@@ -27,33 +27,42 @@
                     @endforelse
                 </select>
             </div>
+            <div>
+                <label class="form-label" for="source">SOURCE</label>
+                <select class="form-select" name="source" id="source">
+                    <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
+                    @foreach (['LOCAL', 'IMPORT'] as $value)
+                        <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div class="filter-grow">
                 <label class="form-label" for="q">Cari material</label>
                 <input class="form-control" type="search" id="q" name="q" value="{{ request('q') }}" maxlength="255"
                     placeholder="Part no ERP/customer, nama, supplier, kategori, atau unit" />
             </div>
             <button class="btn btn-primary" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Tampilkan</button>
-            <a class="btn btn-light" href="{{ route('calculation-import.index', request()->only('period')) }}">Reset</a>
+            <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period?->id, 'source' => $source ?? '']) }}">Reset</a>
         </form>
     </div>
     @if ($period)
         <div class="ci-overview mb-4">
             <div class="ci-overview-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></div>
             <div>
-                <div class="ci-eyebrow">PROYEKSI MATERIAL IMPORT</div>
+                <div class="ci-eyebrow">PROYEKSI MATERIAL</div>
                 <strong>{{ $period->month->translatedFormat('F Y') }} — {{ $projectionPeriods->last()->month->translatedFormat('F Y') }}</strong>
                 <p>{{ $projectionPeriods->count() }} bulan perhitungan · Stok akhir diteruskan otomatis ke bulan berikutnya.</p>
             </div>
-            <span class="ci-source-badge">SOURCE IMPORT</span>
+            <span class="ci-source-badge">SOURCE {{ $source ?? 'LOCAL & IMPORT' }}</span>
         </div>
     @else
-        <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material IMPORT tetap tampil di bawah.</x-alert>
+        <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material sesuai SOURCE tetap tampil di bawah.</x-alert>
     @endif
     <div class="card ci-report" data-import-calculation-report>
         <div class="card-header ci-report-toolbar">
             <div>
                 <h2>Rencana material <span class="ci-count">{{ $rows->total() }}</span></h2>
-                <p>Satu baris per PART NO ERP dan UNIT · Geser ke kanan untuk bulan berikutnya.</p>
+                <p>Satu baris per PART NO ERP, UNIT, dan SOURCE · Geser ke kanan untuk bulan berikutnya.</p>
             </div>
             <button type="button" class="btn btn-light btn-sm" data-ci-details-toggle aria-pressed="false" aria-controls="ci-table">
                 <i class="bi bi-layout-three-columns" aria-hidden="true"></i>Detail material
@@ -64,20 +73,21 @@
             <span><i class="ci-dot ci-dot-low" aria-hidden="true"></i>Di bawah target</span>
             <span><i class="ci-dot ci-dot-empty" aria-hidden="true"></i>Belum dihitung</span>
         </div>
-        <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material IMPORT per bulan">
+        <x-table-column-filters :enabled="$rows->isNotEmpty()">
+        <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">
             <thead>
                 <tr>
                     @foreach ($columns as $label => $field)
-                        <th scope="col" rowspan="2" @class([
+                        <th scope="col" rowspan="2" @if ($field !== 'part_no_erp') data-column-filter-skip @endif @class([
                             'numeric' => in_array($field, ['snp', 'price'], true),
                             'ci-material' => $field === 'part_no_erp',
                             'ci-detail' => in_array($field, $detailFields, true),
                         ])>{{ $label }}</th>
                     @endforeach
                     @foreach ($projectionPeriods as $projectionPeriod)
-                        <th scope="colgroup" colspan="{{ count($monthColumns) }}" class="ci-month-title ci-tone-{{ $loop->index % 3 }}">{{ $projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST' }}</th>
+                        <th scope="colgroup" data-column-filter-skip colspan="{{ count($monthColumns) }}" class="ci-month-title ci-tone-{{ $loop->index % 3 }}">{{ $projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST' }}</th>
                     @endforeach
-                    <th scope="col" rowspan="2" class="numeric ci-fg">JUMLAH FG</th>
+                    <th scope="col" data-column-filter-skip rowspan="2" class="numeric ci-fg">JUMLAH FG</th>
                 </tr>
                 <tr>
                     @foreach ($projectionPeriods as $projectionPeriod)
@@ -85,7 +95,7 @@
                             $tone = $loop->index % 3;
                         @endphp
                         @foreach ($monthColumns as $label => $field)
-                            <th scope="col" @class(['numeric', 'ci-month-label', 'ci-tone-'.$tone, 'ci-month-start' => $loop->first])>{{ $label }}</th>
+                            <th scope="col" data-column-filter-skip @class(['numeric', 'ci-month-label', 'ci-tone-'.$tone, 'ci-month-start' => $loop->first])>{{ $label }}</th>
                         @endforeach
                     @endforeach
                 </tr>
@@ -102,7 +112,7 @@
                                 'ci-detail' => in_array($field, $detailFields, true),
                             ])>
                                 @forelse ($row['metadata'][$field] as $value)
-                                    <span class="d-block">
+                                    <span class="d-block" @if ($field === 'part_no_erp') data-column-value @endif>
                                         @if ($field === 'price'){{ \App\Models\BomMaster::formatPrice($value) }}
                                         @elseif ($field === 'snp'){{ $format($value) }}
                                         @else{{ $value }}@endif
@@ -110,6 +120,9 @@
                                 @empty
                                     —
                                 @endforelse
+                                @if ($field === 'part_no_erp')
+                                    <small class="d-block text-secondary" data-material-source="{{ $row['source'] }}">{{ $row['source'] }}</small>
+                                @endif
                             </td>
                         @endforeach
                         @foreach ($projectionPeriods as $projectionPeriod)
@@ -139,7 +152,7 @@
                                     @can('import.manage')
                                         @if ($loop->first && $calculation['opening_editable'])
                                             <a class="btn btn-outline-primary btn-sm mt-2 d-block" data-input-opening-stock
-                                                href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $projectionPeriod->id]) }}">
+                                                href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $projectionPeriod->id, 'source' => $source ?? '']) }}">
                                                 {{ $calculation['input']?->opening_stock !== null ? 'Ubah stok awal' : 'Input stok awal' }}
                                             </a>
                                         @endif
@@ -153,7 +166,7 @@
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}" data-ci-actual-as-of="{{ $calculation['actual_as_of'] }}">
                                 <span class="ci-level ci-level-{{ $actualLevelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['actual_stock_level']) }}</span>
                                 @if ($projectionPeriod && $calculation['actual_stock'] !== null)
-                                    <a class="ci-cell-note d-block" href="{{ route('a3-report.index', ['date_from' => $projectionPeriod->month->format('Y-m-d'), 'date_to' => $calculation['actual_as_of']]) }}">
+                                    <a class="ci-cell-note d-block" href="{{ route('a3-report.index', ['date_from' => $projectionPeriod->month->format('Y-m-d'), 'date_to' => $calculation['actual_as_of'], 'source' => $row['source']]) }}">
                                         Stok A3 {{ $format($calculation['actual_stock']) }}
                                     </a>
                                     <small class="ci-cell-note">s.d. {{ \Carbon\Carbon::parse($calculation['actual_as_of'])->translatedFormat('d M Y') }}</small>
@@ -167,7 +180,7 @@
                         @endforeach
                         <td class="numeric ci-fg">
                             @if ($period)
-                                <a class="ci-fg-link" title="Jumlah FG bulan {{ $period->month->format('M-Y') }}" href="{{ route('bom-conversion.index', ['period' => $period->id, 'source' => 'IMPORT', 'q' => $row['part_no_erp']]) }}">{{ $row['fg_count'] }}</a>
+                                <a class="ci-fg-link" title="Jumlah FG bulan {{ $period->month->format('M-Y') }}" href="{{ route('bom-conversion.index', ['period' => $period->id, 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">{{ $row['fg_count'] }}</a>
                             @else
                                 —
                             @endif
@@ -177,13 +190,14 @@
                     <tr>
                         <td colspan="{{ count($columns) + count($monthColumns) * $projectionPeriods->count() + 1 }}" class="p-0">
                             <x-empty-state icon="globe2"
-                                :title="request()->filled('q') ? 'Material tidak ditemukan' : 'Belum ada material IMPORT'"
-                                :message="request()->filled('q') ? 'Coba kata pencarian lain.' : 'Tambahkan material SOURCE IMPORT pada BOM Master.'" />
+                                :title="request()->filled('q') ? 'Material tidak ditemukan' : 'Belum ada material sesuai SOURCE'"
+                                :message="request()->filled('q') ? 'Coba kata pencarian lain.' : 'Tambahkan material dengan SOURCE yang dipilih pada BOM Master.'" />
                         </td>
                     </tr>
                 @endforelse
             </tbody>
         </x-table>
+        </x-table-column-filters>
         <x-pagination :records="$rows" />
     </div>
     <details class="ci-help mt-3">

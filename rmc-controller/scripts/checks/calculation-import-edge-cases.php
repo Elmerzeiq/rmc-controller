@@ -21,6 +21,7 @@ foreach ($ciMonthLabels as $monthLabel) {
     }
 }
 $expectedCiHeaders[] = 'JUMLAH FG';
+$expectedCiHeaders[] = 'SOURCE';
 $ciGroupHeaders = array_map(fn ($node) => trim($node->textContent),
     iterator_to_array($ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"]')));
 $ciDetailHeaders = array_map(fn ($node) => trim($node->textContent),
@@ -29,7 +30,7 @@ $check($ciPage->getStatusCode() === 200 && $ciGroupHeaders === $ciMonthLabels &&
     $ciDetailHeaders === array_merge(...array_fill(0, 4, $ciMonthHeaders)),
     'Every available month has its own PO, USE, Estimated End Stock and Stock Level group.');
 $check($ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2 &&
-    $ciPageXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Import"]')->length === 1,
+    $ciPageXpath->query('//a[contains(@class,"nav-link") and @aria-current="page" and normalize-space(.)="Calculation Material"]')->length === 1,
     'The monthly page has one shared stock row per ERP/UNIT and one active navigation entry.');
 $ciPcsCells = $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td');
 $check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[16]/strong)')) === '0' &&
@@ -61,7 +62,7 @@ $check($missingCi->getStatusCode() === 200 && str_contains($missingCi->getConten
 
 $readCiExport = function ($query, $name) use ($http, $temp, $check) {
     $response = $http('GET', '/calculation-import', [...$query, 'export' => 1]);
-    $check($response->getStatusCode() === 200 && str_contains($response->headers->get('Content-Disposition', ''), 'calculation-import'),
+    $check($response->getStatusCode() === 200 && str_contains($response->headers->get('Content-Disposition', ''), 'calculation-material'),
         'Calculation Import exports a workbook.');
     ob_start();
     $response->sendContent();
@@ -72,7 +73,7 @@ $readCiExport = function ($query, $name) use ($http, $temp, $check) {
 };
 $ciBook = $readCiExport(['period' => $ciDec->id, 'q' => '000-CI-MAT'], 'ci-monthly');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->rangeToArray('A1:AE1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'AE' &&
+$check($ciSheet->rangeToArray('A1:AF1')[0] === $expectedCiHeaders && $ciSheet->getHighestColumn() === 'AF' &&
     $ciSheet->getHighestRow() === 3, 'Excel contains four complete monthly groups with explicit month labels and one row per material/UNIT.');
 $ciPcsRow = $ciSheet->getCell('I2')->getValue() === 'PCS' ? 2 : 3;
 $ciKgRow = $ciPcsRow === 2 ? 3 : 2;
@@ -102,7 +103,7 @@ $check($ciSheet->getCell('AA'.$ciPcsRow)->getValue() == 0 &&
 $ciBook->disconnectWorksheets();
 $ciBook = $readCiExport(['period' => $ciJan->id, 'q' => '000-CI-MAT'], 'ci-later-start');
 $ciSheet = $ciBook->getActiveSheet();
-$check($ciSheet->getHighestColumn() === 'Z' && $ciSheet->getCell('K1')->getValue() === 'PO Jan-2039' &&
+$check($ciSheet->getHighestColumn() === 'AA' && $ciSheet->getCell('K1')->getValue() === 'PO Jan-2039' &&
     $ciSheet->getCell('X1')->getValue() === 'LEVEL STOCK Mar-2039',
     'Excel follows the selected start month and includes the complete remaining monthly groups.');
 $ciBook->disconnectWorksheets();
@@ -199,6 +200,126 @@ try {
     \Carbon\CarbonImmutable::setTestNow($ciClock);
 }
 
+// SOURCE scopes the shared calculation and A3 identities without changing existing IMPORT keys.
+DB::beginTransaction();
+$ciSourceClock = \Carbon\CarbonImmutable::getTestNow();
+\Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+try {
+    $localKey = $ci->key('000-CI-MAT', 'PCS', 'LOCAL');
+    $check($localKey !== $ciKey && $ciKey === hash('sha256', json_encode(['000-CI-MAT', 'PCS'], JSON_THROW_ON_ERROR)),
+        'LOCAL receives a separate source identity while existing IMPORT identities remain unchanged.');
+    $localRow = fn ($period) => $ci->rows($period, '000-CI-MAT', null, 'LOCAL')->firstWhere('material_key', $localKey);
+    $check($localRow($ciDec)['forecast'] === '49950.000000' && $localRow($ciJan)['forecast'] === '59940.000000' &&
+        $ciRow($ciDec)['forecast'] === '110.000000',
+        'Each SOURCE aggregates its own BOM USE and SO demand for the same ERP and UNIT.');
+    $check($ci->rows($ciDec, '000-CI-MAT', null, null)->count() === 3 &&
+        $ci->materialOptions('LOCAL')->where('part_no_erp', '000-CI-MAT')->count() === 1 &&
+        $ci->materialOptions(null)->where('part_no_erp', '000-CI-MAT')->count() === 3,
+        'All-source results and material choices keep IMPORT/LOCAL and UNIT groups separate.');
+    $localPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'source' => 'LOCAL', 'q' => '000-CI-MAT']));
+    $allPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'source' => '', 'q' => '000-CI-MAT']));
+    $check($localPage->query('//*[@data-calculation-import-table]//tbody/tr')->length === 1 &&
+        $localPage->query('//select[@name="source"]/option[@selected and @value="LOCAL"]')->length === 1 &&
+        $allPage->query('//*[@data-calculation-import-table]//tbody/tr')->length === 3,
+        'The shared page supports LOCAL and all-source filters with distinct material rows.');
+    $check($localPage->query('//a[@data-input-opening-stock and contains(@href,"source=LOCAL")]')->length === 1 &&
+        $localPage->query('//a[contains(@href,"bom-conversion") and contains(@href,"source=LOCAL")]')->length === 1,
+        'Opening input and BOM Conversion links retain the selected SOURCE.');
+    $localForm = $ciXpath($http('GET', '/calculation-import/input-level', ['period' => $ciDec->id, 'source' => 'LOCAL']));
+    $check($localForm->query('//form[@data-import-level-form]//input[@name="source" and @value="LOCAL"]')->length === 1 &&
+        $localForm->query('//select[@name="material_key"]/option[@value="'.$localKey.'"]')->length === 1 &&
+        $localForm->query('//select[@name="material_key"]/option[@value="'.$ciKey.'"]')->length === 0,
+        'The LOCAL target form only offers LOCAL keys and carries SOURCE into its submission.');
+    $localEdit = $ciXpath($http('GET', '/calculation-import/'.$localKey.'/edit', ['period' => $ciDec->id, 'source' => 'LOCAL']));
+    $check($localEdit->query('//input[@name="source" and @value="LOCAL"]')->length === 1 &&
+        $localEdit->query('//input[@name="opening_stock"]')->length === 1,
+        'The LOCAL first-month form provides the same stock initialization workflow.');
+    $importOpening = $ciRow($ciDec)['input']->opening_stock;
+    $write = $http('POST', '/calculation-import', $ciPayload(['material_key' => $localKey, 'source' => 'LOCAL',
+        'opening_stock' => '100', 'target_level' => '2']));
+    $expectedLocal = $formula->calculate('100', '49950', '59940', '2', '25');
+    $check($write->getStatusCode() === 302 && str_contains($write->headers->get('Location', ''), 'source=LOCAL') &&
+        $localRow($ciDec)['plan'] === $expectedLocal['plan'] && $localRow($ciDec)['stock_end'] === $expectedLocal['stock_end'] &&
+        $localRow($ciJan)['opening_stock'] === $expectedLocal['stock_end'] &&
+        $ciRow($ciDec)['input']->opening_stock === $importOpening &&
+        $localRow($ciDec)['target_level'] === '2.000000' && $ciRow($ciDec)['target_level'] === '1.500000',
+        'LOCAL uses the same SNP-rounded calculation and rollover without changing IMPORT stock.');
+    $check($http('POST', '/calculation-import', $ciPayload(['source' => 'LOCAL', 'target_level' => '1']))->getStatusCode() === 422 &&
+        $http('POST', '/calculation-import', $ciPayload(['source' => 'IMPORT', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 422,
+        'A key from another SOURCE cannot be saved under the selected source filter.');
+    $allWrite = $http('POST', '/calculation-import', $ciPayload(['source' => '', 'material_key' => $localKey, 'target_level' => '1.5']));
+    $check($allWrite->getStatusCode() === 302 && str_contains($allWrite->headers->get('Location', ''), 'source='),
+        'Saving from the all-source view retains the explicit all-source filter.');
+    $localBook = $readCiExport(['period' => $ciDec->id, 'source' => 'LOCAL', 'q' => '000-CI-MAT'], 'ci-local-source');
+    $check($localBook->getActiveSheet()->getHighestRow() === 2 &&
+        $localBook->getActiveSheet()->getCell('AF1')->getValue() === 'SOURCE' &&
+        $localBook->getActiveSheet()->getCell('AF2')->getValue() === 'LOCAL',
+        'Excel follows the SOURCE filter and explicitly identifies each material source.');
+    $localBook->disconnectWorksheets();
+    $allBook = $readCiExport(['period' => $ciDec->id, 'source' => '', 'q' => '000-CI-MAT'], 'ci-all-source');
+    $check($allBook->getActiveSheet()->getHighestRow() === 4,
+        'All-source Excel preserves separate rows for identical ERP and UNIT in LOCAL and IMPORT.');
+    $allBook->disconnectWorksheets();
+
+    $a3Service = app(\App\Services\A3ReportService::class);
+    $localA3 = $a3Service->report($ciDec, 'LOCAL');
+    $importA3 = $a3Service->report($ciDec, 'IMPORT');
+    $localLine = $localA3['rows']->firstWhere('line.material_key', $localKey)['line'];
+    $importLine = $importA3['rows']->firstWhere('line.material_key', $ciKey)['line'];
+    $check($localLine->id !== $importLine->id && $localLine->forecast_usage === '49950.000000' &&
+        $importLine->forecast_usage === '110.000000',
+        'A3 keeps separate material lines and forecasts for identical ERP and UNIT from different sources.');
+    foreach ([[$localLine, 'LOCAL', '100'], [$importLine, 'IMPORT', '200']] as [$line, $lineSource, $beginning]) {
+        $report = $line->report->fresh();
+        $a3Service->saveMaterialSettings($report, ['revision' => $report->revision,
+            'planning_revision' => PlanningState::current()->revision, 'source' => $lineSource,
+            'line_id' => $line->id, 'beginning_stock' => $beginning, 'minimum_stock' => '0', 'maximum_stock' => null]);
+    }
+    $report = $localLine->report->fresh();
+    $localOut = $http('POST', '/a3-report/'.$report->id.'/daily-values', [
+        'revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
+        'source' => 'LOCAL', 'line_id' => $localLine->id,
+        'date' => $ciDec->month->copy()->startOfMonth()->nextWeekday()->format('Y-m-d'),
+        'type' => 'actual_out', 'quantity' => '30',
+    ]);
+    $check($localOut->getStatusCode() === 302 && str_contains($localOut->headers->get('Location', ''), 'source=LOCAL') &&
+        $localRow($ciDec)['actual_stock'] === '70.000000' &&
+        $localRow($ciDec)['actual_stock_level'] === bcdiv('70', '59940', 6) &&
+        $ciRow($ciDec)['actual_stock'] === '200.000000',
+        'A LOCAL issue changes only its actual level and preserves the LOCAL filter on redirect.');
+    $localA3Page = $ciXpath($http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => 'LOCAL']));
+    $allA3Page = $ciXpath($http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => '']));
+    $check($localA3Page->query('//tbody/tr[@data-material-source="LOCAL"]')->length > 0 &&
+        $localA3Page->query('//tbody/tr[@data-material-source="IMPORT"]')->length === 0 &&
+        $allA3Page->query('//tbody/tr[@data-material-source="LOCAL"]')->length > 0 &&
+        $allA3Page->query('//tbody/tr[@data-material-source="IMPORT"]')->length > 0,
+        'A3 supports SOURCE-specific and combined displays with a visible source on every material.');
+    $nextLocal = $a3Service->report($ciJan, 'LOCAL')['rows']->firstWhere('line.material_key', $localKey)['line'];
+    $nextImport = $a3Service->report($ciJan, 'IMPORT')['rows']->firstWhere('line.material_key', $ciKey)['line'];
+    $check($nextLocal->beginning_stock === '70.000000' && $nextImport->beginning_stock === '200.000000',
+        'Actual stock rollover stays separate for LOCAL and IMPORT.');
+    $report = $localLine->report->fresh();
+    $check($http('POST', '/a3-report/'.$report->id.'/daily-values', [
+        'revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
+        'source' => 'IMPORT', 'line_id' => $localLine->id,
+        'date' => $ciDec->month->copy()->startOfMonth()->nextWeekday()->format('Y-m-d'),
+        'type' => 'actual_out', 'quantity' => '10',
+    ])->getStatusCode() === 422 && $localRow($ciDec)['actual_stock'] === '70.000000',
+        'An A3 transaction cannot target a line belonging to another selected SOURCE.');
+    foreach (['/calculation-import', '/a3-report'] as $uri) {
+        $check($http('GET', $uri, ['source' => 'INVALID'])->getStatusCode() === 422,
+            'Invalid source filters are rejected: '.$uri);
+    }
+    auth()->guard('web')->setUser($viewer);
+    $check($http('GET', '/calculation-import', ['period' => $ciDec->id, 'source' => 'LOCAL'])->getStatusCode() === 200 &&
+        $http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => 'LOCAL'])->getStatusCode() === 200 &&
+        $http('POST', '/calculation-import', $ciPayload(['source' => 'LOCAL', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 403,
+        'LOCAL supports the same viewer and manager permissions as IMPORT.');
+} finally {
+    DB::rollBack();
+    \Carbon\CarbonImmutable::setTestNow($ciSourceClock);
+    auth()->guard('web')->setUser($user->fresh());
+}
 $staleCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
 $check($http('POST', '/calculation-import', $ciPayload(['target_level' => '2']))->getStatusCode() === 302 &&
     $http('POST', '/calculation-import', $staleCi)->getStatusCode() === 422 && $ciRow($ciDec)['input']->opening_stock === '50.000000',

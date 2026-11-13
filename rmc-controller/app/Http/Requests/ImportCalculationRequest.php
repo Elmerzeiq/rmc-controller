@@ -12,6 +12,7 @@ class ImportCalculationRequest extends BaseRequest
     public function rules(): array
     {
         return [
+            'source' => ['sometimes', 'nullable', 'string', 'in:IMPORT,LOCAL'],
             'period' => ['required', 'integer', 'exists:planning_periods,id'],
             'material_key' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
             'revision' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],

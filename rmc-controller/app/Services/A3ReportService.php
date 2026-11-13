@@ -21,9 +21,9 @@ class A3ReportService
         private AuditLogService $audit,
     ) {}
 
-    public function report(PlanningPeriod $period): array
+    public function report(PlanningPeriod $period, ?string $source = 'IMPORT'): array
     {
-        $sourceRows = $this->calculations->rows($period);
+        $sourceRows = $this->calculations->rows($period, null, null, $source);
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
         $report = DB::transaction(function () use ($sourceRows, $month, $monthDate) {
@@ -333,14 +333,14 @@ class A3ReportService
         return $locked;
     }
 
-    private function assertActiveLine(A3Report $report, int $lineId): A3ReportLine
+    private function assertActiveLine(A3Report $report, int $lineId, ?string $source = null): A3ReportLine
     {
         $line = $report->lines()->whereKey($lineId)->firstOrFail();
-        $active = $this->calculations->rows($this->reportPeriod($report))
+        $active = $this->calculations->rows($this->reportPeriod($report), null, null, $source)
             ->contains(fn ($row) => $row['material_key'] === $line->material_key);
         if (! $active) {
             throw ValidationException::withMessages([
-                'line_id' => 'Material tidak lagi tersedia pada BOM IMPORT aktif.',
+                'line_id' => 'Material tidak lagi tersedia pada BOM aktif untuk SOURCE yang dipilih.',
             ]);
         }
 
@@ -351,7 +351,7 @@ class A3ReportService
     {
         app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
             $report = $this->lockReport($report, $data);
-            $line = $this->assertActiveLine($report, (int) $data['line_id']);
+            $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);
             $before = $line->toArray();
             foreach (['minimum_stock', 'maximum_stock'] as $field) {
                 $line->{$field} = $this->decimal($data[$field] ?? null);
@@ -384,7 +384,7 @@ class A3ReportService
     {
         app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
             $report = $this->lockReport($report, $data);
-            $line = $this->assertActiveLine($report, (int) $data['line_id']);
+            $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);
             $date = CarbonImmutable::parse($data['date']);
             if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
                 throw ValidationException::withMessages([

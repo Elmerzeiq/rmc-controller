@@ -76,12 +76,12 @@ try {
     {
         public function __construct() {}
 
-        public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null): Collection
+        public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
         {
             return collect([[
                 'material_key' => hash('sha256', json_encode(['MAT-1', 'KG'], JSON_THROW_ON_ERROR)),
                 'part_no_erp' => 'MAT-1',
-                'unit' => 'KG',
+                'unit' => 'KG', 'source' => 'IMPORT',
                 'snp' => '1.000000',
                 'metadata' => ['part_name' => ['Material 1'], 'part_no_old' => ['OLD-1']],
                 'fg_count' => 2,

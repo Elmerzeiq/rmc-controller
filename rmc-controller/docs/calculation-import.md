@@ -1,8 +1,10 @@
-# Calculation Import
+# Calculation Material (IMPORT / LOCAL)
 
-Buka **Perencanaan → Calculation Import**, pilih **Bulan awal perhitungan**, lalu klik **Tampilkan**. Material berasal dari BOM Master aktif SOURCE IMPORT. Halaman tetap menampilkan material sebelum SO tersedia.
+Buka **Perencanaan → Calculation Material**, pilih **Bulan awal perhitungan**, lalu klik **Tampilkan**. Pilih filter **SOURCE: IMPORT, LOCAL, atau LOCAL & IMPORT**. Material berasal dari BOM Master aktif sesuai filter. Jika SOURCE tidak diberikan, halaman memakai IMPORT agar tautan lama tetap sesuai. Halaman tetap menampilkan material sebelum SO tersedia.
 
 Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai periode terakhir. Setiap bulan memiliki lima kolom: **PO**, **USE**, **ESTIMASI STOK END**, **LEVEL STOCK** (proyeksi), dan **LEVEL AKTUAL** (A3). Header dikelompokkan per bulan; geser tabel ke kanan untuk bulan berikutnya. Export Excel memuat kelompok yang sama dengan nama bulan pada setiap header.
+
+Filter SOURCE mengikuti pencarian, pagination, export, input stok awal, dan target. Rumus PO, USE, estimasi stok akhir, level proyeksi, dan level aktual sama untuk LOCAL dan IMPORT. Material dengan ERP dan UNIT yang sama tetapi SOURCE berbeda tetap memiliki stok, target, dan transaksi sendiri.
 
 ## Kolom
 
@@ -23,9 +25,12 @@ Tabel menampilkan seluruh bulan yang tersedia mulai bulan terpilih sampai period
 | ESTIMASI STOK END bulan | Stock end bulan sebelumnya + plan bulan ini − forecast bulan ini. Tabel membulatkan ke bilangan bulat; perhitungan dan export tetap presisi |
 | LEVEL STOCK bulan | Proyeksi stock end bulan ini ÷ forecast bulan kalender berikutnya. Tabel menampilkan dua angka desimal; perhitungan dan export tetap presisi |
 | LEVEL AKTUAL bulan | Saldo aktual A3 sampai tanggal acuan dibagi USE bulan kalender berikutnya. Saldo A3 = Beginning + Actual Receipt − Actual Out; Schedule Receipt tidak dihitung. Tabel dua desimal; export tetap presisi |
-| JUMLAH FG | FG unik dengan SO aktif yang memakai material pada bulan terpilih, sama dengan Akumulasi Material |
+| JUMLAH FG | FG unik dengan SO aktif yang memakai material pada SOURCE dan bulan terpilih, sama dengan Akumulasi Material |
+| SOURCE (export) | IMPORT atau LOCAL; pada tabel ditampilkan di bawah kode ERP |
 
-Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Pada kolom ESTIMASI STOK END bulan pertama setiap material terdapat tombol **Input stok awal**, atau **Ubah stok awal** jika sudah diisi. Tombol ini tidak ditampilkan pada bulan lanjutan.
+Pada form level, filter SOURCE dapat diganti untuk menampilkan pilihan ERP dari sumber yang sesuai. Tombol **Input level stok** berada di sebelah **Export Excel** dan hanya tampil untuk pengguna dengan izin kelola. Form berisi tiga pilihan/input: **Bulan**, **PART NO ERP**, dan **Level stok (bulan)**. Satuan ditampilkan pada pilihan ERP untuk membedakan kode yang sama. Simpan untuk memperbarui target material pada bulan tersebut. Pada kolom ESTIMASI STOK END bulan pertama setiap material terdapat tombol **Input stok awal**, atau **Ubah stok awal** jika sudah diisi. Tombol ini tidak ditampilkan pada bulan lanjutan.
+
+Kolom **PART NO ERP** memiliki ikon corong seperti BOM Conversion untuk mencari dan memilih beberapa kode ERP. Filter kolom berlaku pada baris di halaman yang sedang dibuka. Label SOURCE tidak menjadi bagian nilai filter; gunakan filter SOURCE untuk membedakan LOCAL dan IMPORT. Reset kolom atau reset semua kolom untuk menampilkan kembali baris halaman tersebut.
 
 Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat tabel digeser. Badge level stok berwarna hijau jika mencapai target, kuning jika di bawah target, dan abu-abu jika belum dapat dihitung.
 
@@ -57,7 +62,7 @@ Perhitungan menggunakan BCMath. Perkalian target mempertahankan dua belas desima
 
 ## Level aktual dari A3
 
-LEVEL AKTUAL membaca saldo A3 per material dan UNIT sampai hari ini dalam zona waktu aplikasi. Untuk bulan lampau, saldo dibatasi sampai akhir bulan tersebut. Bulan mendatang belum menampilkan level aktual; transaksi bertanggal mendatang belum mengurangi saldo hari ini.
+LEVEL AKTUAL membaca saldo A3 per material, UNIT, dan SOURCE sampai hari ini dalam zona waktu aplikasi. Untuk bulan lampau, saldo dibatasi sampai akhir bulan tersebut. Bulan mendatang belum menampilkan level aktual; transaksi bertanggal mendatang belum mengurangi saldo hari ini.
 
 Contoh: Beginning 1.000, Actual Receipt 200, dan Actual Out 500 menghasilkan saldo 700. Jika USE bulan berikutnya 1.000, level aktual tampil **0,70**. Schedule Receipt dan PO yang belum diterima tidak menambah saldo aktual.
 
@@ -65,7 +70,7 @@ Kolom aktual menampilkan saldo sumber dan tautan A3 beserta tanggal acuannya. Is
 
 ## Data kosong, pengelompokan, dan pencarian
 
-- Satu stok dan plan per PART NO ERP + UNIT. Seluruh FG dan supplier berkontribusi sesuai Akumulasi Material tanpa membuat salinan stok.
+- Satu stok dan plan per PART NO ERP + UNIT + SOURCE. Seluruh FG dan supplier berkontribusi sesuai Akumulasi Material tanpa membuat salinan stok.
 - Atribut supplier, customer part, spesifikasi, harga, atau kategori yang beragam ditampilkan bersama. Harga beragam diekspor sebagai teks; satu harga termasuk nol diekspor numerik.
 - SNP harus tunggal, bulat, dan positif pada seluruh komposisi BOM material/UNIT. SNP kosong, berbeda, nol, atau pecahan meminta perbaikan pada BOM sebelum plan dihitung.
 - Perhitungan berjalan berurutan sesuai bulan kalender, termasuk pergantian tahun. Setiap kelompok memakai stok akhir bulan sebelumnya dan target yang berlaku pada bulan tersebut. Override target pada bulan mendatang ikut dihitung tanpa mengubah bulan sebelumnya.
@@ -78,13 +83,13 @@ Kolom aktual menampilkan saldo sumber dan tautan A3 beserta tanggal acuannya. Is
 
 ## Penyimpanan dan migration
 
-Seluruh modul memakai database aplikasi yang sudah ada. Input Calculation Import disimpan pada tabel `import_calculation_inputs`, dibuat oleh migration `database/migrations/2026_11_06_000001_create_import_calculation_inputs.php`.
+Seluruh modul memakai database aplikasi yang sudah ada. Input perhitungan IMPORT maupun LOCAL disimpan pada tabel `import_calculation_inputs`, dibuat oleh migration `database/migrations/2026_11_06_000001_create_import_calculation_inputs.php`.
 
 ```powershell
 php artisan migrate
 ```
 
-Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision. Tidak ada stok atau target contoh. Forecast, jumlah FG, plan, stock end, dan stock level dihitung dari sumber terbaru, tanpa tabel hasil terpisah. Transaksi Actual Receipt dan Actual Out dicatat pada [A3 Report](a3-report.md).
+Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target level, dan revision. Identitas IMPORT yang sudah tersimpan dipertahankan. Identitas LOCAL menyertakan SOURCE agar tidak memakai saldo IMPORT; tabel dan kolom yang sudah ada tetap digunakan, tanpa migration tambahan. Tidak ada stok atau target contoh. Forecast, jumlah FG, plan, stock end, dan stock level dihitung dari sumber terbaru, tanpa tabel hasil terpisah. Transaksi Actual Receipt dan Actual Out dicatat pada [A3 Report](a3-report.md).
 
 Penulisan input dan audit memakai satu transaksi database serta named lock master. Revision input dan revision SO/BOM menolak form lama agar tidak menimpa data baru. Rollback migration menghapus tabel input; pengujian migrate–rollback–migrate memakai SQLite di memori.
 

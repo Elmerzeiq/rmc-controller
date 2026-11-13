@@ -20,9 +20,11 @@ class A3ReportController extends Controller
     {
         $request->validate([
             'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
+            'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        $source = $request->input('source', 'IMPORT');
         $periods = PlanningPeriod::orderBy('month')->get();
         $period = null;
         if ($request->filled('date_from')) {
@@ -54,7 +56,7 @@ class A3ReportController extends Controller
                     'date_from' => 'Pilih rentang tanggal berurutan yang masih berada dalam bulan laporan.',
                 ]);
             }
-            $data = $service->report($period);
+            $data = $service->report($period, $source);
             $data['dates'] = array_values(array_filter(
                 $data['dates'],
                 fn ($date) => $date->format('Y-m-d') >= $dateFrom && $date->format('Y-m-d') <= $dateTo,
@@ -68,7 +70,7 @@ class A3ReportController extends Controller
             ));
         }
 
-        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo'));
+        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source'));
     }
 
     public function saveMaterialSettings(
@@ -123,9 +125,9 @@ class A3ReportController extends Controller
 
     private function dateFilters(Request $request): array
     {
-        return array_filter(
+        return [...array_filter(
             $request->only(['date_from', 'date_to']),
             fn ($value) => $value !== null && $value !== '',
-        );
+        ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }
 }

@@ -28,7 +28,7 @@
             ['type' => 'actual_stock', 'label' => 'On Hand Stock'],
         ];
     @endphp
-    <x-page-header section="Perencanaan material" title="A3 Report" subtitle="Kontrol harian material IMPORT berdasarkan BOM aktif dan Calculation Import.">
+    <x-page-header section="Perencanaan material" title="A3 Report" subtitle="Kontrol harian material LOCAL dan IMPORT berdasarkan BOM aktif dan Calculation Material.">
         @can('import.manage')
             @if ($data)
                 <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#a3HolidayModal">
@@ -50,6 +50,15 @@
                 <input class="form-control" type="date" name="date_to" id="date_to" value="{{ $dateTo }}"
                     min="{{ $period?->month->startOfMonth()->format('Y-m-d') }}" max="{{ $period?->month->endOfMonth()->format('Y-m-d') }}"
                     @disabled(! $period) required />
+            </div>
+            <div>
+                <label class="form-label" for="source">SOURCE</label>
+                <select class="form-select" name="source" id="source">
+                    <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
+                    @foreach (['LOCAL', 'IMPORT'] as $value)
+                        <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
+                    @endforeach
+                </select>
             </div>
             <button class="btn btn-primary" type="submit" @disabled($periods->isEmpty())>
                 <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
@@ -76,7 +85,7 @@
         syncDateRange();
     </script>
     @if (! $period)
-        <x-alert type="info">Belum ada bulan forecast. Tambahkan atau impor data SO terlebih dahulu melalui Calculation Import.</x-alert>
+        <x-alert type="info">Belum ada bulan forecast. Tambahkan atau impor data SO terlebih dahulu melalui Calculation Material.</x-alert>
     @else
         <div class="ci-overview mb-4">
             <div class="ci-overview-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></div>
@@ -85,7 +94,7 @@
                 <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
                 <p>{{ $data['rows']->count() }} material · {{ count($data['dates']) }} tanggal ditampilkan · {{ $data['displayed_working_days'] }} hari kerja · Beginning Stock bulan berikutnya mengikuti Actual Stock akhir bulan ini.</p>
             </div>
-            <span class="ci-source-badge">BOM IMPORT AKTIF</span>
+            <span class="ci-source-badge">BOM {{ $source ?? 'LOCAL & IMPORT' }} AKTIF</span>
         </div>
         <div class="d-flex flex-wrap gap-3 align-items-center mb-3 a3-legend">
             <span><i class="a3-day-legend-swatch a3-day-legend-working" aria-hidden="true"></i>Biru: hari kerja</span>
@@ -103,6 +112,7 @@
                             @can('import.manage')
                                 <form method="POST" action="{{ route('a3-report.holidays.destroy', [$data['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}" class="d-inline">
                                     @csrf
+                        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                                     @method('DELETE')
                                     <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                                     <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
@@ -167,7 +177,7 @@
                                 @php
                                     $type = $control['type'];
                                 @endphp
-                                <tr @class(['a3-material-start' => $controlIndex === 0])>
+                                <tr @class(['a3-material-start' => $controlIndex === 0]) data-material-source="{{ $row['source']['source'] ?? 'IMPORT' }}">
                                     @if ($controlIndex === 0)
                                         <td rowspan="7" class="text-center">{{ $index + 1 }}</td>
                                         <td rowspan="7" class="a3-static-cell">
@@ -177,7 +187,7 @@
                                         <td rowspan="7" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
                                         <td rowspan="7" class="wrap a3-static-cell">
                                             {{ $line->part_name ?: '—' }}
-                                            <small class="d-block text-secondary">{{ $line->unit ?: 'Tanpa UNIT' }}</small>
+                                            <small class="d-block text-secondary">{{ $line->unit ?: 'Tanpa UNIT' }} · {{ $row['source']['source'] ?? 'IMPORT' }}</small>
                                             <small class="d-block text-secondary">Plan production: {{ $line->plan_production }} · Forecast usage: {{ $format($line->forecast_usage) }}</small>
                                         </td>
                                         <td rowspan="7" class="numeric a3-static-cell">{{ $format($line->snp) }}</td>
@@ -248,7 +258,7 @@
                         @empty
                             <tr>
                                 <td colspan="{{ 11 + count($data['dates']) }}" class="p-0">
-                                    <x-empty-state icon="box-seam" title="Belum ada material IMPORT aktif" message="Aktifkan material SOURCE IMPORT pada BOM untuk menampilkan A3 Report." />
+                                    <x-empty-state icon="box-seam" title="Belum ada material aktif sesuai SOURCE" message="Aktifkan material dengan SOURCE yang dipilih pada BOM untuk menampilkan A3 Report." />
                                 </td>
                             </tr>
                         @endforelse
@@ -261,6 +271,7 @@
                 <div class="modal-dialog modal-dialog-centered">
                     <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
+                        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <input type="hidden" name="line_id" />
@@ -289,6 +300,7 @@
                 <div class="modal-dialog modal-dialog-centered">
                     <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
+                        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <input type="hidden" name="line_id" />
@@ -316,6 +328,7 @@
                 <div class="modal-dialog modal-dialog-centered">
                     <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
                         @csrf
+                        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <div class="modal-header">

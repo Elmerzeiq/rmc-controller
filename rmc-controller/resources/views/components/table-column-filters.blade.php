@@ -1,3 +1,5 @@
+@props(['enabled' => true])
+@if ($enabled)
 <div data-column-filters>
     <div class="column-filter-toolbar" data-column-toolbar hidden>
         <div class="d-flex align-items-center gap-2">
@@ -460,3 +462,6 @@
         </script>
     @endpush
 @endonce
+@else
+    {{ $slot }}
+@endif

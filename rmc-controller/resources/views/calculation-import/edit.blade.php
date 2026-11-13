@@ -1,9 +1,9 @@
 @extends('layouts.app')
-@section('title', 'Input Calculation Import')
+@section('title', 'Input Calculation Material')
 @section('content')
     @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
-    <x-page-header section="Calculation Import" :title="$row['opening_editable'] ? 'Input stok awal dan level stok' : 'Edit level stok'" :subtitle="$row['part_no_erp'] . ' · ' . ($row['unit'] ?? 'Tanpa UNIT')">
-        <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp']]) }}">Kembali</a>
+    <x-page-header section="Calculation Material" :title="$row['opening_editable'] ? 'Input stok awal dan level stok' : 'Edit level stok'" :subtitle="$row['part_no_erp'] . ' · ' . ($row['unit'] ?? 'Tanpa UNIT') . ' · ' . $row['source']">
+        <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp'], 'source' => $source ?? '']) }}">Kembali</a>
     </x-page-header>
     <div class="panel-note mb-3">
         <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
@@ -21,6 +21,7 @@
     </div>
     <form method="POST" action="{{ route('calculation-import.store') }}" class="card">
         @csrf
+        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
         <input type="hidden" name="period" value="{{ $period->id }}" />
         <input type="hidden" name="material_key" value="{{ $row['material_key'] }}" />
         <input type="hidden" name="revision" value="{{ $revision }}" />
@@ -44,7 +45,7 @@
         </div>
         <div class="card-footer d-flex gap-2">
             <button class="btn btn-primary" type="submit">Simpan &amp; hitung</button>
-            <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp']]) }}">Batal</a>
+            <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp'], 'source' => $source ?? '']) }}">Batal</a>
         </div>
     </form>
 @endsection
