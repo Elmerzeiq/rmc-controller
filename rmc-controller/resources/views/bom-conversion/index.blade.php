@@ -35,6 +35,9 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('bom-conversion.index') }}">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
 
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
@@ -116,8 +119,8 @@
                 <span>Hasil konversi · {{ $planning->name }}</span>
                 <span class="small text-secondary">Kebutuhan material = qty SO × USE, lalu × RASIO NG jika terisi dan bukan nol</span>
             </div>
-            @if ($rows->count())
-                <x-table-column-filters>
+            @if ($rows->count() || $columnFilters)
+                <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
                     <x-table data-bom-conversion-table>
                         <thead>
                             <tr>

@@ -24,7 +24,14 @@ class BomController extends Controller
             'source' => 'nullable|in:LOCAL,IMPORT',
             'q' => 'nullable|string|max:255',
             'active' => 'nullable|in:0,1',
+            'filters' => 'nullable|json|max:60000',
         ]);
+        $columnFilters = json_decode($request->input('filters') ?? '{}', true);
+        validator(['columns' => $columnFilters], [
+            'columns' => 'array:'.implode(',', array_values(ExcelHeaderMapper::BOM)),
+            'columns.*' => 'array|max:1000',
+            'columns.*.*' => 'string|max:1000',
+        ])->validate();
         ['planning' => $planning] = $this->soValidationContext($request);
         $master = app(BomMasterService::class);
         $masterRevision = $master->revision();
@@ -36,6 +43,26 @@ class BomController extends Controller
         }
         if ($request->filled('source')) {
             $query->source($request->source);
+        }
+        $baseQuery = clone $query;
+        foreach ($columnFilters as $field => $values) {
+            if ($field === 'validasi_so') {
+                $validated = $master->withSoValidation(
+                    (clone $query)->select('part_no_fg_erp')->distinct()->get(), $planning,
+                );
+                $query->whereIn('part_no_fg_erp', $validated->whereIn('validasi_so', $values)->pluck('part_no_fg_erp'));
+
+                continue;
+            }
+            $query->where(function ($filter) use ($field, $values) {
+                $filter->whereIn($field, array_values(array_filter($values, fn ($value) => $value !== '')));
+                if (in_array('', $values, true)) {
+                    $filter->orWhereNull($field);
+                    if (! in_array($field, ['price', 'snp', 'use', 'rasio_ng', 'ukuran_material'], true)) {
+                        $filter->orWhere($field, '');
+                    }
+                }
+            });
         }
         if ($request->boolean('export')) {
             return $exports->download(
@@ -50,7 +77,28 @@ class BomController extends Controller
 
         $records->setCollection($master->withSoValidation($records->getCollection(), $planning));
 
-        return view('master.bom.index', compact('records', 'masterRevision', 'planning'));
+        $columnOptions = [];
+        foreach (ExcelHeaderMapper::BOM as $field) {
+            $values = $field === 'validasi_so'
+                ? collect(['OK', 'CEK'])
+                : (clone $baseQuery)->select($field)->distinct()->get()->map(fn ($item) => $item->$field);
+            $columnOptions[] = [
+                'field' => $field,
+                'options' => $values->map(function ($value) use ($field) {
+                    $label = match (true) {
+                        $value === null || $value === '' => '(Kosong)',
+                        $field === 'price' => 'Rp '.BomMaster::formatPrice((string) $value),
+                        $field === 'use' => BomMaster::formatUse((string) $value),
+                        in_array($field, ['snp', 'ukuran_material'], true) => number_format((float) $value, 0, ',', '.'),
+                        default => (string) $value,
+                    };
+
+                    return ['value' => (string) ($value ?? ''), 'label' => $label];
+                })->unique('value', true)->values()->all(),
+            ];
+        }
+
+        return view('master.bom.index', compact('records', 'masterRevision', 'planning', 'columnOptions', 'columnFilters'));
     }
 
     public function create()

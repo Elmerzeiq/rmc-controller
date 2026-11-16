@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\AuditLog;
+use App\Models\BomMaster;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
@@ -253,6 +254,145 @@ try {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Populated page renders without cycles: '.$uri);
     }
+    // Column filters must include rows outside the current 15-row page.
+    DB::beginTransaction();
+    try {
+        for ($i = 1; $i <= 32; $i++) {
+            BomMaster::create([
+                'part_no_fg_erp' => sprintf('FILTER-%02d', $i),
+                'part_no_erp' => sprintf('FILTER-MAT-%02d', $i),
+                'part_name' => 'Filter fixture',
+                'source' => $i === 32 ? 'IMPORT' : 'LOCAL',
+                'supplier_raw' => $i === 31 ? 'OTHER' : 'GLOBAL-SUP',
+                'use' => '1.25', 'price' => $i === 32 ? null : 1250,
+                'import_batch_id' => $bom->import_batch_id,
+            ]);
+        }
+        $filteredPage = function (array $filters = [], array $extra = []) use ($http, $check) {
+            $response = $http('GET', '/bom', [
+                'q' => 'Filter fixture', 'filters' => json_encode($filters), ...$extra,
+            ]);
+            $check($response->getStatusCode() === 200, 'Global BOM filters render successfully: '.substr($response->getContent(), 0, 200));
+
+            return $response->original->getData();
+        };
+        $data = $filteredPage();
+        $check($data['records']->total() === 32 && $data['records']->count() === 15, 'BOM keeps pagination across all matching records.');
+        $materialOptions = collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
+        $check(in_array('FILTER-MAT-32', array_column($materialOptions, 'value'), true), 'Column choices include values from later pages.');
+        $data = $filteredPage(['part_no_erp' => ['FILTER-MAT-32']]);
+        $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'A value on page three is found by the global filter.');
+        $data = $filteredPage(['supplier_raw' => ['GLOBAL-SUP']], ['page' => 2]);
+        $check($data['records']->total() === 31 && $data['records']->count() === 15 &&
+            str_contains($data['records']->nextPageUrl(), 'filters='), 'Filtered pagination retains the filter and total.');
+        $data = $filteredPage(['supplier_raw' => ['GLOBAL-SUP'], 'price' => ['']], ['source' => 'IMPORT']);
+        $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'Column filters combine with source and blank values.');
+        $data = $filteredPage(['price' => ['1250.000000'], 'use' => ['1.250000']]);
+        $check($data['records']->total() === 31, 'Numeric filter values use exact underlying decimals.');
+        $data = $filteredPage(['part_no_erp' => []]);
+        $check($data['records']->total() === 0, 'Deselecting every value returns zero records.');
+        $check(str_contains($http('GET', '/bom', ['q' => 'Filter fixture', 'filters' => '{"part_no_erp":[]}'])->getContent(), 'data-column-server'), 'Zero results retain the filter controls for reset.');
+        $data = $filteredPage(['validasi_so' => ['CEK']]);
+        $check($data['records']->total() === 32, 'SO filter uses computed validation rather than the stored column.');
+        $soFiltered = $http('GET', '/bom', ['filters' => '{"validasi_so":["OK"]}']);
+        $check($soFiltered->getStatusCode() === 200 && $soFiltered->original->getData()['records']->getCollection()->every(fn ($item) => $item->validasi_so === 'OK') &&
+            $soFiltered->original->getData()['records']->total() > 0, 'SO OK filter matches active committed SO.');
+
+        $export = $http('GET', '/bom', ['q' => 'Filter fixture', 'filters' => '{"supplier_raw":["GLOBAL-SUP"]}', 'export' => 1, 'page' => 2]);
+        $check($export->getStatusCode() === 200, 'Filtered BOM export succeeds.');
+        ob_start();
+        $export->sendContent();
+        $binary = ob_get_clean();
+        $exportPath = $temp.'/bom-filter-export.xlsx';
+        file_put_contents($exportPath, $binary);
+        $book = IOFactory::load($exportPath);
+        $check($book->getActiveSheet()->getHighestDataRow() === 32, 'Export includes every filtered row across all pages.');
+        $book->disconnectWorksheets();
+
+        foreach (['{"id":["1"]}', '{"part_no_erp":"invalid"}', 'null', '123'] as $invalidFilters) {
+            $check($http('GET', '/bom', ['filters' => $invalidFilters])->getStatusCode() === 422, 'Invalid filter structure or column names are rejected.');
+        }
+    } finally {
+        DB::rollBack();
+    }
+
+    // Report column filtering must happen after conversion/accumulation and before pagination.
+    DB::beginTransaction();
+    try {
+        for ($i = 1; $i <= 45; $i++) {
+            BomMaster::create([
+                'part_no_fg_erp' => 'FG-A', 'part_no_erp' => sprintf('REPORT-MAT-%02d', $i),
+                'part_name' => 'Report filter fixture', 'source' => $i === 45 ? 'IMPORT' : 'LOCAL',
+                'supplier_raw' => 'REPORT-SUP', 'use' => (string) ($i * 2), 'unit' => $i === 44 ? null : 'PCS',
+                'price' => '1250.25', 'import_batch_id' => $bom->import_batch_id,
+            ]);
+        }
+        // Another supplier contributes to the same accumulated material.
+        BomMaster::create([
+            'part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'REPORT-MAT-45', 'source' => 'IMPORT',
+            'supplier_raw' => 'REPORT-SUP-2', 'use' => '0.5', 'unit' => 'PCS',
+            'import_batch_id' => $bom->import_batch_id,
+        ]);
+        $reportPage = function ($uri, array $filters = [], array $extra = []) use ($http, $check) {
+            $response = $http('GET', $uri, ['q' => 'REPORT-MAT-', 'filters' => json_encode($filters), ...$extra]);
+            $check($response->getStatusCode() === 200, 'Global report filter renders: '.$uri.' '.substr($response->getContent(), 0, 200));
+
+            return $response->original->getData();
+        };
+        foreach (['/bom-conversion' => 46, '/material-accumulation' => 45] as $uri => $total) {
+            $data = $reportPage($uri);
+            $check($data['rows']->total() === $total && $data['rows']->count() === 20, 'Report retains 20-row pagination: '.$uri);
+            $choices = collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
+            $check(in_array('REPORT-MAT-45', array_column($choices, 'value'), true), 'Filter choices cover page three: '.$uri);
+            $data = $reportPage($uri, ['part_no_erp' => ['REPORT-MAT-45']]);
+            $check($data['rows']->total() === ($uri === '/bom-conversion' ? 2 : 1), 'Global material filter reaches page three: '.$uri);
+            $data = $reportPage($uri, ['source' => ['LOCAL']], ['page' => 2]);
+            $check($data['rows']->total() === 44 && $data['rows']->count() === 20 &&
+                str_contains($data['rows']->nextPageUrl(), 'filters='), 'Report pagination retains column filters: '.$uri);
+            $data = $reportPage($uri, ['unit' => ['']], ['source' => 'LOCAL', 'period' => $dec->id]);
+            $check($data['rows']->total() === 1, 'Blank filter combines with source and forecast period: '.$uri);
+            $data = $reportPage($uri, ['part_no_erp' => []]);
+            $check($data['rows']->total() === 0 && $data['summary'][$uri === '/bom-conversion' ? 'materials' : 'groups'] === 0,
+                'Empty selection also clears report summary: '.$uri);
+            $emptyPage = $http('GET', $uri, ['q' => 'REPORT-MAT-', 'filters' => '{"part_no_erp":[]}']);
+            $check(str_contains($emptyPage->getContent(), 'data-column-server'), 'Zero results retain reset controls: '.$uri);
+
+            $monthField = 'month_'.$dec->id;
+            $data = $reportPage($uri, [$monthField => ['1.320']], ['period' => $dec->id]);
+            $check($data['rows']->total() === 1, 'Monthly column filter uses displayed values from all rows: '.$uri);
+            $row = $data['rows']->first();
+            $check(($uri === '/bom-conversion' ? $row['bom']->part_no_erp : $row['part_no_erp']) === 'REPORT-MAT-44',
+                'Monthly filter finds the correct material on a later page: '.$uri);
+            $data = $reportPage($uri, [$monthField => ['0']], ['period' => $jan->id]);
+            $check($data['rows']->total() === $total && ! array_key_exists($monthField, $data['columnFilters']),
+                'Changing the forecast month clears filters for hidden month columns: '.$uri);
+
+            $export = $http('GET', $uri, [
+                'q' => 'REPORT-MAT-', 'filters' => '{"source":["LOCAL"]}', 'export' => 1, 'page' => 2, 'period' => $dec->id,
+            ]);
+            $check($export->getStatusCode() === 200, 'Filtered report export succeeds: '.$uri);
+            ob_start();
+            $export->sendContent();
+            $binary = ob_get_clean();
+            $exportPath = $temp.'/report-filter-export.xlsx';
+            file_put_contents($exportPath, $binary);
+            $book = IOFactory::load($exportPath);
+            $check($book->getActiveSheet()->getHighestDataRow() === 45, 'Report export includes all 44 filtered rows: '.$uri);
+            $book->disconnectWorksheets();
+            foreach (['{"id":["1"]}', '{"month_999999":["0"]}', '{"part_no_erp":"invalid"}', '{"part_no_erp":{"bad":"REPORT-MAT-45"}}', 'null'] as $invalidFilters) {
+                $check($http('GET', $uri, ['filters' => $invalidFilters])->getStatusCode() === 422, 'Invalid report filters are rejected: '.$uri);
+            }
+        }
+        $data = $reportPage('/material-accumulation', ['month_'.$dec->id => ['1.358']], ['period' => $dec->id]);
+        $check($data['rows']->total() === 1 && $data['rows']->first()['part_no_erp'] === 'REPORT-MAT-45' &&
+            $data['rows']->first()['months'][$dec->id] === '1357.500000' && $data['summary']['bom_rows'] === 2,
+            'Accumulation filters the complete sum from both suppliers without changing precision.');
+        $data = $reportPage('/bom-conversion', ['price' => ['Rp 1.250,25']]);
+        $check($data['rows']->total() === 45, 'Conversion price filters match the displayed Rupiah format.');
+    } finally {
+        DB::rollBack();
+    }
+
     $editModePage = $http('GET', '/sales-orders/'.$saved->id.'/edit', ['base_month' => '2027-06', 'end_month' => '2027-06', 'mode' => 'continue']);
     $check($editModePage->getStatusCode() === 200 && str_contains($editModePage->getContent(), 'name="mode" value="continue"'), 'Edit form carries the selected mode into the preview payload.');
     $check($http('GET', '/sales-orders/'.$saved->id.'/edit', ['mode' => 'new'])->getStatusCode() === 422, 'Edit rejects the removed new-cycle mode.');

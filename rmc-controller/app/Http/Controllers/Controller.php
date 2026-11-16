@@ -2,7 +2,46 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\Request;
+
 abstract class Controller
 {
-    //
+    protected function filterTableColumns(
+        Request $request,
+        iterable $rows,
+        array $columns,
+        callable $key,
+        array $allowedFields = [],
+    ): array {
+        $request->validate(['filters' => 'nullable|json|max:60000']);
+        $filters = json_decode($request->input('filters') ?? '{}', true);
+        validator(['columns' => $filters], [
+            'columns' => 'array:'.implode(',', [...array_keys($columns), ...$allowedFields]),
+            'columns.*' => 'array|list|max:1000',
+            'columns.*.*' => 'string|max:1000',
+        ])->validate();
+        // A month hidden by the forecast selector no longer filters the table.
+        $columnFilters = array_intersect_key($filters, $columns);
+        $options = array_fill_keys(array_keys($columns), []);
+        $matchingKeys = [];
+        foreach ($rows as $index => $row) {
+            $matches = true;
+            foreach ($columns as $field => $valueFor) {
+                $value = (string) ($valueFor($row) ?? '');
+                $options[$field][$value] = ['value' => $value, 'label' => $value === '' ? '(Kosong)' : $value];
+                if (array_key_exists($field, $columnFilters) && ! in_array($value, $columnFilters[$field], true)) {
+                    $matches = false;
+                }
+            }
+            if ($matches) {
+                $matchingKeys[] = $key($row, $index);
+            }
+        }
+        $columnOptions = [];
+        foreach ($options as $field => $values) {
+            $columnOptions[] = ['field' => $field, 'options' => array_values($values)];
+        }
+
+        return compact('columnFilters', 'columnOptions', 'matchingKeys');
+    }
 }

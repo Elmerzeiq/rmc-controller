@@ -25,6 +25,9 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('material-accumulation.index') }}">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
 
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
@@ -110,8 +113,8 @@
                 <span>Total kebutuhan material · {{ $planning->name }}</span>
                 <span class="small text-secondary">Akumulasi per PART NO ERP, SOURCE, dan UNIT</span>
             </div>
-            @if ($rows->count())
-                <x-table-column-filters>
+            @if ($rows->count() || $columnFilters)
+                <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
                     <x-table data-material-accumulation-table>
                         <thead>
                             <tr>

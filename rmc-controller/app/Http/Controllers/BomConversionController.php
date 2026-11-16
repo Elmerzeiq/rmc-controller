@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BomMaster;
 use App\Models\PlanningState;
 use App\Services\BomConversionService;
 use App\Services\ExcelHeaderMapper;
+use App\Services\ImportCalculationFormula;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -35,6 +37,35 @@ class BomConversionController extends Controller
         $source = $data['source'] ?? null;
         $bomFields = ExcelHeaderMapper::BOM;
         $query = $planning ? $conversion->items($planning, $periodIds, $source, $data['q'] ?? null) : null;
+        $columns = [];
+        foreach ($bomFields as $field) {
+            $columns[$field] = function ($row) use ($field) {
+                $value = $row['bom']->$field;
+
+                return match (true) {
+                    $value === null => null,
+                    $field === 'price' => 'Rp '.BomMaster::formatPrice($value),
+                    $field === 'use' => BomMaster::formatUse($value),
+                    $field === 'snp' => number_format((float) $value, 0, ',', '.'),
+                    $field === 'rasio_ng' => number_format((float) $value, 2, ',', '.'),
+                    default => (string) $value,
+                };
+            };
+        }
+        foreach ($selectedPeriods as $period) {
+            $columns['month_'.$period->id] = fn ($row) => $row['months'][$period->id]['requirement'] === null
+                ? null : ImportCalculationFormula::formatInteger($row['months'][$period->id]['requirement']);
+        }
+        $filterRows = $query && (! $request->boolean('export') || $request->filled('filters'))
+            ? $conversion->all(clone $query, $planning, $periodIds) : [];
+        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
+            $this->filterTableColumns(
+                $request, $filterRows, $columns, fn ($row) => $row['bom']->id,
+                $periods->map(fn ($period) => 'month_'.$period->id)->all(),
+            );
+        if ($query && $columnFilters) {
+            $query->whereIntegerInRaw('bom.id', $matchingKeys);
+        }
         if ($request->boolean('export')) {
             abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
@@ -84,6 +115,8 @@ class BomConversionController extends Controller
                 'rows',
                 'coverage',
                 'bomFields',
+                'columnOptions',
+                'columnFilters',
             ),
         );
     }

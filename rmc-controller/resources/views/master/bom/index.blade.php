@@ -21,6 +21,9 @@
     </x-page-header>
     <div class="card">
         <form method="GET" class="filter-bar">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
 
             <div>
                 <label class="form-label" for="source">SOURCE</label>
@@ -50,8 +53,8 @@
             </div>
             <button class="btn btn-primary" type="submit">Terapkan</button>
         </form>
-        @if ($records->count())
-            <x-table-column-filters>
+        @if ($records->count() || $columnFilters)
+            <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $records->total()]">
                 <x-table data-bom-master-table>
                     <thead>
                         <tr>

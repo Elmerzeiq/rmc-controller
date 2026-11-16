@@ -1,12 +1,15 @@
-@props(['enabled' => true])
+@props(['enabled' => true, 'server' => null])
 @if ($enabled)
 <div data-column-filters>
+    @if ($server !== null)
+        <script type="application/json" data-column-server>@json($server)</script>
+    @endif
     <div class="column-filter-toolbar" data-column-toolbar hidden>
         <div class="d-flex align-items-center gap-2">
             <span class="column-filter-symbol"><i class="bi bi-funnel" aria-hidden="true"></i></span>
             <div>
                 <div class="fw-semibold" data-column-status role="status" aria-live="polite"></div>
-                <div class="text-secondary">Filter kolom berlaku pada halaman ini.</div>
+                <div class="text-secondary">{{ $server !== null ? 'Filter kolom berlaku pada seluruh data dan export.' : 'Filter kolom berlaku pada halaman ini.' }}</div>
             </div>
         </div>
         <button class="btn btn-light btn-sm" type="button" data-column-reset-all disabled>
@@ -18,7 +21,7 @@
     <div class="column-filter-empty" data-column-empty role="status" hidden>
         <i class="bi bi-search" aria-hidden="true"></i>
         <strong>Tidak ada baris yang cocok</strong>
-        <span>Ubah pilihan filter atau reset semua kolom untuk melihat kembali data halaman ini.</span>
+        <span>Ubah pilihan filter atau reset semua kolom untuk melihat kembali data.</span>
     </div>
     <div class="column-filter-popover" data-column-popover role="dialog" aria-label="Filter kolom" hidden>
         <div class="column-filter-heading">
@@ -49,6 +52,9 @@
         <div class="column-filter-footer">
             <span class="text-secondary" data-column-value-count></span>
             <button class="btn btn-light btn-sm" type="button" data-column-reset>Reset kolom</button>
+            @if ($server !== null)
+                <button class="btn btn-primary btn-sm" type="button" data-column-apply>Terapkan</button>
+            @endif
         </div>
     </div>
 </div>
@@ -243,6 +249,8 @@
                             clean(cell.querySelector('[data-column-value]')?.textContent ?? cell.textContent),
                         ),
                     }));
+                    const serverConfig = root.querySelector('[data-column-server]');
+                    const server = serverConfig ? JSON.parse(serverConfig.textContent) : null;
                     const headers = Array.from(table.tHead.rows[0].cells);
                     const states = new Map();
                     const toolbar = root.querySelector('[data-column-toolbar]');
@@ -269,7 +277,7 @@
 
                     function applyFilters() {
                         let visible = 0;
-                        rows.forEach((row) => {
+                        if (!server) rows.forEach((row) => {
                             const matches = Array.from(states.values()).every((state) => {
                                 const value = row.values[state.index];
                                 return normalize(value).includes(normalize(state.query)) &&
@@ -287,14 +295,38 @@
                             state.button.setAttribute('aria-label', 'Filter ' + state.label + (filtered ? ', aktif' : ''));
                             state.button.title = 'Filter ' + state.label + (filtered ? ' (aktif)' : '');
                         });
-                        status.textContent = visible + ' dari ' + rows.length + ' baris' +
-                            (count ? ' \u00b7 ' + count + ' kolom difilter' : ' di halaman ini');
+                        status.textContent = server
+                            ? server.total + ' baris di seluruh halaman' + (count ? ' \u00b7 ' + count + ' kolom difilter' : '')
+                            : visible + ' dari ' + rows.length + ' baris' +
+                                (count ? ' \u00b7 ' + count + ' kolom difilter' : ' di halaman ini');
                         resetAll.disabled = count === 0;
-                        empty.hidden = visible > 0;
+                        empty.hidden = server ? rows.length > 0 : visible > 0;
+                    }
+
+                    function submitServerFilters() {
+                        const filters = {};
+                        states.forEach((state) => {
+                            if (!active(state)) return;
+                            const values = state.values.filter((value) =>
+                                normalize(state.labels.get(value)).includes(normalize(state.query)) &&
+                                (state.selected === null || state.selected.has(value)),
+                            );
+                            if (values.length !== state.values.length || state.selected !== null) {
+                                filters[state.field] = values;
+                            }
+                        });
+                        const url = new URL(window.location.href);
+                        url.searchParams.delete('page');
+                        url.searchParams.delete('export');
+                        if (Object.keys(filters).length) url.searchParams.set('filters', JSON.stringify(filters));
+                        else url.searchParams.delete('filters');
+                        window.location.assign(url.toString());
                     }
 
                     function matchingValues() {
-                        return current.values.filter((value) => normalize(value).includes(normalize(current.query)));
+                        return current.values.filter((value) =>
+                            normalize(current.labels.get(value)).includes(normalize(current.query)),
+                        );
                     }
 
                     function syncSelection() {
@@ -304,7 +336,7 @@
                         all.indeterminate = checked > 0 && checked < values.length;
                         all.disabled = values.length === 0;
                         resetColumn.disabled = !active(current);
-                        valueCount.textContent = values.length + ' nilai pada halaman ini';
+                        valueCount.textContent = values.length + (server ? ' nilai di seluruh data' : ' nilai pada halaman ini');
                     }
 
                     function renderOptions() {
@@ -318,7 +350,7 @@
                             checkbox.className = 'form-check-input';
                             checkbox.checked = current.selected === null || current.selected.has(value);
                             const text = document.createElement('span');
-                            text.textContent = value || '(Kosong)';
+                            text.textContent = current.labels.get(value) || '(Kosong)';
                             label.append(checkbox, text);
                             checkbox.addEventListener('change', () => {
                                 if (current.selected === null) current.selected = new Set(current.values);
@@ -376,11 +408,18 @@
                         content.className = 'column-filter-header';
                         content.append(...Array.from(header.childNodes), button);
                         header.append(content);
+                        const column = server?.columns[index];
+                        const labels = new Map(column
+                            ? column.options.map((option) => [option.value, option.label])
+                            : rows.map((row) => [row.values[index], row.values[index]]));
+                        const selected = column ? server.filters[column.field] : null;
                         const state = {
                             index, header, button, label,
-                            values: Array.from(new Set(rows.map((row) => row.values[index]))).sort(collator.compare),
+                            field: column?.field,
+                            labels,
+                            values: Array.from(labels.keys()).sort((a, b) => collator.compare(labels.get(a), labels.get(b))),
                             query: '',
-                            selected: null,
+                            selected: Array.isArray(selected) ? new Set(selected) : null,
                         };
                         states.set(index, state);
                         button.addEventListener('click', () => {
@@ -408,9 +447,11 @@
                     search.addEventListener('keydown', (event) => {
                         if (event.key === 'Enter') {
                             event.preventDefault();
-                            closeMenu(true);
+                            if (server) submitServerFilters();
+                            else closeMenu(true);
                         }
                     });
+                    menu.querySelector('[data-column-apply]')?.addEventListener('click', submitServerFilters);
                     all.addEventListener('change', () => {
                         const checked = all.checked;
                         if (current.selected === null) current.selected = new Set(current.values);
@@ -426,6 +467,7 @@
                         current.query = '';
                         current.selected = null;
                         search.value = '';
+                        if (server) return submitServerFilters();
                         applyFilters();
                         renderOptions();
                         positionMenu();
@@ -437,6 +479,7 @@
                             state.query = '';
                             state.selected = null;
                         });
+                        if (server) return submitServerFilters();
                         applyFilters();
                     });
                     menu.querySelector('[data-column-close]').addEventListener('click', () => closeMenu(true));

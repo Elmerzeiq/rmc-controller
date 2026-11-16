@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PlanningState;
 use App\Services\BomConversionService;
+use App\Services\ImportCalculationFormula;
 use App\Services\MaterialAccumulationService;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
@@ -38,6 +39,25 @@ class MaterialAccumulationController extends Controller
         $periodIds = $selectedPeriods->pluck('id')->all();
         $source = $data['source'] ?? null;
         $allRows = $planning ? $accumulation->rows($planning, $periodIds, $source, $data['q'] ?? null) : collect();
+
+        $columns = [
+            'part_no_erp' => fn ($row) => $row['part_no_erp'],
+            'source' => fn ($row) => $row['source'],
+            'unit' => fn ($row) => $row['unit'],
+            'fg_count' => fn ($row) => number_format($row['fg_count']),
+        ];
+        foreach ($selectedPeriods as $period) {
+            $columns['month_'.$period->id] = fn ($row) => $row['months'][$period->id] === null
+                ? null : ImportCalculationFormula::formatInteger($row['months'][$period->id]);
+        }
+        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
+            $this->filterTableColumns(
+                $request, $allRows, $columns, fn ($row, $index) => $index,
+                $periods->map(fn ($period) => 'month_'.$period->id)->all(),
+            );
+        if ($columnFilters) {
+            $allRows = $allRows->only($matchingKeys)->values();
+        }
 
         if ($request->boolean('export')) {
             abort_unless($planning, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
@@ -83,7 +103,7 @@ class MaterialAccumulationController extends Controller
             : ['unmatched' => collect(), 'missing_period_ids' => []];
 
         return view('material-accumulation.index', compact(
-            'planning', 'periods', 'selectedPeriods', 'source', 'summary', 'rows', 'coverage',
+            'planning', 'periods', 'selectedPeriods', 'source', 'summary', 'rows', 'coverage', 'columnOptions', 'columnFilters',
         ));
     }
 }
