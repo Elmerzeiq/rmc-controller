@@ -15,10 +15,15 @@ class MaterialAccumulationService
         array $periodIds,
         ?string $source = null,
         ?string $search = null,
+        ?array $materialCodes = null,
     ): Collection {
         $query = $this->conversion->items($planning, $periodIds, $source);
         if ($search !== null && $search !== '') {
             $query->whereLike('bom.part_no_erp', '%'.$search.'%');
+        }
+
+        if ($materialCodes !== null) {
+            $query->whereIn('bom.part_no_erp', $materialCodes);
         }
 
         $groups = [];
@@ -31,6 +36,7 @@ class MaterialAccumulationService
                 'source' => $bom->source,
                 'unit' => $bom->unit,
                 'fg_codes' => [],
+                'period_fg_codes' => [],
                 'bom_rows' => 0,
                 'months' => array_fill_keys($periodIds, null),
             ];
@@ -39,6 +45,7 @@ class MaterialAccumulationService
             foreach ($periodIds as $periodId) {
                 $requirement = $row['months'][$periodId]['requirement'];
                 if ($requirement !== null) {
+                    $groups[$key]['period_fg_codes'][$periodId][$bom->part_no_fg_erp] = true;
                     $groups[$key]['months'][$periodId] = bcadd(
                         $groups[$key]['months'][$periodId] ?? '0',
                         $requirement,
@@ -50,7 +57,8 @@ class MaterialAccumulationService
 
         return collect($groups)->map(function (array $row) {
             $row['fg_count'] = count($row['fg_codes']);
-            unset($row['fg_codes']);
+            $row['fg_counts'] = array_map('count', $row['period_fg_codes']);
+            unset($row['fg_codes'], $row['period_fg_codes']);
 
             return $row;
         })->sort(fn ($a, $b) => strcmp($a['part_no_erp'], $b['part_no_erp'])

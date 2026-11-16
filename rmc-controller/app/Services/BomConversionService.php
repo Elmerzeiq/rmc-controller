@@ -89,7 +89,7 @@ class BomConversionService
             ->orderBy('bom.id');
     }
 
-    public function convert(iterable $items, PlanningState $planning, array $periodIds): Collection
+    public function convert(iterable $items, PlanningState $planning, array $periodIds, ?array $quantities = null): Collection
     {
         $items = collect($items);
         if ($items->isEmpty()) {
@@ -99,20 +99,7 @@ class BomConversionService
             ->get()
             ->keyBy('id');
         $bom = app(BomMasterService::class)->withSoValidation($bom, $planning);
-        $orders = $this->orders($planning, $periodIds)
-            ->whereIn('so.erp_no', $bom->pluck('part_no_fg_erp')->unique())
-            ->select('so.id');
-        $demand = SalesOrderQuantity::current()
-            ->whereIn('planning_period_id', $periodIds)
-            ->whereIn('sales_order_row_id', $orders)
-            ->with('row:id,erp_no')
-            ->get();
-        $quantities = [];
-        foreach ($demand as $value) {
-            $code = $value->row->erp_no;
-            $periodId = $value->planning_period_id;
-            $quantities[$code][$periodId] = bcadd($quantities[$code][$periodId] ?? '0', $value->quantity, 6);
-        }
+        $quantities ??= $this->quantities($periodIds, $bom->pluck('part_no_fg_erp')->unique());
 
         return $items->map(function ($entry) use ($bom, $quantities, $periodIds) {
             $item = $bom->get($entry->bom_id);
@@ -154,10 +141,35 @@ class BomConversionService
             : bcmul($requirement, $rasioNg, 6);
     }
 
+    private function quantities(array $periodIds, array|Collection|Builder $codes): array
+    {
+        if ($periodIds === []) {
+            return [];
+        }
+        $totals = [];
+        // Read each active SO quantity once; retain decimal casts and BCMath precision.
+        $demand = SalesOrderQuantity::current()
+            ->join('sales_order_rows as so', 'so.id', '=', 'sales_order_quantities.sales_order_row_id')
+            ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
+            ->where('batch.type', 'SO')->whereNotNull('batch.committed_at')
+            ->whereIn('so.erp_no', $codes)
+            ->whereIn('sales_order_quantities.planning_period_id', $periodIds)
+            ->select('sales_order_quantities.quantity', 'sales_order_quantities.planning_period_id', 'so.erp_no')
+            ->cursor();
+        foreach ($demand as $value) {
+            $code = $value->erp_no;
+            $id = $value->planning_period_id;
+            $totals[$code][$id] = bcadd($totals[$code][$id] ?? '0', $value->quantity, 6);
+        }
+
+        return $totals;
+    }
+
     public function all(Builder $query, PlanningState $planning, array $periodIds): \Generator
     {
+        $quantities = $this->quantities($periodIds, (clone $query)->reorder()->select('bom.part_no_fg_erp')->distinct());
         foreach ($query->lazy(250)->chunk(250) as $chunk) {
-            yield from $this->convert($chunk, $planning, $periodIds);
+            yield from $this->convert($chunk, $planning, $periodIds, $quantities);
         }
     }
 

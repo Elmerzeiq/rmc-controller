@@ -307,6 +307,10 @@
                         const filters = {};
                         states.forEach((state) => {
                             if (!active(state)) return;
+                            if (!state.loaded) {
+                                if (state.selected !== null) filters[state.field] = Array.from(state.selected);
+                                return;
+                            }
                             const values = state.values.filter((value) =>
                                 normalize(state.labels.get(value)).includes(normalize(state.query)) &&
                                 (state.selected === null || state.selected.has(value)),
@@ -336,13 +340,14 @@
                         all.indeterminate = checked > 0 && checked < values.length;
                         all.disabled = values.length === 0;
                         resetColumn.disabled = !active(current);
-                        valueCount.textContent = values.length + (server ? ' nilai di seluruh data' : ' nilai pada halaman ini');
+                        valueCount.textContent = values.length + (server ? ' nilai di seluruh data' : ' nilai pada halaman ini') +
+                            (values.length > 200 ? ' (200 ditampilkan; gunakan pencarian)' : '');
                     }
 
                     function renderOptions() {
                         const values = matchingValues();
                         options.replaceChildren();
-                        values.forEach((value) => {
+                        values.slice(0, 200).forEach((value) => {
                             const label = document.createElement('label');
                             label.className = 'column-filter-option';
                             const checkbox = document.createElement('input');
@@ -413,19 +418,21 @@
                             ? server?.columns.find((column) => column.field === field)
                             : server?.columns[index];
                         const labels = new Map(column
-                            ? column.options.map((option) => [option.value, option.label])
+                            ? (column.options ?? []).map((option) => [option.value, option.label])
                             : rows.map((row) => [row.values[index], row.values[index]]));
                         const selected = column ? server.filters[column.field] : null;
                         const state = {
                             index, header, button, label,
                             field: column?.field,
+                            loaded: !column || column.options !== null,
+                            loading: null,
                             labels,
                             values: Array.from(labels.keys()).sort((a, b) => collator.compare(labels.get(a), labels.get(b))),
                             query: '',
                             selected: Array.isArray(selected) ? new Set(selected) : null,
                         };
                         states.set(index, state);
-                        button.addEventListener('click', () => {
+                        button.addEventListener('click', async () => {
                             if (current === state) return closeMenu(true);
                             closeMenu();
                             current = state;
@@ -435,6 +442,45 @@
                             button.setAttribute('aria-expanded', 'true');
                             menu.setAttribute('aria-label', 'Filter kolom ' + state.label);
                             menu.hidden = false;
+                            const apply = menu.querySelector('[data-column-apply]');
+                            search.disabled = !state.loaded;
+                            if (apply) apply.disabled = !state.loaded;
+                            all.disabled = !state.loaded;
+                            resetColumn.disabled = !active(state);
+                            if (!state.loaded) {
+                                options.replaceChildren();
+                                noOptions.hidden = false;
+                                noOptions.textContent = 'Memuat pilihan filter...';
+                                valueCount.textContent = '';
+                                positionMenu();
+                                try {
+                                    if (!state.loading) {
+                                        const url = new URL(window.location.href);
+                                        url.searchParams.delete('page');
+                                        url.searchParams.delete('export');
+                                        url.searchParams.set('column_options', state.field);
+                                        state.loading = fetch(url, {
+                                            headers: { Accept: 'application/json' },
+                                            credentials: 'same-origin',
+                                        }).then(async (response) => {
+                                            if (!response.ok) throw new Error('Filter request failed');
+                                            const payload = await response.json();
+                                            state.labels = new Map(payload.options.map((option) => [option.value, option.label]));
+                                            state.values = Array.from(state.labels.keys()).sort((a, b) =>
+                                                collator.compare(state.labels.get(a), state.labels.get(b)));
+                                            state.loaded = true;
+                                        }).finally(() => { state.loading = null; });
+                                    }
+                                    await state.loading;
+                                } catch {
+                                    if (current === state) noOptions.textContent = 'Pilihan gagal dimuat. Tutup dan klik header untuk mencoba lagi.';
+                                    return;
+                                }
+                                if (current !== state) return;
+                            }
+                            search.disabled = false;
+                            if (apply) apply.disabled = false;
+                            noOptions.textContent = 'Nilai tidak ditemukan.';
                             renderOptions();
                             positionMenu();
                             search.focus({ preventScroll: true });

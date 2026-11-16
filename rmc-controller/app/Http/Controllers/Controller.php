@@ -22,6 +22,7 @@ abstract class Controller
         ])->validate();
         // A month hidden by the forecast selector no longer filters the table.
         $columnFilters = array_intersect_key($filters, $columns);
+        $filterSets = array_map(fn ($values) => array_fill_keys($values, true), $columnFilters);
         $options = array_fill_keys(array_keys($columns), []);
         $matchingKeys = [];
         foreach ($rows as $index => $row) {
@@ -29,7 +30,7 @@ abstract class Controller
             foreach ($columns as $field => $valueFor) {
                 $value = (string) ($valueFor($row) ?? '');
                 $options[$field][$value] = ['value' => $value, 'label' => $value === '' ? '(Kosong)' : $value];
-                if (array_key_exists($field, $columnFilters) && ! in_array($value, $columnFilters[$field], true)) {
+                if (array_key_exists($field, $filterSets) && ! isset($filterSets[$field][$value])) {
                     $matches = false;
                 }
             }

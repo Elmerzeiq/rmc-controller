@@ -39,7 +39,8 @@ class ImportCalculationController extends Controller
         $projectionPeriods = $period
             ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
             : collect([null]);
-        $all = $service->rows($period, $request->input('q'), $projectionPeriods->last(), $source);
+        // Select the page before computing projections and carried stock balances.
+        $all = $service->materials($request->input('q'), $source);
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
             $this->filterTableColumns(
                 $request, $all, ['part_no_erp' => fn ($row) => $row['part_no_erp']],
@@ -54,6 +55,7 @@ class ImportCalculationController extends Controller
             $query['filters'] = json_encode($columnFilters);
         }
         if ($request->boolean('export')) {
+            $all = $service->calculateRows($all, $period, $projectionPeriods->last(), $source);
             $headers = array_keys($columns);
             $numberFormats = [7 => '#,##0.######', 9 => '#,##0.00####'];
             foreach ($projectionPeriods as $projectionPeriod) {
@@ -91,6 +93,7 @@ class ImportCalculationController extends Controller
         $page = $request->integer('page', 1);
         $rows = new LengthAwarePaginator($all->forPage($page, 20)->values(), $all->count(), 20, $page,
             ['path' => $request->url(), 'query' => $query]);
+        $rows->setCollection($service->calculateRows($rows->getCollection(), $period, $projectionPeriods->last(), $source));
 
         return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters'));
     }

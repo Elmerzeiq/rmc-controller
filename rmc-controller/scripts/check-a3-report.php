@@ -336,6 +336,13 @@ try {
             return $response;
         };
         $all = $a3Page();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $warmPage = $a3Page();
+        $lineReads = array_filter(DB::getQueryLog(), fn ($entry) => str_starts_with(strtolower($entry['query']), 'select') && str_contains($entry['query'], 'a3_report_lines'));
+        DB::disableQueryLog();
+        DB::flushQueryLog();
+        $check(count($lineReads) <= 6, 'A3 batches current and previous material lines instead of reading each material separately.');
         $allData = $all->original->getData();
         $check($allData['data']['rows']->count() === 28 &&
             count($allData['columnOptions'][0]['options']) === 26 &&
@@ -392,6 +399,170 @@ try {
             $check($http('GET', '/a3-report', ['period' => $jan->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
                 'A3 rejects invalid header filter fields and structures.');
         }
+    } finally {
+        DB::rollBack();
+        $app->instance(A3ReportService::class, $service);
+    }
+
+    DB::beginTransaction();
+    try {
+        $monthlyCalculation = new class($calculation) extends ImportCalculationService
+        {
+            public bool $includeLaterMaterial = false;
+
+            public function __construct(private ImportCalculationService $original) {}
+
+            public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
+            {
+                $rows = $this->original->rows($period, $search, $through, $source)->map(function ($row) use ($period) {
+                    $row['forecast'] = $period?->month->format('Y-m') === '2027-02' ? '14.000000' : '7.000000';
+
+                    return $row;
+                });
+                if ($this->includeLaterMaterial && $period?->month->format('Y-m') === '2027-02') {
+                    $rows->push([
+                        ...$rows->first(), 'part_no_erp' => 'ONLY-FEB',
+                        'material_key' => hash('sha256', json_encode(['ONLY-FEB', 'KG'])),
+                    ]);
+                }
+
+                return $rows;
+            }
+        };
+        $rangeService = new A3ReportService($monthlyCalculation, $audit);
+        $app->instance(A3ReportService::class, $rangeService);
+        $rangeQuery = [
+            'date_from' => '2027-01-29', 'date_to' => '2027-02-03', 'source' => 'IMPORT',
+            'filters' => '{"part_no_erp":["MAT-1"]}',
+        ];
+        $rangePage = $http('GET', '/a3-report', $rangeQuery);
+        $check($rangePage->getStatusCode() === 200, 'A3 accepts a range crossing into the next month: '.substr($rangePage->getContent(), 0, 200));
+        $rangeData = $rangePage->original->getData();
+        $monthlyReports = $rangeData['reports']->values();
+        $check($monthlyReports->count() === 2 && $rangeData['rangeSummary']['dates'] === 6 &&
+            $rangeData['rangeSummary']['materials'] === 1 &&
+            array_map(fn ($date) => $date->format('Y-m-d'), $monthlyReports[0]['dates']) === ['2027-01-29', '2027-01-30', '2027-01-31'] &&
+            array_map(fn ($date) => $date->format('Y-m-d'), $monthlyReports[1]['dates']) === ['2027-02-01', '2027-02-02', '2027-02-03'],
+            'Cross-month A3 shows every selected date once and counts material identities once.');
+        $januaryRow = $monthlyReports[0]['rows']->first();
+        $februaryRow = $monthlyReports[1]['rows']->first();
+        $check($januaryRow['totals']['plan_use'] === '7.000000' && $februaryRow['totals']['plan_use'] === '14.000000' &&
+            $februaryRow['line']->beginning_stock === $januaryRow['daily']['2027-01-31']['actual_stock'],
+            'Cross-month A3 retains each monthly forecast and rolls the complete previous closing stock into the next beginning.');
+        $check($januaryRow['daily']['2027-01-06']['plan_use'] === '0.000000',
+            'Date clipping does not redistribute the full monthly Plan Use or ignore earlier holidays.');
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$rangePage->getContent());
+        $xpath = new DOMXPath($dom);
+        $check($xpath->query('//table[contains(@class,"a3-table")]')->length === 1 &&
+            $xpath->query('//th[@scope="colgroup" and @data-a3-month]')->length === 2 &&
+            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 7 &&
+            $xpath->query('//td[contains(@class,"a3-part-erp")]')->length === 1 &&
+            $xpath->query('//th[contains(@class,"a3-day-heading")]')->length === 6 &&
+            $xpath->query('//td[@data-a3-month="2027-02"]//button[@data-date="2027-02-01"]')->length > 0,
+            'Cross-month report renders one continuous table, one material identity and seven control rows across both month groups.');
+        $datesInOrder = array_map(fn ($node) => $node->getAttribute('data-date'),
+            iterator_to_array($xpath->query('//table[contains(@class,"a3-table")]/thead/tr[2]/th[@data-date]')));
+        $check($datesInOrder === ['2027-01-29', '2027-01-30', '2027-01-31', '2027-02-01', '2027-02-02', '2027-02-03'],
+            'Connected A3 columns continue chronologically from January into February.');
+        $check(trim($xpath->evaluate('string(//tr[@data-control="plan_use"]/td[@data-a3-total-month="2027-01"])')) === '7' &&
+            trim($xpath->evaluate('string(//tr[@data-control="plan_use"]/td[@data-a3-total-month="2027-02"])')) === '14' &&
+            $xpath->query('//div[@data-a3-setting-field="beginning_stock"]')->length === 2 &&
+            $xpath->query('//button[@data-bs-target="#a3MaterialModal"]')->length === 2,
+            'Connected A3 retains separate monthly totals, beginnings and material settings actions.');
+        $febReport = $monthlyReports[1]['report'];
+        $febLine = $februaryRow['line'];
+        $check(str_contains($xpath->evaluate('string(//td[@data-a3-month="2027-02"]//button[@data-date="2027-02-01"]/@data-action)'), '/a3-report/'.$febReport->id.'/daily-values') &&
+            $xpath->evaluate('string(//td[@data-a3-month="2027-02"]//button[@data-date="2027-02-01"]/@data-revision)') === (string) $monthlyReports[1]['revision'],
+            'Second-month daily buttons carry their own report action and revision.');
+        $contextJson = $xpath->evaluate('string(//script[@id="a3-report-contexts"])');
+        $contexts = json_decode($contextJson, true, 512, JSON_THROW_ON_ERROR);
+        $check(array_keys($contexts) === ['2027-01', '2027-02'] &&
+            str_contains($contexts['2027-02']['action'], '/a3-report/'.$febReport->id.'/holidays'),
+            'Holiday form contexts cover both months with distinct report IDs.');
+        $check($xpath->evaluate('string(//input[@id="date_to"]/@max)') === '2027-02-28',
+            'The end date picker permits the next available forecast month.');
+
+        $payload = [
+            ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
+            'planning_revision' => PlanningState::current()->revision, 'line_id' => $febLine->id,
+            'date' => '2027-02-01', 'type' => 'schedule_receipt', 'quantity' => '3',
+        ];
+        $saveFebruary = $http('POST', '/a3-report/'.$febReport->id.'/daily-values', $payload);
+        $check($saveFebruary->getStatusCode() === 302 &&
+            $febLine->dailyValues()->whereDate('date', '2027-02-01')->where('type', 'schedule_receipt')->value('quantity') === '3.000000' &&
+            str_contains($saveFebruary->headers->get('Location'), 'date_from=2027-01-29') &&
+            str_contains($saveFebruary->headers->get('Location'), 'date_to=2027-02-03') &&
+            str_contains($saveFebruary->headers->get('Location'), 'filters='),
+            'Saving in month two writes to that monthly line and preserves the full range and ERP filter.');
+        $check($http('POST', '/a3-report/'.$febReport->id.'/daily-values', $payload)->getStatusCode() === 422,
+            'Cross-month editing still rejects stale report revisions.');
+        $janReport = $monthlyReports[0]['report'];
+        $wrongMonth = $http('POST', '/a3-report/'.$janReport->id.'/daily-values', [
+            ...$payload, 'revision' => $janReport->fresh()->revision, 'line_id' => $januaryRow['line']->id,
+        ]);
+        $check($wrongMonth->getStatusCode() === 422, 'Daily input cannot be written to a report from another month.');
+
+        $settings = $http('POST', '/a3-report/'.$febReport->id.'/material-settings', [
+            ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
+            'planning_revision' => PlanningState::current()->revision, 'line_id' => $febLine->id,
+            'address' => 'FEB-RANGE', 'minimum_stock' => '4', 'maximum_stock' => '20',
+        ]);
+        $check($settings->getStatusCode() === 302 && $febLine->fresh()->address === 'FEB-RANGE' &&
+            $januaryRow['line']->fresh()->address !== 'FEB-RANGE',
+            'Material settings remain independent for each month in the range.');
+        $holiday = $http('POST', '/a3-report/'.$febReport->id.'/holidays', [
+            ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
+            'planning_revision' => PlanningState::current()->revision,
+            'date' => '2027-02-02', 'name' => 'Range holiday',
+        ]);
+        $check($holiday->getStatusCode() === 302 && str_contains($holiday->headers->get('Location'), 'date_from=2027-01-29'),
+            'A holiday in month two saves successfully and preserves the range.');
+        $withHoliday = $http('GET', '/a3-report', $rangeQuery);
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$withHoliday->getContent());
+        $xpath = new DOMXPath($dom);
+        $check($xpath->query('//td[@data-a3-month="2027-02"]//button[@data-date="2027-02-02"]')->length === 0 &&
+            $xpath->query('//th[@data-a3-month="2027-02" and @data-date="2027-02-02" and contains(@class,"a3-day-holiday")]')->length === 1 &&
+            str_contains($xpath->evaluate('string(//div[@data-a3-holidays-month="2027-02"]//form/@action)'), '/a3-report/'.$febReport->id.'/holidays/'),
+            'Cross-month holiday styling, disabled inputs and delete actions belong to the correct report.');
+
+        $monthlyCalculation->includeLaterMaterial = true;
+        $laterPage = $http('GET', '/a3-report', [...$rangeQuery, 'filters' => '{}']);
+        $check($laterPage->getStatusCode() === 200 && $laterPage->original->getData()['rangeRows']->count() === 2,
+            'Connected A3 includes materials that first appear in a later month.');
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$laterPage->getContent());
+        $xpath = new DOMXPath($dom);
+        $laterKey = hash('sha256', json_encode(['ONLY-FEB', 'KG']));
+        $laterRow = '//tr[@data-material-key="'.$laterKey.'" and @data-control="plan_use"]';
+        $check($xpath->query('//table[contains(@class,"a3-table")]')->length === 1 &&
+            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 14 &&
+            $xpath->query($laterRow.'/td[@data-a3-month="2027-01"]')->length === 3 &&
+            trim($xpath->evaluate('string('.$laterRow.'/td[@data-a3-total-month="2027-01"])')) === '—',
+            'A material missing in January keeps aligned blank January cells within the same table.');
+        $check($xpath->query('//tr[@data-material-key="'.$laterKey.'"]/td[@data-a3-month="2027-01"]//button')->length === 0 &&
+            $xpath->query('//tr[@data-material-key="'.$laterKey.'"]/td[@data-a3-month="2027-02"]//button')->length > 0,
+            'Missing-month cells are not editable and later-month cells retain their own actions.');
+        $monthlyCalculation->includeLaterMaterial = false;
+
+        PlanningPeriod::create(['month' => '2027-04-01']);
+        $beforeGap = A3Report::count();
+        $check($http('GET', '/a3-report', ['date_from' => '2027-02-28', 'date_to' => '2027-04-01'])->getStatusCode() === 422 &&
+            A3Report::count() === $beforeGap,
+            'Ranges with missing forecast months are rejected before any report is created.');
+        $check($http('GET', '/a3-report', ['date_from' => '2027-02-03', 'date_to' => '2027-01-29'])->getStatusCode() === 422,
+            'Cross-month reversed date ranges are rejected.');
+        PlanningPeriod::create(['month' => '2026-12-01']);
+        $yearPage = $http('GET', '/a3-report', ['date_from' => '2026-12-31', 'date_to' => '2027-01-01']);
+        $check($yearPage->getStatusCode() === 200 && $yearPage->original->getData()['reports']->count() === 2 &&
+            $yearPage->original->getData()['rangeSummary']['dates'] === 2, 'A3 date ranges can cross a year boundary.');
+        PlanningPeriod::create(['month' => '2028-02-01']);
+        PlanningPeriod::create(['month' => '2028-03-01']);
+        $leapPage = $http('GET', '/a3-report', ['date_from' => '2028-02-28', 'date_to' => '2028-03-01']);
+        $check($leapPage->getStatusCode() === 200 && $leapPage->original->getData()['rangeSummary']['dates'] === 3 &&
+            str_contains($leapPage->getContent(), 'data-date="2028-02-29"'),
+            'Cross-month ranges include leap day exactly once.');
     } finally {
         DB::rollBack();
         $app->instance(A3ReportService::class, $service);

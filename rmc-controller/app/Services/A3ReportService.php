@@ -9,6 +9,7 @@ use App\Models\A3ReportLine;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,7 +27,7 @@ class A3ReportService
         $sourceRows = $this->calculations->rows($period, null, null, $source);
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
-        $report = DB::transaction(function () use ($sourceRows, $month, $monthDate) {
+        [$report, $previousKeys] = DB::transaction(function () use ($sourceRows, $monthDate) {
             $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
             $before = $report?->toArray();
             $changed = false;
@@ -39,29 +40,38 @@ class A3ReportService
                 $changed = true;
             }
 
+            $existingLines = $report->lines()->get()->keyBy('material_key');
+            $latestMonths = DB::table('a3_report_lines as history')
+                ->join('a3_reports as history_report', 'history_report.id', '=', 'history.a3_report_id')
+                ->whereIn('history.material_key', $sourceRows->pluck('material_key'))
+                ->where('history_report.month', '<', $monthDate)
+                ->selectRaw('history.material_key, MAX(history_report.month) as latest_month')
+                ->groupBy('history.material_key');
+            $previousLines = A3ReportLine::query()
+                ->join('a3_reports as history_report', 'history_report.id', '=', 'a3_report_lines.a3_report_id')
+                ->joinSub($latestMonths, 'latest', function ($join) {
+                    $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
+                        ->on('latest.latest_month', '=', 'history_report.month');
+                })
+                ->select('a3_report_lines.*')->with(['report', 'dailyValues'])->get()->keyBy('material_key');
+
             foreach ($sourceRows as $source) {
-                $line = $report->lines()->where('material_key', $source['material_key'])->first();
+                $line = $existingLines->get($source['material_key']);
+                $previousLine = $previousLines->get($source['material_key']);
                 $isNew = ! $line;
                 $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
                 $line->a3_report_id = $report->id;
                 $line->fill($this->sourceAttributes($source));
                 if ($isNew) {
-                    $previousLine = $this->latestLineAtOrBefore(
-                        $month->subDay()->format('Y-m-d'),
-                        $source['material_key'],
-                    );
+
                     if ($previousLine) {
                         $line->address = $previousLine->address;
                         $line->minimum_stock = $previousLine->minimum_stock;
                         $line->maximum_stock = $previousLine->maximum_stock;
                     }
-                    $previous = $this->previousStock($monthDate, $source['material_key']);
-                    $line->beginning_stock = $previous['found'] ? $previous['quantity'] : null;
-                } else {
-                    $previous = $this->previousStock($monthDate, $source['material_key']);
-                    if ($previous['found']) {
-                        $line->beginning_stock = $previous['quantity'];
-                    }
+                    $line->beginning_stock = $previousLine ? $this->stockAtEnd($previousLine) : null;
+                } elseif ($previousLine) {
+                    $line->beginning_stock = $this->stockAtEnd($previousLine);
                 }
                 if ($isNew || $line->isDirty()) {
                     $line->save();
@@ -79,7 +89,7 @@ class A3ReportService
                 }
             }
 
-            return $report->fresh();
+            return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true)];
         }, 3);
 
         $calendar = $this->calendarDates($month);
@@ -87,10 +97,10 @@ class A3ReportService
             ->whereIn('material_key', $sourceRows->pluck('material_key'))->get()->keyBy('material_key');
         $holidays = A3Holiday::whereBetween('date', [$month->format('Y-m-d'), $month->endOfMonth()->format('Y-m-d')])
             ->orderBy('date')->get();
-        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar) {
+        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar, $previousKeys) {
             $line = $lines->get($source['material_key']);
 
-            return $this->composeLine($source, $line, $calendar['dates'], $calendar['working_dates']);
+            return $this->composeLine($source, $line, $calendar['dates'], $calendar['working_dates'], ! isset($previousKeys[$source['material_key']]));
         });
 
         return [
@@ -103,6 +113,45 @@ class A3ReportService
             'revision' => $report->revision,
             'planning_revision' => PlanningState::current()->revision,
         ];
+    }
+
+    public function reportsForRange(Collection $periods, string $dateFrom, string $dateTo, ?string $source = 'IMPORT'): Collection
+    {
+        if ($dateFrom > $dateTo) {
+            throw ValidationException::withMessages(['date_to' => 'Tanggal sampai harus sama atau setelah tanggal dari.']);
+        }
+        $byMonth = $periods->keyBy(fn ($period) => $period->month->format('Y-m-d'));
+        $selected = [];
+        $lastMonth = CarbonImmutable::parse($dateTo)->startOfMonth();
+        for ($month = CarbonImmutable::parse($dateFrom)->startOfMonth(); $month <= $lastMonth; $month = $month->addMonth()) {
+            $period = $byMonth->get($month->format('Y-m-d'));
+            if (! $period) {
+                throw ValidationException::withMessages([
+                    'date_to' => 'Bulan forecast '.$month->translatedFormat('F Y').' belum tersedia. Pilih rentang dengan bulan forecast yang lengkap.',
+                ]);
+            }
+            $selected[] = $period;
+        }
+
+        // Refresh months in order so each beginning follows the previous month's actual closing stock.
+        return DB::transaction(function () use ($selected, $dateFrom, $dateTo, $source) {
+            return collect($selected)->map(function ($period) use ($dateFrom, $dateTo, $source) {
+                $data = $this->report($period, $source);
+                $data['period'] = $period;
+                $data['dates'] = array_values(array_filter(
+                    $data['dates'],
+                    fn ($date) => $date->format('Y-m-d') >= $dateFrom && $date->format('Y-m-d') <= $dateTo,
+                ));
+                $data['holidays'] = $data['holidays']->filter(
+                    fn ($holiday) => $holiday->date->format('Y-m-d') >= $dateFrom && $holiday->date->format('Y-m-d') <= $dateTo,
+                )->values();
+                $data['displayed_working_days'] = count(array_filter(
+                    $data['dates'], fn ($date) => $data['calendar'][$date->format('Y-m-d')]['is_working'],
+                ));
+
+                return $data;
+            });
+        });
     }
 
     private function sourceAttributes(array $source): array
@@ -231,7 +280,7 @@ class A3ReportService
         return $result;
     }
 
-    private function composeLine(array $source, A3ReportLine $line, array $dates, array $workingDates): array
+    private function composeLine(array $source, A3ReportLine $line, array $dates, array $workingDates, bool $canSetBeginning): array
     {
         $stored = $line->dailyValues->keyBy(fn ($value) => $value->date->format('Y-m-d').'|'.$value->type);
         $plan = $this->planAllocation($source['forecast'], $workingDates);
@@ -294,10 +343,7 @@ class A3ReportService
                 'actual_stock' => $lastDay['actual_stock'] ?? $beginning,
             ],
             'status' => $status,
-            'can_set_beginning' => ! $this->previousStock(
-                CarbonImmutable::parse($line->report->month)->format('Y-m-d'),
-                $line->material_key,
-            )['found'],
+            'can_set_beginning' => $canSetBeginning,
         ];
     }
 

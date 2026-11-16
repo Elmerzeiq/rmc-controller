@@ -48,33 +48,14 @@
             <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period?->id, 'source' => $source ?? '']) }}">Reset</a>
         </form>
     </div>
-    @if ($period)
-        <div class="ci-overview mb-4">
-            <div class="ci-overview-icon"><i class="bi bi-calendar3" aria-hidden="true"></i></div>
-            <div>
-                <div class="ci-eyebrow">PROYEKSI MATERIAL</div>
-                <strong>{{ $period->month->translatedFormat('F Y') }} — {{ $projectionPeriods->last()->month->translatedFormat('F Y') }}</strong>
-                <p>{{ $projectionPeriods->count() }} bulan perhitungan · Stok akhir diteruskan otomatis ke bulan berikutnya.</p>
-            </div>
-            <span class="ci-source-badge">SOURCE {{ $source ?? 'LOCAL & IMPORT' }}</span>
-        </div>
-    @else
+    @if (! $period)
         <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material sesuai SOURCE tetap tampil di bawah.</x-alert>
     @endif
     <div class="card ci-report" data-import-calculation-report>
-        <div class="card-header ci-report-toolbar">
-            <div>
-                <h2>Rencana material <span class="ci-count">{{ $rows->total() }}</span></h2>
-                <p>Satu baris per PART NO ERP, UNIT, dan SOURCE · Geser ke kanan untuk bulan berikutnya.</p>
-            </div>
+        <div class="card-header ci-report-toolbar justify-content-end">
             <button type="button" class="btn btn-light btn-sm" data-ci-details-toggle aria-pressed="false" aria-controls="ci-table">
                 <i class="bi bi-layout-three-columns" aria-hidden="true"></i>Detail material
             </button>
-        </div>
-        <div class="ci-legend">
-            <span><i class="ci-dot ci-dot-ok" aria-hidden="true"></i>Mencapai target</span>
-            <span><i class="ci-dot ci-dot-low" aria-hidden="true"></i>Di bawah target</span>
-            <span><i class="ci-dot ci-dot-empty" aria-hidden="true"></i>Belum dihitung</span>
         </div>
         <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
         <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">

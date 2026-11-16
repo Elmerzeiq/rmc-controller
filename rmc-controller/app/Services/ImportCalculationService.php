@@ -41,7 +41,7 @@ class ImportCalculationService
         return hash('sha256', ImportCalculationInput::orderBy('id')->get(['id', 'revision'])->toJson());
     }
 
-    private function materials(?string $search, ?string $source): Collection
+    public function materials(?string $search, ?string $source): Collection
     {
         return BomMaster::currentMaster()->when($source, fn ($query) => $query->source($source))->orderBy('part_no_erp')->orderBy('supplier_raw')->orderBy('id')
             ->get([...array_values(self::COLUMNS), 'source'])->groupBy(fn ($item) => $this->key($item->part_no_erp, $item->unit, $item->source))
@@ -82,7 +82,14 @@ class ImportCalculationService
 
     public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
     {
-        $materials = $this->materials($search, $source);
+        return $this->calculateRows($this->materials($search, $source), $period, $through, $source);
+    }
+
+    public function calculateRows(Collection $materials, ?PlanningPeriod $period, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
+    {
+        if ($materials->isEmpty()) {
+            return collect();
+        }
         $selected = $period?->month->format('Y-m-d');
         $end = $period ? max($selected, $through?->month->format('Y-m-d') ?? $selected) : null;
         $inputs = $period && $materials->isNotEmpty()
@@ -95,15 +102,15 @@ class ImportCalculationService
             $planning = PlanningState::current();
             $periods = PlanningPeriod::whereBetween('month', [$start, CarbonImmutable::parse($end)->addMonth()->format('Y-m-d')])
                 ->orderBy('month')->get()->keyBy('id');
-            foreach ($this->accumulation->rows($planning, $periods->keys()->all(), $source) as $demand) {
+            $codes = $materials->pluck('part_no_erp')->uniqueStrict()->values()->all();
+            foreach ($this->accumulation->rows($planning, $periods->keys()->all(), $source, materialCodes: $codes) as $demand) {
                 $key = $this->key($demand['part_no_erp'], $demand['unit'], $demand['source']);
+                $counts[$key] = $demand['fg_counts'][$period->id] ?? 0;
                 foreach ($demand['months'] as $id => $value) {
                     $forecast[$key][$periods[$id]->month->format('Y-m-d')] = $value;
                 }
             }
-            foreach ($this->accumulation->rows($planning, [$period->id], $source) as $demand) {
-                $counts[$this->key($demand['part_no_erp'], $demand['unit'], $demand['source'])] = $demand['fg_count'];
-            }
+
         }
         $actualStocks = $period ? $this->actualStocks($materials, $selected, $end) : [];
         $byMaterial = $inputs->groupBy('material_key');

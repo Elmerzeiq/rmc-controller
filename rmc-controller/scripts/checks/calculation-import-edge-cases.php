@@ -9,7 +9,10 @@ use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Services\A3ReportService;
 use App\Services\AuditLogService;
+use App\Services\BomConversionService;
+use App\Services\ImportCalculationFormula;
 use App\Services\ImportCalculationService;
+use App\Services\MaterialAccumulationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -490,6 +493,69 @@ foreach ([[], ['UNKNOWN-CI-ERP']] as $values) {
 foreach (['{"supplier_raw":["SUP"]}', '{"part_no_erp":"bad"}', '{"part_no_erp":{"key":"CI-PAD-021"}}', 'null'] as $invalidFilters) {
     $check($http('GET', '/calculation-import', ['period' => $ciDec->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
         'Calculation rejects invalid header filter columns and structures.');
+}
+DB::beginTransaction();
+try {
+    $benchmarkRows = [];
+    for ($i = 0; $i < 500; $i++) {
+        $benchmarkRows[] = [...$ciFields, 'import_batch_id' => $ciBom->import_batch_id,
+            'part_no_erp' => 'PERF-CI-'.str_pad($i, 4, '0', STR_PAD_LEFT), 'is_current' => true, 'is_active' => true];
+    }
+    foreach (array_chunk($benchmarkRows, 100) as $chunk) {
+        BomMaster::insert($chunk);
+    }
+    $countedFormula = new class extends ImportCalculationFormula
+    {
+        public int $calls = 0;
+
+        public function calculate(?string $opening, ?string $forecast, ?string $next, ?string $target, ?string $snp): array
+        {
+            $this->calls++;
+
+            return parent::calculate($opening, $forecast, $next, $target, $snp);
+        }
+    };
+    $app->instance(ImportCalculationService::class, new ImportCalculationService(
+        app(MaterialAccumulationService::class), $countedFormula, app(AuditLogService::class),
+    ));
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $benchmarkPage = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'PERF-CI-']);
+    $benchmarkQueries = DB::getQueryLog();
+    DB::disableQueryLog();
+    $months = (int) $ciDec->month->diffInMonths(PlanningPeriod::orderByDesc('month')->first()->month) + 1;
+    $check($benchmarkPage->getStatusCode() === 200 && $benchmarkPage->original->getData()['rows']->total() === 500 &&
+        $countedFormula->calls === 20 * $months,
+        '500-material performance fixture computes projections for only 20 visible rows.');
+    $demandReads = array_filter($benchmarkQueries, fn ($entry) => str_contains($entry['query'], '"sales_order_quantities"."quantity"') &&
+        str_contains($entry['query'], '"so"."erp_no"'));
+    $check(count($demandReads) === 1, 'Calculation reads and sums active SO only once per page.');
+
+    $countedFormula->calls = 0;
+    $benchmarkSelected = $http('GET', '/calculation-import', [
+        'period' => $ciDec->id, 'q' => 'PERF-CI-',
+        'filters' => '{"part_no_erp":["PERF-CI-0499"]}',
+    ]);
+    $check($benchmarkSelected->getStatusCode() === 200 && $countedFormula->calls === $months &&
+        $benchmarkSelected->original->getData()['rows']->first()['part_no_erp'] === 'PERF-CI-0499',
+        'Filtering 500 materials computes only the one selected material while retaining global choices.');
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $benchmarkConversion = app(BomConversionService::class);
+    $converted = iterator_to_array($benchmarkConversion->all(
+        $benchmarkConversion->items(PlanningState::current(), [$ciDec->id], 'IMPORT', 'PERF-CI-'),
+        PlanningState::current(), [$ciDec->id],
+    ), false);
+    $demandReads = array_filter(DB::getQueryLog(), fn ($entry) => str_contains($entry['query'], '"sales_order_quantities"."quantity"') && str_contains($entry['query'], '"so"."erp_no"'));
+    DB::disableQueryLog();
+    $check(count($converted) === 500 && count($demandReads) === 1,
+        'Streaming 500 conversion rows across multiple chunks reads active SO quantities only once.');
+    echo 'Performance fixture: 500 materials; projections computed for 20 rows per page and 1 row after filtering; SO read once across conversion chunks.'.PHP_EOL;
+} finally {
+    DB::disableQueryLog();
+    DB::flushQueryLog();
+    $app->forgetInstance(ImportCalculationService::class);
+    DB::rollBack();
 }
 $ciReset = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-']);
 $check($ciReset->original->getData()['rows']->total() === 22,

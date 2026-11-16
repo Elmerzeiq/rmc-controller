@@ -47,47 +47,57 @@ class A3ReportController extends Controller
             $period = $periods->first(fn ($item) => $item->month->format('Y-m') === now()->format('Y-m')) ?? $periods->first();
         }
         $dateFrom = $dateTo = null;
-        $data = null;
+        $reports = collect();
         if ($period) {
             $monthStart = CarbonImmutable::parse($period->month)->startOfMonth();
-            $monthEnd = $monthStart->endOfMonth();
             $dateFrom = $request->input('date_from') ?: $monthStart->format('Y-m-d');
-            $dateTo = $request->input('date_to') ?: $monthEnd->format('Y-m-d');
-            if (
-                $dateFrom < $monthStart->format('Y-m-d') ||
-                $dateTo > $monthEnd->format('Y-m-d') ||
-                $dateFrom > $dateTo
-            ) {
-                throw ValidationException::withMessages([
-                    'date_from' => 'Pilih rentang tanggal berurutan yang masih berada dalam bulan laporan.',
-                ]);
-            }
-            $data = $service->report($period, $source);
-            $data['dates'] = array_values(array_filter(
-                $data['dates'],
-                fn ($date) => $date->format('Y-m-d') >= $dateFrom && $date->format('Y-m-d') <= $dateTo,
-            ));
-            $data['holidays'] = $data['holidays']->filter(
-                fn ($holiday) => $holiday->date->format('Y-m-d') >= $dateFrom && $holiday->date->format('Y-m-d') <= $dateTo,
-            )->values();
-            $data['displayed_working_days'] = count(array_filter(
-                $data['dates'],
-                fn ($date) => $data['calendar'][$date->format('Y-m-d')]['is_working'],
-            ));
+            $dateTo = $request->input('date_to') ?: $monthStart->endOfMonth()->format('Y-m-d');
+            $reports = $service->reportsForRange($periods, $dateFrom, $dateTo, $source);
         }
-
+        $allRows = $reports->flatMap(fn ($monthly) => $monthly['rows']);
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
             $this->filterTableColumns(
-                $request, $data['rows'] ?? [],
+                $request, $allRows,
                 ['part_no_erp' => fn ($row) => $row['line']->part_no_erp],
                 fn ($row, $index) => $index,
             );
-        if ($data && $columnFilters) {
-            // Filter whole material groups so all seven control rows stay together.
-            $data['rows'] = $data['rows']->only($matchingKeys)->values();
-        }
+        if ($columnFilters) {
+            $matchingIds = $allRows->only($matchingKeys)->mapWithKeys(fn ($row) => [$row['line']->id => true]);
+            $reports = $reports->map(function ($monthly) use ($matchingIds) {
+                $monthly['rows'] = $monthly['rows']->filter(fn ($row) => isset($matchingIds[$row['line']->id]))->values();
 
-        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters'));
+                return $monthly;
+            });
+        }
+        $rangeRows = [];
+        foreach ($reports as $monthly) {
+            $monthKey = $monthly['period']->month->format('Y-m');
+            foreach ($monthly['rows'] as $row) {
+                $key = $row['source']['material_key'];
+                $rangeRows[$key] ??= ['line' => $row['line'], 'source' => $row['source'], 'months' => []];
+                $rangeRows[$key]['months'][$monthKey] = $row;
+            }
+        }
+        $rangeRows = collect($rangeRows)->sort(fn ($a, $b) => strcmp($a['line']->part_no_erp, $b['line']->part_no_erp)
+            ?: strcmp($a['source']['source'], $b['source']['source'])
+            ?: strcmp($a['line']->unit ?? '', $b['line']->unit ?? ''))->values();
+        $data = $reports->first();
+        $rangeSummary = [
+            'materials' => $reports->flatMap(fn ($monthly) => $monthly['rows'])->pluck('source.material_key')->uniqueStrict()->count(),
+            'dates' => $reports->sum(fn ($monthly) => count($monthly['dates'])),
+            'working_days' => $reports->sum('displayed_working_days'),
+        ];
+        $reportContexts = $reports->mapWithKeys(fn ($monthly) => [
+            $monthly['period']->month->format('Y-m') => [
+                'action' => route('a3-report.holidays.store', [
+                    $monthly['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo,
+                    'filters' => $columnFilters ? json_encode($columnFilters) : null,
+                ]),
+                'revision' => $monthly['revision'], 'planningRevision' => $monthly['planning_revision'],
+            ],
+        ])->all();
+
+        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows'));
     }
 
     public function importOut(Request $request)

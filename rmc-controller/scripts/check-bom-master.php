@@ -278,7 +278,9 @@ try {
         };
         $data = $filteredPage();
         $check($data['records']->total() === 32 && $data['records']->count() === 15, 'BOM keeps pagination across all matching records.');
-        $materialOptions = collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
+        $check(collect($data['columnOptions'])->every(fn ($column) => $column['options'] === null),
+            'BOM page defers column choices until the header is opened.');
+        $materialOptions = $http('GET', '/bom', ['q' => 'Filter fixture', 'column_options' => 'part_no_erp'])->getData(true)['options'];
         $check(in_array('FILTER-MAT-32', array_column($materialOptions, 'value'), true), 'Column choices include values from later pages.');
         $data = $filteredPage(['part_no_erp' => ['FILTER-MAT-32']]);
         $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'A value on page three is found by the global filter.');
@@ -342,7 +344,9 @@ try {
         foreach (['/bom-conversion' => 46, '/material-accumulation' => 45] as $uri => $total) {
             $data = $reportPage($uri);
             $check($data['rows']->total() === $total && $data['rows']->count() === 20, 'Report retains 20-row pagination: '.$uri);
-            $choices = collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
+            $choices = $uri === '/bom-conversion'
+                ? $http('GET', $uri, ['q' => 'REPORT-MAT-', 'column_options' => 'part_no_erp'])->getData(true)['options']
+                : collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
             $check(in_array('REPORT-MAT-45', array_column($choices, 'value'), true), 'Filter choices cover page three: '.$uri);
             $data = $reportPage($uri, ['part_no_erp' => ['REPORT-MAT-45']]);
             $check($data['rows']->total() === ($uri === '/bom-conversion' ? 2 : 1), 'Global material filter reaches page three: '.$uri);
@@ -387,6 +391,19 @@ try {
         $check($data['rows']->total() === 1 && $data['rows']->first()['part_no_erp'] === 'REPORT-MAT-45' &&
             $data['rows']->first()['months'][$dec->id] === '1357.500000' && $data['summary']['bom_rows'] === 2,
             'Accumulation filters the complete sum from both suppliers without changing precision.');
+        $monthChoices = $http('GET', '/bom-conversion', [
+            'q' => 'REPORT-MAT-', 'column_options' => 'month_'.$dec->id,
+        ]);
+        $check($monthChoices->getStatusCode() === 200 &&
+            in_array('1.320', array_column($monthChoices->getData(true)['options'], 'value'), true),
+            'Lazy monthly choices still include forecast values from later pages.');
+        $priceChoices = $http('GET', '/bom-conversion', ['q' => 'REPORT-MAT-', 'column_options' => 'price'])->getData(true)['options'];
+        $check(in_array('Rp 1.250,25', array_column($priceChoices, 'value'), true),
+            'Lazy numeric choices retain the displayed Rupiah format.');
+        foreach (['/bom', '/bom-conversion'] as $uri) {
+            $check($http('GET', $uri, ['column_options' => 'id'])->getStatusCode() === 422,
+                'Lazy filter requests reject unsupported columns: '.$uri);
+        }
         $data = $reportPage('/bom-conversion', ['price' => ['Rp 1.250,25']]);
         $check($data['rows']->total() === 45, 'Conversion price filters match the displayed Rupiah format.');
     } finally {

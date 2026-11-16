@@ -56,16 +56,54 @@ class BomConversionController extends Controller
             $columns['month_'.$period->id] = fn ($row) => $row['months'][$period->id]['requirement'] === null
                 ? null : ImportCalculationFormula::formatInteger($row['months'][$period->id]['requirement']);
         }
-        $filterRows = $query && (! $request->boolean('export') || $request->filled('filters'))
-            ? $conversion->all(clone $query, $planning, $periodIds) : [];
-        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
-            $this->filterTableColumns(
-                $request, $filterRows, $columns, fn ($row) => $row['bom']->id,
-                $periods->map(fn ($period) => 'month_'.$period->id)->all(),
+        $allowedFields = $periods->map(fn ($period) => 'month_'.$period->id)->all();
+        $request->validate(['column_options' => 'nullable|in:'.implode(',', array_keys($columns))]);
+        ['columnFilters' => $columnFilters] = $this->filterTableColumns(
+            $request, [], $columns, fn () => null, $allowedFields,
+        );
+        if ($request->filled('column_options')) {
+            $field = $request->input('column_options');
+            if (str_starts_with($field, 'month_')) {
+                $optionRows = $conversion->all(clone $query, $planning, [(int) substr($field, 6)]);
+            } elseif ($field === 'validasi_so') {
+                // Every conversion item already has active, committed SO.
+                return response()->json(['options' => $query->exists() ? [['value' => 'OK', 'label' => 'OK']] : []]);
+            } else {
+                $optionRows = BomMaster::whereIn('id', (clone $query)->reorder()->select('bom.id'))
+                    ->select($field)->distinct()->get()->map(fn ($bom) => ['bom' => $bom]);
+            }
+            $options = $this->filterTableColumns(
+                $request, $optionRows, [$field => $columns[$field]], fn () => null,
+                [...array_keys($columns), ...$allowedFields],
             );
+
+            return response()->json(['options' => $options['columnOptions'][0]['options']]);
+        }
+        $columnOptions = array_map(fn ($field) => ['field' => $field, 'options' => null], array_keys($columns));
         if ($query && $columnFilters) {
+            foreach ($columnFilters as $field => $values) {
+                if (! str_starts_with($field, 'month_') && ! in_array($field, ['validasi_so', 'price', 'snp', 'use', 'rasio_ng'], true)) {
+                    $query->where(function ($filter) use ($field, $values) {
+                        $filter->whereIn('bom.'.$field, $values);
+                        if (in_array('', $values, true)) {
+                            $filter->orWhereNull('bom.'.$field);
+                        }
+                    });
+                }
+            }
+            // Monthly filters need only their selected months; metadata filters need no forecast calculation.
+            $filterPeriodIds = array_map(
+                fn ($field) => (int) substr($field, 6),
+                array_values(array_filter(array_keys($columnFilters), fn ($field) => str_starts_with($field, 'month_'))),
+            );
+            ['matchingKeys' => $matchingKeys] = $this->filterTableColumns(
+                $request, $conversion->all(clone $query, $planning, $filterPeriodIds),
+                array_intersect_key($columns, $columnFilters), fn ($row) => $row['bom']->id,
+                [...array_keys($columns), ...$allowedFields],
+            );
             $query->whereIntegerInRaw('bom.id', $matchingKeys);
         }
+
         if ($request->boolean('export')) {
             abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
