@@ -52,11 +52,7 @@
         <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material sesuai SOURCE tetap tampil di bawah.</x-alert>
     @endif
     <div class="card ci-report" data-import-calculation-report>
-        <div class="card-header ci-report-toolbar justify-content-end">
-            <button type="button" class="btn btn-light btn-sm" data-ci-details-toggle aria-pressed="false" aria-controls="ci-table">
-                <i class="bi bi-layout-three-columns" aria-hidden="true"></i>Detail material
-            </button>
-        </div>
+        
         <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
         <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">
             <thead>
