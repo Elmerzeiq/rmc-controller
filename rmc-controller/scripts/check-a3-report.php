@@ -301,6 +301,102 @@ try {
     ]);
     $check($write->getStatusCode() === 302 && $line->dailyValues()->whereDate('date', '2027-01-07')->exists(),
         'Authorized A3 form submissions persist daily actuals.');
+    DB::beginTransaction();
+    try {
+        $filterCalculation = new class($calculation) extends ImportCalculationService
+        {
+            public function __construct(private ImportCalculationService $original) {}
+
+            public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
+            {
+                $base = $this->original->rows($period)->first();
+                $rows = [$base];
+                for ($i = 1; $i <= 27; $i++) {
+                    $code = sprintf('A3-FILTER-%02d', min($i, 25));
+                    $unit = $i === 26 ? 'PCS' : 'KG';
+                    $rowSource = $i === 27 ? 'LOCAL' : 'IMPORT';
+                    $rows[] = [
+                        ...$base,
+                        'material_key' => hash('sha256', json_encode([$code, $unit, $rowSource])),
+                        'part_no_erp' => $code, 'unit' => $unit, 'source' => $rowSource,
+                    ];
+                }
+
+                return collect($rows)->filter(fn ($row) => $source === null || $row['source'] === $source)->values();
+            }
+        };
+        $app->instance(A3ReportService::class, new A3ReportService($filterCalculation, $audit));
+        $a3Page = function (array $filters = [], array $extra = []) use ($http, $check) {
+            $response = $http('GET', '/a3-report', [
+                'date_from' => '2027-01-04', 'date_to' => '2027-01-08', 'source' => '',
+                'filters' => json_encode($filters), ...$extra,
+            ]);
+            $check($response->getStatusCode() === 200, 'A3 header filter renders: '.substr($response->getContent(), 0, 200));
+
+            return $response;
+        };
+        $all = $a3Page();
+        $allData = $all->original->getData();
+        $check($allData['data']['rows']->count() === 28 &&
+            count($allData['columnOptions'][0]['options']) === 26 &&
+            in_array('A3-FILTER-25', array_column($allData['columnOptions'][0]['options'], 'value'), true),
+            'A3 header choices include all ERP values and deduplicate SOURCE/UNIT variants.');
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$all->getContent());
+        $xpath = new DOMXPath($dom);
+        $check($xpath->query('//table[contains(@class,"a3-table")]/thead/tr/th[not(@data-column-filter-skip)]')->length === 1 &&
+            $xpath->query('//th[@data-column-filter-field="part_no_erp"]')->length === 1,
+            'Only PART NO ERP offers a header filter.');
+
+        $selected = $a3Page(['part_no_erp' => ['A3-FILTER-25']]);
+        $selectedData = $selected->original->getData();
+        $check($selectedData['data']['rows']->count() === 3 &&
+            $selectedData['data']['rows']->every(fn ($row) => $row['line']->part_no_erp === 'A3-FILTER-25'),
+            'A3 ERP selection includes every SOURCE/UNIT group for that ERP.');
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$selected->getContent());
+        $xpath = new DOMXPath($dom);
+        $check($xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 21 &&
+            $xpath->query('//td[contains(@class,"a3-part-erp") and @rowspan="7"]')->length === 3 &&
+            $xpath->query('//th[contains(@class,"a3-day-heading")]')->length === 5,
+            'Filtering preserves all seven control rows per material and the selected date range.');
+        $check($xpath->query('//form[@method="GET"]/input[@name="filters"]')->length === 1 &&
+            str_contains($selected->getContent(), 'filters='),
+            'A3 date form and editing actions retain the ERP filter.');
+        $selectedLocal = $a3Page(['part_no_erp' => ['A3-FILTER-25']], ['source' => 'LOCAL']);
+        $check($selectedLocal->original->getData()['data']['rows']->count() === 1,
+            'A3 ERP header filtering combines with SOURCE.');
+        $multiple = $a3Page(['part_no_erp' => ['A3-FILTER-01', 'A3-FILTER-25']]);
+        $check($multiple->original->getData()['data']['rows']->count() === 4, 'A3 supports selecting multiple ERP codes.');
+        foreach ([[], ['UNKNOWN-ERP']] as $values) {
+            $empty = $a3Page(['part_no_erp' => $values]);
+            $check($empty->original->getData()['data']['rows']->isEmpty() &&
+                str_contains($empty->getContent(), 'data-column-server') &&
+                str_contains($empty->getContent(), 'data-column-reset-all'),
+                'Empty A3 filter results retain reset controls.');
+        }
+        $reset = $a3Page();
+        $check($reset->original->getData()['data']['rows']->count() === 28, 'Clearing A3 header filters restores every material.');
+        $filteredReport = A3Report::whereDate('month', '2027-01-01')->firstOrFail();
+        $filteredLine = $filteredReport->lines()->where('part_no_erp', 'A3-FILTER-25')->firstOrFail();
+        $saved = $http('POST', '/a3-report/'.$filteredReport->id.'/material-settings', [
+            'revision' => $filteredReport->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $filteredLine->id, 'address' => 'FILTER-ADDRESS',
+            'date_from' => '2027-01-04', 'date_to' => '2027-01-08', 'source' => '',
+            'filters' => '{"part_no_erp":["A3-FILTER-25"]}',
+        ]);
+        $check($saved->getStatusCode() === 302 && str_contains($saved->headers->get('Location'), 'filters=') &&
+            $filteredLine->fresh()->address === 'FILTER-ADDRESS',
+            'Saving A3 settings preserves the selected ERP filter on redirect.');
+        foreach (['{"source":["IMPORT"]}', '{"part_no_erp":"invalid"}', '{"part_no_erp":{"key":"MAT-1"}}', 'null'] as $invalidFilters) {
+            $check($http('GET', '/a3-report', ['period' => $jan->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
+                'A3 rejects invalid header filter fields and structures.');
+        }
+    } finally {
+        DB::rollBack();
+        $app->instance(A3ReportService::class, $service);
+    }
+
     $viewer = User::create([
         'name' => 'A3 viewer',
         'email' => 'a3-viewer@example.invalid',

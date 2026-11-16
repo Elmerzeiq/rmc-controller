@@ -42,6 +42,9 @@
     </x-page-header>
     <div class="card mb-4">
         <form method="GET" action="{{ route('a3-report.index') }}" class="filter-bar border-0">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
             <div>
                 <label class="form-label" for="date_from">Tanggal dari</label>
                 <input class="form-control" type="date" name="date_from" id="date_from" value="{{ $dateFrom }}"
@@ -113,7 +116,7 @@
                         <span class="badge text-bg-light border">
                             {{ $holiday->date->format('d-m') }} · {{ $holiday->name }}
                             @can('import.manage')
-                                <form method="POST" action="{{ route('a3-report.holidays.destroy', [$data['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}" class="d-inline">
+                                <form method="POST" action="{{ route('a3-report.holidays.destroy', [$data['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null]) }}" class="d-inline">
                                     @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                                     @method('DELETE')
@@ -134,27 +137,28 @@
                 <strong>{{ $data['rows']->count() }} material aktif</strong>
                 <span class="text-secondary ms-2">Jadwal penerimaan saat ini diinput manual; sumber PO terjadwal belum tersedia di aplikasi.</span>
             </div>
+            <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $data['rows']->count()]">
             <div class="a3-table-scroll" tabindex="0" aria-label="Tabel horizontal A3 Report">
                 <table class="table table-bordered table-sm align-middle mb-0 a3-table">
                     <thead>
                         <tr>
-                            <th scope="col">NO</th>
-                            <th scope="col">ADDRESS</th>
-                            <th scope="col">PART ERP</th>
-                            <th scope="col">PART NO</th>
-                            <th scope="col">DESCRIPTION</th>
-                            <th scope="col" class="numeric">SNP</th>
-                            <th scope="col" class="numeric">MIN</th>
-                            <th scope="col" class="numeric">MAX</th>
-                            <th scope="col" class="numeric">BEGINNING</th>
-                            <th scope="col">STATUS</th>
-                            <th scope="col">CONTROL</th>
-                            <th scope="col" class="numeric">TOTAL</th>
+                            <th scope="col" data-column-filter-skip>NO</th>
+                            <th scope="col" data-column-filter-skip>ADDRESS</th>
+                            <th scope="col" data-column-filter-field="part_no_erp">PART NO ERP</th>
+                            <th scope="col" data-column-filter-skip>PART NO</th>
+                            <th scope="col" data-column-filter-skip>DESCRIPTION</th>
+                            <th scope="col" data-column-filter-skip class="numeric">SNP</th>
+                            <th scope="col" data-column-filter-skip class="numeric">MIN</th>
+                            <th scope="col" data-column-filter-skip class="numeric">MAX</th>
+                            <th scope="col" data-column-filter-skip class="numeric">BEGINNING</th>
+                            <th scope="col" data-column-filter-skip>STATUS</th>
+                            <th scope="col" data-column-filter-skip>CONTROL</th>
+                            <th scope="col" data-column-filter-skip class="numeric">TOTAL</th>
                             @foreach ($data['dates'] as $date)
                                 @php
                                     $dayStatus = $data['calendar'][$date->format('Y-m-d')];
                                 @endphp
-                                <th scope="col" @class([
+                                <th scope="col" data-column-filter-skip @class([
                                     'text-center',
                                     'a3-day-heading',
                                     'a3-day-working' => $dayStatus['is_working'],
@@ -260,20 +264,23 @@
                                 </tr>
                             @endforeach
                         @empty
+                            @unless ($columnFilters)
                             <tr>
                                 <td colspan="{{ 12 + count($data['dates']) }}" class="p-0">
                                     <x-empty-state icon="box-seam" title="Belum ada material aktif sesuai SOURCE" message="Aktifkan material dengan SOURCE yang dipilih pada BOM untuk menampilkan A3 Report." />
                                 </td>
                             </tr>
+                            @endunless
                         @endforelse
                     </tbody>
                 </table>
             </div>
+            </x-table-column-filters>
         </div>
         @can('import.manage')
             <div class="modal fade" id="a3DailyModal" tabindex="-1" aria-labelledby="a3DailyTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
@@ -302,7 +309,7 @@
             </div>
             <div class="modal fade" id="a3MaterialModal" tabindex="-1" aria-labelledby="a3MaterialTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
@@ -330,7 +337,7 @@
             </div>
             <div class="modal fade" id="a3HolidayModal" tabindex="-1" aria-labelledby="a3HolidayTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo]) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />

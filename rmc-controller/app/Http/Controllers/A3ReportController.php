@@ -76,7 +76,18 @@ class A3ReportController extends Controller
             ));
         }
 
-        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source'));
+        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
+            $this->filterTableColumns(
+                $request, $data['rows'] ?? [],
+                ['part_no_erp' => fn ($row) => $row['line']->part_no_erp],
+                fn ($row, $index) => $index,
+            );
+        if ($data && $columnFilters) {
+            // Filter whole material groups so all seven control rows stay together.
+            $data['rows'] = $data['rows']->only($matchingKeys)->values();
+        }
+
+        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters'));
     }
 
     public function importOut(Request $request)
@@ -183,7 +194,7 @@ class A3ReportController extends Controller
     private function dateFilters(Request $request): array
     {
         return [...array_filter(
-            $request->only(['date_from', 'date_to']),
+            $request->only(['date_from', 'date_to', 'filters']),
             fn ($value) => $value !== null && $value !== '',
         ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }

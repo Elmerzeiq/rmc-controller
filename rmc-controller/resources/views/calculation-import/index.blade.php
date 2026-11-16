@@ -17,6 +17,9 @@
     </x-page-header>
     <div class="card mb-4">
         <form method="GET" class="filter-bar border-0" action="{{ route('calculation-import.index') }}">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
             <div>
                 <label class="form-label" for="period">Bulan awal perhitungan</label>
                 <select class="form-select" name="period" id="period" @disabled($periods->isEmpty())>
@@ -73,12 +76,12 @@
             <span><i class="ci-dot ci-dot-low" aria-hidden="true"></i>Di bawah target</span>
             <span><i class="ci-dot ci-dot-empty" aria-hidden="true"></i>Belum dihitung</span>
         </div>
-        <x-table-column-filters :enabled="$rows->isNotEmpty()">
+        <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
         <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">
             <thead>
                 <tr>
                     @foreach ($columns as $label => $field)
-                        <th scope="col" rowspan="2" @if ($field !== 'part_no_erp') data-column-filter-skip @endif @class([
+                        <th scope="col" rowspan="2" @if ($field === 'part_no_erp') data-column-filter-field="part_no_erp" @else data-column-filter-skip @endif @class([
                             'numeric' => in_array($field, ['snp', 'price'], true),
                             'ci-material' => $field === 'part_no_erp',
                             'ci-detail' => in_array($field, $detailFields, true),
@@ -187,6 +190,7 @@
                         </td>
                     </tr>
                 @empty
+                    @unless ($columnFilters)
                     <tr>
                         <td colspan="{{ count($columns) + count($monthColumns) * $projectionPeriods->count() + 1 }}" class="p-0">
                             <x-empty-state icon="globe2"
@@ -194,6 +198,7 @@
                                 :message="request()->filled('q') ? 'Coba kata pencarian lain.' : 'Tambahkan material dengan SOURCE yang dipilih pada BOM Master.'" />
                         </td>
                     </tr>
+                    @endunless
                 @endforelse
             </tbody>
         </x-table>

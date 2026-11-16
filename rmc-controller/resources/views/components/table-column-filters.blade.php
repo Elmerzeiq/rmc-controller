@@ -9,7 +9,7 @@
             <span class="column-filter-symbol"><i class="bi bi-funnel" aria-hidden="true"></i></span>
             <div>
                 <div class="fw-semibold" data-column-status role="status" aria-live="polite"></div>
-                <div class="text-secondary">{{ $server !== null ? 'Filter kolom berlaku pada seluruh data dan export.' : 'Filter kolom berlaku pada halaman ini.' }}</div>
+                <div class="text-secondary">{{ $server !== null ? 'Filter kolom berlaku pada seluruh data.' : 'Filter kolom berlaku pada halaman ini.' }}</div>
             </div>
         </div>
         <button class="btn btn-light btn-sm" type="button" data-column-reset-all disabled>
@@ -408,7 +408,10 @@
                         content.className = 'column-filter-header';
                         content.append(...Array.from(header.childNodes), button);
                         header.append(content);
-                        const column = server?.columns[index];
+                        const field = header.dataset.columnFilterField;
+                        const column = field
+                            ? server?.columns.find((column) => column.field === field)
+                            : server?.columns[index];
                         const labels = new Map(column
                             ? column.options.map((option) => [option.value, option.label])
                             : rows.map((row) => [row.values[index], row.values[index]]));

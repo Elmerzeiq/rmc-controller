@@ -40,8 +40,19 @@ class ImportCalculationController extends Controller
             ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
             : collect([null]);
         $all = $service->rows($period, $request->input('q'), $projectionPeriods->last(), $source);
+        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
+            $this->filterTableColumns(
+                $request, $all, ['part_no_erp' => fn ($row) => $row['part_no_erp']],
+                fn ($row, $index) => $index,
+            );
+        if ($columnFilters) {
+            $all = $all->only($matchingKeys)->values();
+        }
         $query = array_filter(['period' => $period?->id, 'q' => $request->input('q')], fn ($value) => $value !== null && $value !== '');
         $query['source'] = $source ?? '';
+        if ($columnFilters) {
+            $query['filters'] = json_encode($columnFilters);
+        }
         if ($request->boolean('export')) {
             $headers = array_keys($columns);
             $numberFormats = [7 => '#,##0.######', 9 => '#,##0.00####'];
@@ -81,7 +92,7 @@ class ImportCalculationController extends Controller
         $rows = new LengthAwarePaginator($all->forPage($page, 20)->values(), $all->count(), 20, $page,
             ['path' => $request->url(), 'query' => $query]);
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source'));
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters'));
     }
 
     public function create(Request $request, ImportCalculationLevelImportService $imports)

@@ -1,11 +1,16 @@
 <?php
 
+use App\Models\A3Report;
 use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\SalesOrderQuantity;
+use App\Services\A3ReportService;
 use App\Services\AuditLogService;
 use App\Services\ImportCalculationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -109,12 +114,12 @@ $check($ciSheet->getHighestColumn() === 'AA' && $ciSheet->getCell('K1')->getValu
 $ciBook->disconnectWorksheets();
 
 // Real A3 receipts and issues feed a separate live level without changing projections.
-$ciClock = \Carbon\CarbonImmutable::getTestNow();
-\Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+$ciClock = CarbonImmutable::getTestNow();
+CarbonImmutable::setTestNow(CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
 DB::beginTransaction();
 try {
-    $ciActualService = app(\App\Services\A3ReportService::class);
-    $ciActualReport = \App\Models\A3Report::whereDate('month', '2038-12-01')->firstOrFail();
+    $ciActualService = app(A3ReportService::class);
+    $ciActualReport = A3Report::whereDate('month', '2038-12-01')->firstOrFail();
     $ciActualLine = $ciActualReport->lines()->where('material_key', $ciKey)->firstOrFail();
     $ciActualDate = $ciDec->month->copy()->startOfMonth()->nextWeekday()->format('Y-m-d');
     $ciFutureDate = '2038-12-22';
@@ -158,7 +163,7 @@ try {
     $ciActualService->report($ciJan);
     $check($ciRow($ciJan)['actual_stock'] === null && $ciRow($ciJan)['actual_stock_level'] === null,
         'Future monthly reports do not display a balance as if it were already actual.');
-    $ciReadState = [\App\Models\A3Report::count(), AuditLog::count(), $ci->revision()];
+    $ciReadState = [A3Report::count(), AuditLog::count(), $ci->revision()];
     $actualPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
     $check(trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/span)')) === '0,70' &&
         trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[14]/span)')) === '1,59' &&
@@ -173,13 +178,13 @@ try {
         $actualSheet->getCell('N'.$actualPcs)->getValue() == 1.592592,
         'Excel exports the actual 0.70 level separately from the unchanged projected level.');
     $actualBook->disconnectWorksheets();
-    $check($ciReadState === [\App\Models\A3Report::count(), AuditLog::count(), $ci->revision()],
+    $check($ciReadState === [A3Report::count(), AuditLog::count(), $ci->revision()],
         'Calculation pages and exports only read A3 balances without creating reports or rewriting inputs.');
-    \Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2039-01-15 12:00:00', 'Asia/Jakarta'));
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2039-01-15 12:00:00', 'Asia/Jakarta'));
     $check($ciRow($ciDec)['actual_stock'] === '84.500000' && $ciRow($ciDec)['actual_as_of'] === '2038-12-31' &&
         $ciRow($ciJan)['actual_stock'] === '84.500000',
         'A closed month uses its month-end balance and A3 rollover supplies the next month actual beginning.');
-    \Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+    CarbonImmutable::setTestNow(CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
     $ciActualWrite('actual_out', '112');
     $check($ciRow($ciDec)['actual_stock'] === '108.000000' && $ciRow($ciDec)['actual_stock_level'] === '0.800000',
         'Correcting an issue replaces the original amount rather than adding a second deduction.');
@@ -189,7 +194,7 @@ try {
         'A genuine zero balance produces a zero actual level instead of falling back to projection.');
     DB::beginTransaction();
     try {
-        \App\Models\SalesOrderQuantity::where('planning_period_id', $ciJan->id)->update(['quantity' => 0]);
+        SalesOrderQuantity::where('planning_period_id', $ciJan->id)->update(['quantity' => 0]);
         $check($ciRow($ciDec)['next_forecast'] === '0.000000' && $ciRow($ciDec)['actual_stock_level'] === null,
             'Zero following-month USE does not cause division by zero or a misleading level.');
     } finally {
@@ -197,13 +202,13 @@ try {
     }
 } finally {
     DB::rollBack();
-    \Carbon\CarbonImmutable::setTestNow($ciClock);
+    CarbonImmutable::setTestNow($ciClock);
 }
 
 // SOURCE scopes the shared calculation and A3 identities without changing existing IMPORT keys.
 DB::beginTransaction();
-$ciSourceClock = \Carbon\CarbonImmutable::getTestNow();
-\Carbon\CarbonImmutable::setTestNow(\Carbon\CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
+$ciSourceClock = CarbonImmutable::getTestNow();
+CarbonImmutable::setTestNow(CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
 try {
     $localKey = $ci->key('000-CI-MAT', 'PCS', 'LOCAL');
     $check($localKey !== $ciKey && $ciKey === hash('sha256', json_encode(['000-CI-MAT', 'PCS'], JSON_THROW_ON_ERROR)),
@@ -261,7 +266,7 @@ try {
         'All-source Excel preserves separate rows for identical ERP and UNIT in LOCAL and IMPORT.');
     $allBook->disconnectWorksheets();
 
-    $a3Service = app(\App\Services\A3ReportService::class);
+    $a3Service = app(A3ReportService::class);
     $localA3 = $a3Service->report($ciDec, 'LOCAL');
     $importA3 = $a3Service->report($ciDec, 'IMPORT');
     $localLine = $localA3['rows']->firstWhere('line.material_key', $localKey)['line'];
@@ -317,7 +322,7 @@ try {
         'LOCAL supports the same viewer and manager permissions as IMPORT.');
 } finally {
     DB::rollBack();
-    \Carbon\CarbonImmutable::setTestNow($ciSourceClock);
+    CarbonImmutable::setTestNow($ciSourceClock);
     auth()->guard('web')->setUser($user->fresh());
 }
 $staleCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
@@ -374,7 +379,7 @@ $check($http('POST', '/calculation-import', $ciPayload(['period' => $gapCi->id,
     'A crafted request cannot insert a second opening balance after a calendar gap.');
 DB::beginTransaction();
 try {
-    \App\Models\ImportCalculationInput::create(['month' => $gapCi->month->format('Y-m-d'),
+    ImportCalculationInput::create(['month' => $gapCi->month->format('Y-m-d'),
         'material_key' => $ciKey, 'part_no_erp' => '000-CI-MAT', 'unit' => 'PCS',
         'opening_stock' => '999', 'target_level' => '1.5']);
     $check($ciRow($gapCi)['opening_stock'] === null && ! $ciRow($gapCi)['opening_editable'],
@@ -429,6 +434,66 @@ $check($ciXpath($ciFirst)->query('//*[@data-calculation-import-table]//tbody/tr'
 $ciBook = $readCiExport(['period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2], 'ci-all-pages');
 $check($ciBook->getActiveSheet()->getHighestRow() === 23, 'Export includes all filtered material rows independently of pagination.');
 $ciBook->disconnectWorksheets();
+$ciHeaderOptions = $ciFirst->original->getData()['columnOptions'][0]['options'];
+$check(count($ciHeaderOptions) === 22 && in_array('CI-PAD-021', array_column($ciHeaderOptions, 'value'), true),
+    'Calculation header choices include ERP values beyond the first page.');
+$ciSelected = $http('GET', '/calculation-import', [
+    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'filters' => '{"part_no_erp":["CI-PAD-021"]}',
+]);
+$ciSelectedData = $ciSelected->original->getData();
+$check($ciSelected->getStatusCode() === 200 && $ciSelectedData['rows']->total() === 1 &&
+    $ciSelectedData['rows']->first()['part_no_erp'] === 'CI-PAD-021',
+    'Calculation ERP header filtering finds a material on a later page.');
+$check($ciXpath($ciSelected)->query('//th[@data-column-filter-field="part_no_erp"]')->length === 1 &&
+    $ciXpath($ciSelected)->query('//form[@method="GET"]/input[@name="filters"]')->length === 1 &&
+    str_contains($ciSelected->getContent(), 'data-column-server') &&
+    str_contains($ciSelected->getContent(), 'filters='),
+    'Calculation uses the server header filter and retains it in the main form and export link.');
+$ciSelection = array_map(fn ($index) => 'CI-PAD-'.str_pad($index, 3, '0', STR_PAD_LEFT), range(1, 21));
+$ciPaginated = $http('GET', '/calculation-import', [
+    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'source' => 'IMPORT', 'page' => 2,
+    'filters' => json_encode(['part_no_erp' => $ciSelection]),
+]);
+$ciPaginatedRows = $ciPaginated->original->getData()['rows'];
+$check($ciPaginated->getStatusCode() === 200 && $ciPaginatedRows->total() === 21 &&
+    $ciPaginatedRows->count() === 1 && str_contains($ciPaginatedRows->previousPageUrl(), 'filters=') &&
+    str_contains($ciPaginatedRows->previousPageUrl(), 'source=IMPORT'),
+    'Calculation pagination uses filtered totals and preserves ERP, source and search filters.');
+$ciBook = $readCiExport([
+    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2,
+    'filters' => json_encode(['part_no_erp' => $ciSelection]),
+], 'ci-header-filtered');
+$ciSheet = $ciBook->getActiveSheet();
+$check($ciSheet->getHighestDataRow() === 22 && $ciSheet->getCell('A2')->getValue() === 'CI-PAD-001' &&
+    $ciSheet->getCell('A22')->getValue() === 'CI-PAD-021',
+    'Calculation Excel export includes all 21 ERP-filtered rows across pages.');
+$ciBook->disconnectWorksheets();
+$ciVariants = $http('GET', '/calculation-import', [
+    'period' => $ciDec->id, 'source' => '', 'filters' => '{"part_no_erp":["000-CI-MAT"]}',
+]);
+$ciVariantRows = $ciVariants->original->getData()['rows'];
+$check($ciVariants->getStatusCode() === 200 && $ciVariantRows->total() === 3 &&
+    $ciVariantRows->pluck('source')->unique()->count() === 2 && $ciVariantRows->pluck('unit')->unique()->count() === 2,
+    'Calculation ERP filtering retains every matching UNIT and SOURCE group.');
+$ciVariantOptions = $ciVariants->original->getData()['columnOptions'][0]['options'];
+$check(count(array_filter($ciVariantOptions, fn ($option) => $option['value'] === '000-CI-MAT')) === 1,
+    'Calculation header options deduplicate ERP values shared by multiple units and sources.');
+foreach ([[], ['UNKNOWN-CI-ERP']] as $values) {
+    $ciEmptyFilter = $http('GET', '/calculation-import', [
+        'period' => $ciDec->id, 'filters' => json_encode(['part_no_erp' => $values]),
+    ]);
+    $check($ciEmptyFilter->getStatusCode() === 200 && $ciEmptyFilter->original->getData()['rows']->total() === 0 &&
+        str_contains($ciEmptyFilter->getContent(), 'data-column-reset-all') &&
+        $ciXpath($ciEmptyFilter)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 0,
+        'Empty Calculation header results keep the table header and reset controls.');
+}
+foreach (['{"supplier_raw":["SUP"]}', '{"part_no_erp":"bad"}', '{"part_no_erp":{"key":"CI-PAD-021"}}', 'null'] as $invalidFilters) {
+    $check($http('GET', '/calculation-import', ['period' => $ciDec->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
+        'Calculation rejects invalid header filter columns and structures.');
+}
+$ciReset = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-']);
+$check($ciReset->original->getData()['rows']->total() === 22,
+    'Removing the Calculation header filter restores all matching ERP rows.');
 $check(AuditLog::where('action', 'calculation.import.input')->exists(), 'Manual stock and target changes are audited.');
 foreach ([$viewer, $staff] as $ciReader) {
     auth()->guard('web')->setUser($ciReader);
