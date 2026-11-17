@@ -24,6 +24,7 @@ use App\Services\SalesOrderManualService;
 use Database\Seeders\RolePermissionSeeder;
 use Database\Seeders\UnitSeeder;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -132,7 +133,7 @@ try {
     $denied->setRelation('roles', collect());
     $inactive = $user->fresh();
     $inactive->is_active = false;
-    $httpKernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+    $httpKernel = $app->make(HttpKernel::class);
     $cookies = [];
     $http = function ($method, $uri, $payload = []) use ($httpKernel, &$cookies) {
         $response = $httpKernel->handle(Request::create($uri, $method, $payload, $cookies, [], ['HTTP_ACCEPT' => 'application/json']));
@@ -487,6 +488,208 @@ try {
         $app->forgetInstance(ImportService::class);
         $imports = app(ImportService::class);
     }
+
+    // Material size checks share the private SQLite fixtures, with all changes rolled back.
+    (function () use ($app, $check, $reject, $temp) {
+        $previousUser = auth()->guard('web')->user();
+        $previousRequest = app('request');
+        $autofillAuditCount = AuditLog::where('action', 'bom.material_size_autofill')->count();
+        $fixture = 0;
+        DB::beginTransaction();
+        try {
+            $user = User::create([
+                'name' => 'Size check', 'email' => 'size-check@example.invalid',
+                'password' => bin2hex(random_bytes(20)), 'is_active' => true,
+            ]);
+            $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
+            auth()->guard('web')->setUser($user->fresh());
+            $batch = ImportBatch::create([
+                'user_id' => $user->id, 'type' => 'BOM', 'mode' => 'master', 'status' => 'committed',
+                'filename' => 'Size fixtures', 'file_hash' => hash('sha256', 'Size fixtures'),
+                'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now(),
+            ]);
+            $seed = fn ($code, $part, $size = null, $extra = []) => BomMaster::create([
+                'part_no_fg_erp' => 'SIZE-FG-'.$code, 'part_no_erp' => 'SIZE-MAT-'.$code,
+                'source' => 'LOCAL', 'supplier_raw' => 'SIZE-SUP', 'use' => '1',
+                'part_no_old' => $part, 'ukuran_material' => $size, 'import_batch_id' => $batch->id,
+                'is_current' => true, 'is_active' => true, ...$extra,
+            ]);
+            $fields = fn ($item, $changes = []) => [
+                ...$item->only(array_values(ExcelHeaderMapper::bomInputFields())), 'use' => '1', ...$changes,
+            ];
+            $current = fn ($item) => BomMaster::currentMaster()->where('part_no_erp', $item->part_no_erp)->firstOrFail();
+            $master = app(BomMasterService::class);
+            $manager = app(BomManagementService::class);
+            $imports = app(ImportService::class);
+            $httpKernel = $app->make(HttpKernel::class);
+            $cookies = [];
+            $http = function ($method, $url, $data = []) use ($httpKernel, &$cookies) {
+                $response = $httpKernel->handle(Request::create(
+                    $url, $method, $data, $cookies, [], ['HTTP_ACCEPT' => 'application/json'],
+                ));
+                foreach ($response->headers->getCookies() as $cookie) {
+                    $cookies[$cookie->getName()] = $cookie->getValue();
+                }
+
+                return $response;
+            };
+            $file = function ($values) use ($temp, &$fixture) {
+                $path = $temp.'/size-'.++$fixture.'.xlsx';
+                $book = new Spreadsheet;
+                $book->getActiveSheet()->fromArray([
+                    array_keys(ExcelHeaderMapper::bomInputFields()),
+                    ...array_map(fn ($row) => array_map(fn ($field) => $row[$field] ?? null,
+                        array_values(ExcelHeaderMapper::bomInputFields())), $values),
+                ], null, 'A1', true);
+                (new Xlsx($book))->save($path);
+                $book->disconnectWorksheets();
+
+                return $path;
+            };
+
+            $manual = collect(range(1, 9))->map(fn ($n) => $seed('MANUAL-'.$n, '1100000 X 4800'));
+            $exception = $seed('EXCEPTION', '1100000 X 4800', 4700);
+            $unrelated = [
+                $seed('OTHER-PART', '2200000 X 4800'),
+                $seed('OTHER-CASE', '1100000 x 4800'),
+                $seed('OTHER-SPACING', '1100000  X 4800'),
+                $seed('LEADING-ZERO', '01100000 X 4800'),
+                $seed('INACTIVE', '1100000 X 4800', null, ['is_active' => false]),
+                $seed('HISTORY', '1100000 X 4800', null, ['is_current' => false, 'is_active' => false]),
+            ];
+            $manualData = $fields($manual->first(), ['bom_id' => $manual->first()->id, 'ukuran_material' => 4800]);
+            $revision = $master->revision();
+            $preview = $http('POST', '/bom/preview', $manualData);
+            $check($preview->getStatusCode() === 200 && str_contains($preview->getContent(), '8 baris BOM aktif lainnya'),
+                'Manual preview discloses the eight other blank rows that will be filled.');
+            $check($manual->every(fn ($item) => $item->fresh()->ukuran_material === null) && $master->revision() === $revision,
+                'Preview does not write material sizes or change the BOM revision.');
+            $token = $preview->original->getData()['token'];
+            $saved = $http('POST', '/bom/commit', ['token' => $token, 'confirmed' => 1]);
+            $check($saved->getStatusCode() === 302 && $manual->every(fn ($item) => $current($item)->ukuran_material === 4800),
+                'Saving one row fills all nine matching blank rows.');
+            $check($exception->fresh()->ukuran_material === 4700 && $exception->fresh()->is_current &&
+                collect($unrelated)->every(fn ($item) => $item->fresh()->ukuran_material === null),
+                'Filled exceptions, different full text, case, spacing, leading zeros, inactive rows and history remain untouched.');
+            $check($manual->every(fn ($item) => ! $item->fresh()->is_current && $item->fresh()->ukuran_material === null) &&
+                AuditLog::where('action', 'bom.material_size_autofill')->count() === $autofillAuditCount + 8,
+                'Autofill creates audited new versions and preserves all historical blank values.');
+            $override = $current($manual[1]);
+            $manager->save($fields($override, ['bom_id' => $override->id, 'ukuran_material' => 4600]), $master->revision());
+            $check($current($override)->ukuran_material === 4600 && $current($manual[2])->ukuran_material === 4800 &&
+                $exception->fresh()->ukuran_material === 4700,
+                'An automatically filled row remains independently editable.');
+
+            $blankPartA = $seed('BLANK-PART-A', null);
+            $blankPartB = $seed('BLANK-PART-B', null);
+            $manager->save($fields($blankPartA, ['bom_id' => $blankPartA->id, 'ukuran_material' => 123]), $master->revision());
+            $check($blankPartB->fresh()->ukuran_material === null, 'An empty PART NO OLD never groups unrelated materials.');
+            $donor = $seed('LOOKUP-DONOR', 'LOOKUP X 5500', 5500);
+            $lookup = $manager->validate($fields($donor, ['part_no_fg_erp' => 'NEW-LOOKUP-FG',
+                'part_no_erp' => 'NEW-LOOKUP-MAT', 'ukuran_material' => null]));
+            $check($lookup['fields']['ukuran_material'] === 5500 && count($lookup['materialSizeWarnings']) === 1,
+                'A new manual row with an empty size inherits a single known matching size in preview.');
+
+            $outside = $seed('OUTSIDE-IMPORT', 'IMPORT X 4800');
+            $template = $fields($outside);
+            $importRows = array_map(fn ($n) => [
+                ...$template, 'part_no_fg_erp' => 'IMPORT-FG-'.$n, 'part_no_erp' => 'IMPORT-MAT-'.$n,
+                'ukuran_material' => $n === 10 ? 4800 : null,
+            ], range(1, 10));
+            $importBatch = $imports->preview('BOM', [], $file($importRows));
+            $previewRows = $importBatch->rows()->orderBy('line_number')->get();
+            $sizeIndex = array_search('ukuran_material', array_values(ExcelHeaderMapper::bomInputFields()), true);
+            $check($importBatch->status === 'preview' && $previewRows->every(fn ($row) => $row->normalized_values['ukuran_material'] === 4800) &&
+                $previewRows->first()->raw_values[$sizeIndex] === null && count($previewRows->first()->warnings) === 1,
+                'A donor in the last workbook row fills earlier blank rows without altering source cells.');
+            $check($outside->fresh()->ukuran_material === null && count($importBatch->summary['material_size_updates']) === 1,
+                'Import preview records an outside-file update without writing the master.');
+            $importPage = $http('GET', '/imports/bom/'.$importBatch->id);
+            $check($importPage->getStatusCode() === 200 && str_contains($importPage->getContent(), 'Diisi otomatis') &&
+                str_contains($importPage->getContent(), '1 baris BOM aktif lainnya'),
+                'Import preview displays inferred sizes and the additional matching master row.');
+            $imports->commit($importBatch);
+            $check(BomMaster::currentMaster()->where('part_no_old', 'IMPORT X 4800')->where('ukuran_material', 4800)->count() === 11 &&
+                $outside->fresh()->ukuran_material === null && ! $outside->fresh()->is_current,
+                'Import commit saves all ten workbook rows and versions the outside-file blank.');
+
+            $importException = BomMaster::currentMaster()->where('part_no_erp', 'IMPORT-MAT-1')->firstOrFail();
+            $manager->save($fields($importException, ['bom_id' => $importException->id, 'ukuran_material' => 4700]), $master->revision());
+            $reimport = $imports->preview('BOM', [], $file([
+                [...$importRows[0], 'ukuran_material' => null],
+                [...$template, 'part_no_fg_erp' => 'IMPORT-NEW-FG', 'part_no_erp' => 'IMPORT-NEW-MAT'],
+            ]));
+            $reimportRows = $reimport->rows()->orderBy('line_number')->get();
+            $check($reimportRows[0]->normalized_values['ukuran_material'] === 4700 &&
+                $reimportRows[1]->normalized_values['ukuran_material'] === null && $reimportRows[1]->warnings,
+                'Reimport keeps a saved per-row exception and warns instead of choosing between conflicting master sizes.');
+            $imports->commit($reimport);
+            $check($current($importException)->ukuran_material === 4700,
+                'Committing an empty Excel size preserves its matching saved exception.');
+
+            $conflictTemplate = [...$template, 'part_no_old' => 'CONFLICT X 4800'];
+            $conflictBatch = $imports->preview('BOM', [], $file(array_map(fn ($n, $size) => [
+                ...$conflictTemplate, 'part_no_fg_erp' => 'CONFLICT-FG-'.$n, 'part_no_erp' => 'CONFLICT-MAT-'.$n,
+                'ukuran_material' => $size,
+            ], [1, 2, 3], [4800, 4700, null])));
+            $conflictRows = $conflictBatch->rows()->orderBy('line_number')->get();
+            $check($conflictBatch->status === 'preview' && $conflictRows[0]->normalized_values['ukuran_material'] === 4800 &&
+                $conflictRows[1]->normalized_values['ukuran_material'] === 4700 &&
+                $conflictRows[2]->normalized_values['ukuran_material'] === null && $conflictRows[2]->warnings,
+                'Conflicting explicit Excel sizes remain editable and blanks receive a warning without a guessed value.');
+            $invalidBatch = $imports->preview('BOM', [], $file([
+                [...$conflictTemplate, 'part_no_old' => 'INVALID X 99', 'part_no_erp' => 'INVALID-A', 'use' => '-1', 'ukuran_material' => 99],
+                [...$conflictTemplate, 'part_no_old' => 'INVALID X 99', 'part_no_erp' => 'INVALID-B', 'ukuran_material' => null],
+            ]));
+            $check($invalidBatch->status === 'invalid' &&
+                $invalidBatch->rows()->orderBy('line_number')->get()[1]->normalized_values['ukuran_material'] === null,
+                'Invalid workbook rows cannot provide an inferred material size.');
+            $reject(fn () => $imports->commit($invalidBatch), 'Invalid imports remain blocked.');
+
+            $rollbackPeer = $seed('ROLLBACK-PEER', 'ROLLBACK X 4200');
+            $rollbackBatch = $imports->preview('BOM', [], $file([
+                $fields($rollbackPeer, ['part_no_fg_erp' => 'ROLLBACK-DONOR-FG',
+                    'part_no_erp' => 'ROLLBACK-DONOR-MAT', 'ukuran_material' => 4200]),
+            ]));
+            $snapshot = DB::table('bom_master')->orderBy('id')->get()->toJson();
+            $audit = app(AuditLogService::class);
+            $app->instance(AuditLogService::class, new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    if ($action === 'bom.material_size_autofill') {
+                        throw new RuntimeException('Synthetic size propagation failure.');
+                    }
+
+                    return parent::record($action, $entity, $before, $after);
+                }
+            });
+            try {
+                $failed = false;
+                try {
+                    $imports->commit($rollbackBatch);
+                } catch (RuntimeException $error) {
+                    $failed = $error->getMessage() === 'Synthetic size propagation failure.';
+                }
+                $check($failed && DB::table('bom_master')->orderBy('id')->get()->toJson() === $snapshot &&
+                    $rollbackBatch->fresh()->status === 'preview',
+                    'Propagation failure rolls back workbook rows, related versions and batch status together.');
+            } finally {
+                $app->instance(AuditLogService::class, $audit);
+            }
+            $manager->save($fields($donor, ['bom_id' => $donor->id, 'price' => '1']), $master->revision());
+            $reject(fn () => $imports->commit($rollbackBatch), 'A BOM change invalidates an earlier size propagation preview.');
+            $check($rollbackPeer->fresh()->ukuran_material === null, 'A stale preview cannot modify related rows.');
+        } finally {
+            DB::rollBack();
+            $app->instance('request', $previousRequest);
+            if ($previousUser) {
+                auth()->guard('web')->setUser($previousUser);
+            } else {
+                auth()->guard('web')->forgetUser();
+            }
+        }
+    })();
 
     require __DIR__.'/checks/categories.php';
     require __DIR__.'/checks/bom-categories.php';

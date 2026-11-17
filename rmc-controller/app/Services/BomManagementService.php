@@ -31,7 +31,14 @@ class BomManagementService
             ]);
         }
 
-        return compact('old', 'fields');
+        $sizePlan = $this->master->planMaterialSizes(
+            [$fields], $old ? [$old->id] : [], preferEnteredSize: true,
+        );
+        $fields = $sizePlan['values'][0];
+        $materialSizeUpdates = $sizePlan['updates'];
+        $materialSizeWarnings = $sizePlan['warnings'][0] ?? [];
+
+        return compact('old', 'fields', 'materialSizeUpdates', 'materialSizeWarnings');
     }
 
     public function save(array $data, int $revision): BomMaster
@@ -67,6 +74,7 @@ class BomManagementService
                         'master_bom' => true,
                         'manual' => true,
                         'previous_item_id' => $old?->id,
+                        'material_size_updates' => $ctx['materialSizeUpdates'],
                     ],
                     'total_rows' => 1,
                     'valid_rows' => 1,
@@ -84,9 +92,10 @@ class BomManagementService
                     'raw_values' => $raw,
                     'normalized_values' => $normalized,
                     'errors' => [],
-                    'warnings' => [],
+                    'warnings' => $ctx['materialSizeWarnings'],
                     'differences' => ['before' => $before, 'after' => $item->toArray()],
                 ]);
+                $this->master->saveMaterialSizeUpdates($batch, $ctx['materialSizeUpdates']);
                 $this->master->changed();
                 $this->audit->record($old ? 'bom.revise' : 'bom.create', $item, $before, $item->toArray());
 

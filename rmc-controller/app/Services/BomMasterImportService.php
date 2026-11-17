@@ -102,6 +102,14 @@ class BomMasterImportService
                     $values[$field] = $old?->$field;
                 }
             }
+            // Reimporting an empty size must not replace a previously entered per-row exception.
+            if (($values['ukuran_material'] ?? null) === null
+                && ($values['part_no_old'] ?? null) !== null && $values['part_no_old'] !== ''
+                && $old?->is_active && $old->part_no_old === $values['part_no_old']
+                && $old->ukuran_material !== null) {
+                $values['ukuran_material'] = $old->ukuran_material;
+                $warnings[] = 'UKURAN MATERIAL '.$old->ukuran_material.' dipertahankan dari master BOM.';
+            }
             // Legacy workbooks without UNIT retain the unit already assigned to this identity.
             $values['unit'] = array_key_exists('unit', $values)
                 ? ($values['unit'] === null ? null : strtoupper($values['unit']))
@@ -121,8 +129,21 @@ class BomMasterImportService
                 'differences' => ['before' => $before, 'after' => $values],
             ];
         }
+        $validValues = [];
+        foreach ($rows as $index => $row) {
+            if ($row['status'] === 'valid') {
+                $validValues[$index] = $row['normalized_values'];
+            }
+        }
+        $sizePlan = $this->master->planMaterialSizes($validValues);
+        foreach ($sizePlan['values'] as $index => $values) {
+            $rows[$index]['normalized_values'] = $values;
+            $rows[$index]['differences']['after'] = $values;
+            $rows[$index]['warnings'] = [...$rows[$index]['warnings'], ...($sizePlan['warnings'][$index] ?? [])];
+        }
         $summary = [
             'errors' => $header['errors'],
+            'material_size_updates' => $sizePlan['updates'],
             'months' => [],
             'totals' => [],
             'removed_rows' => [],
@@ -198,6 +219,7 @@ class BomMasterImportService
                     $this->master->saveImported($batch, $row->normalized_values);
                     $row->update(['status' => 'committed']);
                 }
+                $this->master->saveMaterialSizeUpdates($batch, $batch->summary['material_size_updates'] ?? []);
                 $batch->update(['status' => 'committed', 'committed_at' => now()]);
                 $this->master->changed();
                 $this->audit->record('import.commit', $batch, null, [

@@ -14,6 +14,32 @@
         }}
     </x-alert>
     @if ($data)
+        @if ($materialSizeWarnings ?? [])
+            <x-alert type="warning">
+                <ul class="mb-0">
+                    @foreach ($materialSizeWarnings as $warning)
+                        <li>{{ $warning }}</li>
+                    @endforeach
+                </ul>
+            </x-alert>
+        @endif
+        @if (($materialSizeUpdates ?? []))
+            <div class="card mb-4" data-bom-size-updates>
+                <div class="card-header"><strong>Pengisian otomatis ukuran material</strong></div>
+                <div class="card-body">
+                    <p class="mb-2">{{ count(($materialSizeUpdates ?? [])) }} baris BOM aktif lainnya {{ 'akan' }} diisi karena seluruh PART NO OLD sama. Ukuran yang sudah terisi tetap dipertahankan dan setiap baris dapat diedit sendiri.</p>
+                    <ul class="mb-0">
+                        @foreach (collect(($materialSizeUpdates ?? []))->groupBy(fn ($update) => json_encode([$update['part_no_old'], $update['ukuran_material']])) as $group)
+                            <li>
+                                {{ $group->first()['part_no_old'] }}:
+                                @integer($group->first()['ukuran_material'])
+                                ({{ $group->count() }} baris)
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+        @endif
         <div class="card mb-4">
             <x-table>
                 <thead>

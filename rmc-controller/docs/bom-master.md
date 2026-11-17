@@ -20,7 +20,7 @@ VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung d
 
 PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer positif dan menjadi pembagi kebutuhan material dalam forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
 
-File lama tanpa kolom detail tetap mempertahankan nilai yang sudah tersimpan. Kolom baru yang sengaja dikosongkan akan mengosongkan nilainya. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
+File lama tanpa kolom detail tetap mempertahankan nilai yang sudah tersimpan. Kolom detail yang sengaja dikosongkan akan mengosongkan nilainya, kecuali UKURAN MATERIAL yang mengikuti aturan pengisian berdasarkan PART NO OLD di bawah. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
 
 Untuk database yang sudah terpasang, jalankan php artisan rmc:upgrade-bom-details dari folder aplikasi. Perintah ini hanya menambahkan kolom yang belum ada dan dapat dijalankan ulang. Instalasi baru langsung mendapat kolom tersebut dari migration dasar yang sudah ada.
 
@@ -57,3 +57,15 @@ Revision diambil dari ID audit terbaru dengan action `bom.master_changed`, sehin
 Database lokal telah dipindahkan setelah backup. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; hasil conversion seluruh siklus tetap sama. Tabel customer, supplier, FG, material, BOM items, dan state lama telah dihapus. Dua migration tambahan membuat master `units` dan kolom `bom_master.unit`; total 17 migration dan 17 tabel termasuk tabel teknis Laravel.
 
 `php scripts/check-bom-master.php` memeriksa migration/rollback, import, versi manual, pencocokan ERP, perhitungan dan export, stale preview, transaksi, permission, serta halaman menggunakan SQLite di memori. Named lock MySQL pada pengujian ini diganti callback; pemeriksaan MySQL dilakukan terpisah.
+
+## Pengisian otomatis ukuran berdasarkan PART NO OLD
+
+Ukuran material yang kosong diisi berdasarkan seluruh teks PART NO OLD yang sama, termasuk kapitalisasi, leading zero, dan spasi di dalam teks. PART NO OLD kosong tidak menjadi kelompok. Baris nonaktif dan versi lama tidak diubah.
+
+Pada input manual, ukuran yang dimasukkan mengisi baris BOM aktif lain yang masih kosong. Setiap baris tetap dapat diedit sendiri; ukuran yang sudah terisi tidak ditimpa. Jika ukuran dibiarkan kosong, satu ukuran yang konsisten dari master aktif dapat dipakai sebagai nilai awal.
+
+Import memeriksa seluruh file sebelum mengisi ukuran, sehingga ukuran boleh diisi pada baris mana pun. Ukuran eksplisit tetap dipertahankan; sel kosong pada identitas yang sudah tersimpan juga mempertahankan ukuran sebelumnya selama PART NO OLD tetap sama. Jika terdapat beberapa ukuran berbeda untuk PART NO OLD yang sama, sel kosong tetap kosong dan preview memberi peringatan. Baris invalid tidak menjadi sumber ukuran.
+
+Preview menampilkan ukuran hasil pengisian dan jumlah baris master lain di luar file yang akan ikut diisi. Perubahan baru disimpan setelah konfirmasi, membuat versi BOM baru dan audit dalam transaksi yang sama. File sumber tetap utuh. Sel kosong untuk UKURAN MATERIAL dengan PART NO OLD yang sama dapat terisi kembali; untuk pengecualian, masukkan ukuran yang diinginkan secara eksplisit.
+
+Jalankan php scripts/check-bom-master.php untuk memeriksa pencocokan persis, override per baris, preview, import tanpa ketergantungan urutan, konflik, reimport, histori, rollback, dan revisi memakai SQLite di memori.

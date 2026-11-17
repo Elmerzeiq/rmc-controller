@@ -197,6 +197,25 @@
             </div>
         </div>
     @endif
+    @if ($type === 'BOM')
+        @if (($batch->summary['material_size_updates'] ?? []))
+            <div class="card mb-4" data-bom-size-updates>
+                <div class="card-header"><strong>Pengisian otomatis ukuran material</strong></div>
+                <div class="card-body">
+                    <p class="mb-2">{{ count(($batch->summary['material_size_updates'] ?? [])) }} baris BOM aktif lainnya {{ ($batch->committed_at !== null) ? 'telah' : 'akan' }} diisi karena seluruh PART NO OLD sama. Ukuran yang sudah terisi tetap dipertahankan dan setiap baris dapat diedit sendiri.</p>
+                    <ul class="mb-0">
+                        @foreach (collect(($batch->summary['material_size_updates'] ?? []))->groupBy(fn ($update) => json_encode([$update['part_no_old'], $update['ukuran_material']])) as $group)
+                            <li>
+                                {{ $group->first()['part_no_old'] }}:
+                                @integer($group->first()['ukuran_material'])
+                                ({{ $group->count() }} baris)
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+        @endif
+    @endif
     @if ($batch->mode === 'master')
         <x-alert type="info">
             Import menambah atau memperbarui master BOM. Relasi yang tidak ada di file tetap aktif. Perubahan berlaku
@@ -251,9 +270,18 @@
                                 @endif
                             </td>
                             @foreach ($previewHeaders as $i => $header)
-                                @php $value = $row->raw_values[$i] ?? null; @endphp
+                                @php
+                                    $value = $row->raw_values[$i] ?? null;
+                                    $autoSize = $type === 'BOM'
+                                        && ($batch->header_mapping[$i]['field'] ?? null) === 'ukuran_material'
+                                        && ($value === null || $value === '')
+                                        && ($row->normalized_values['ukuran_material'] ?? null) !== null;
+                                @endphp
                                 <td>
-                                    @if (is_array($value))
+                                    @if ($autoSize)
+                                        @integer($row->normalized_values['ukuran_material'])
+                                        <small class="text-secondary d-block">Diisi otomatis</small>
+                                    @elseif (is_array($value))
                                         <span title="{{ $value['formula'] ?? '' }}">
                                             {{ $value['cached'] ?? 'Tidak ada cached value' }}
                                         </span>

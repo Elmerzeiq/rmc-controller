@@ -149,6 +149,102 @@ class BomMasterService
         return $fields;
     }
 
+    /**
+     * Resolve the complete import before filling blanks, so workbook order never selects a size.
+     * Keys in $items are retained to attach results and warnings to their original preview rows.
+     */
+    public function planMaterialSizes(array $items, array $excludedIds = [], bool $preferEnteredSize = false): array
+    {
+        $parts = collect($items)->pluck('part_no_old')
+            ->filter(fn ($part) => $part !== null && $part !== '')->uniqueStrict()->values()->all();
+        $result = ['values' => $items, 'warnings' => [], 'updates' => []];
+        if (! $parts) {
+            return $result;
+        }
+
+        $diff = app(ImportDiffService::class);
+        $replaced = [];
+        foreach ($items as $values) {
+            $replaced[$diff->identity('BOM', $values)] = true;
+        }
+        $peers = BomMaster::currentMaster()->whereIn('part_no_old', $parts)
+            ->whereNotIn('id', $excludedIds)->get()
+            // PHP comparison preserves exact text even with a case-insensitive database collation.
+            ->filter(fn ($item) => in_array($item->part_no_old, $parts, true)
+                && ! isset($replaced[$diff->identity('BOM', $item->toArray())]));
+
+        $known = [];
+        $entered = [];
+        foreach ($peers as $peer) {
+            if ($peer->ukuran_material !== null) {
+                $known['part:'.$peer->part_no_old][$peer->ukuran_material] = true;
+            }
+        }
+        foreach ($items as $values) {
+            if (($values['part_no_old'] ?? null) !== null && $values['part_no_old'] !== ''
+                && ($values['ukuran_material'] ?? null) !== null) {
+                $key = 'part:'.$values['part_no_old'];
+                $size = (int) $values['ukuran_material'];
+                $known[$key][$size] = true;
+                $entered[$key][$size] = true;
+            }
+        }
+
+        $sizes = [];
+        foreach ($known as $key => $choices) {
+            $choices = $preferEnteredSize ? ($entered[$key] ?? $choices) : $choices;
+            if (count($choices) === 1) {
+                $sizes[$key] = (int) array_key_first($choices);
+            }
+        }
+        foreach ($items as $index => $values) {
+            $part = $values['part_no_old'] ?? null;
+            if ($part === null || $part === '') {
+                continue;
+            }
+            $key = 'part:'.$part;
+            if (isset($sizes[$key]) && ($values['ukuran_material'] ?? null) === null) {
+                $result['values'][$index]['ukuran_material'] = $sizes[$key];
+                $result['warnings'][$index][] = 'UKURAN MATERIAL diisi otomatis '.$sizes[$key]
+                    ." dari PART NO OLD '$part' yang sama.";
+            } elseif (! isset($sizes[$key]) && count($known[$key] ?? []) > 1) {
+                $result['warnings'][$index][] = "PART NO OLD '$part' memiliki ukuran berbeda ("
+                    .implode(', ', array_keys($known[$key]))
+                    .'). Ukuran yang kosong tidak diisi otomatis; tentukan ukurannya sendiri.';
+            }
+        }
+        foreach ($peers as $peer) {
+            $key = 'part:'.$peer->part_no_old;
+            if ($peer->ukuran_material === null && isset($sizes[$key])) {
+                $result['updates'][] = [
+                    ...$peer->only(['id', 'part_no_old', 'part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw']),
+                    'ukuran_material' => $sizes[$key],
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    public function saveMaterialSizeUpdates(ImportBatch $batch, array $updates): void
+    {
+        foreach ($updates as $update) {
+            $old = BomMaster::lockForUpdate()->findOrFail($update['id']);
+            if (! $old->is_current || ! $old->is_active || $old->ukuran_material !== null
+                || $old->part_no_old !== $update['part_no_old']) {
+                throw ValidationException::withMessages([
+                    'bom' => 'BOM untuk pengisian ukuran otomatis berubah. Buat preview baru.',
+                ]);
+            }
+            $before = $old->toArray();
+            $item = $this->saveImported($batch, [
+                ...$old->only(array_values(ExcelHeaderMapper::bomInputFields())),
+                'ukuran_material' => $update['ukuran_material'],
+            ]);
+            app(AuditLogService::class)->record('bom.material_size_autofill', $item, $before, $item->toArray());
+        }
+    }
+
     public function saveImported(ImportBatch $batch, array $values): BomMaster
     {
         $values = $this->values($values);
