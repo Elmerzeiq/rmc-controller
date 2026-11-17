@@ -47,6 +47,13 @@ class ImportValidationService
         return bcadd($normalized, '0', 6);
     }
 
+    public function bomUse(mixed $value, string $header, array &$errors): ?string
+    {
+        $value = $this->normalizeDecimal($value, true);
+
+        return $this->number($value === null || $value === '' ? '0' : $value, $header, $errors, false, true, 4);
+    }
+
     public function integer(
         mixed $value,
         string $header,

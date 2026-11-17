@@ -174,7 +174,7 @@
                         maxlength="21"
                         data-grouped-decimal="12"
                         :value="$bom->use"
-                        required
+                        help="Kosong dianggap 0; kebutuhan material untuk baris ini menjadi 0."
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">

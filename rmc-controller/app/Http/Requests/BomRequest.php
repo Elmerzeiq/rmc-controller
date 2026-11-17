@@ -17,7 +17,7 @@ class BomRequest extends BaseRequest
     {
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
-            $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source', 'use'], true);
+            $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true);
             $presenceRule = 'nullable';
             if ($required) {
                 $presenceRule = 'required';
@@ -76,6 +76,10 @@ class BomRequest extends BaseRequest
             }
         }
         $use = $this->input('use');
+        if ($use === null || $use === '') {
+            $use = '0';
+            $this->merge(['use' => $use]);
+        }
         if (is_string($use)) {
             $use = trim($use);
             if (preg_match('/^\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,4})?$/D', $use)) {

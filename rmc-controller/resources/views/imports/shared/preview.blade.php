@@ -272,13 +272,20 @@
                             @foreach ($previewHeaders as $i => $header)
                                 @php
                                     $value = $row->raw_values[$i] ?? null;
+                                    $zeroUse = $type === 'BOM'
+                                        && ($batch->header_mapping[$i]['field'] ?? null) === 'use'
+                                        && ($value === null || (is_string($value) && trim($value) === ''))
+                                        && ($row->normalized_values['use'] ?? null) === '0.000000';
                                     $autoSize = $type === 'BOM'
                                         && ($batch->header_mapping[$i]['field'] ?? null) === 'ukuran_material'
                                         && ($value === null || $value === '')
                                         && ($row->normalized_values['ukuran_material'] ?? null) !== null;
                                 @endphp
                                 <td>
-                                    @if ($autoSize)
+                                    @if ($zeroUse)
+                                        0
+                                        <small class="text-secondary d-block">USE kosong dianggap 0</small>
+                                    @elseif ($autoSize)
                                         @integer($row->normalized_values['ukuran_material'])
                                         <small class="text-secondary d-block">Diisi otomatis</small>
                                     @elseif (is_array($value))

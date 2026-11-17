@@ -63,7 +63,7 @@ class BomMasterImportService
                 $values[$field] = $field === 'ukuran_material'
                     ? $this->validator->integer($value, $map['header'], $errors, true)
                     : ($field === 'use'
-                        ? $this->validator->number($value, $map['header'], $errors, false, true, 4)
+                        ? $this->validator->bomUse($value, $map['header'], $errors)
                         : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
                             ? $this->validator->number($value, $map['header'], $errors, true, true)
                         : $this->validator->text(
@@ -92,7 +92,7 @@ class BomMasterImportService
             $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
             $key = $this->diff->identity('BOM', $values);
             if (isset($seen[$key])) {
-                $errors[] = 'Identitas FG, material, SOURCE dan supplier duplikat dengan baris '.$seen[$key].'.';
+                $errors[] = 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier dan USE duplikat dengan baris '.$seen[$key].'.';
             }
             $seen[$key] = $row['line'];
             $old = $existing[$key] ?? null;

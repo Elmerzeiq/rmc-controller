@@ -13,7 +13,7 @@
         <div class="col-xl-8">
             <x-card title="Upload master BOM">
                 <p>Import menambah atau memperbarui relasi
-                <strong>FG, material, SOURCE, dan supplier</strong>
+                <strong>ERP FG, PART NO FG, material, SOURCE, supplier, dan USE</strong>
                 . Relasi yang tidak ada di file tetap tersimpan; gunakan nonaktifkan pada master BOM untuk menghentikan pemakaiannya.</p>
                 <form method="POST" enctype="multipart/form-data" action="{{ route($routeKey . '.preview') }}">
                     @csrf
@@ -33,7 +33,7 @@
                     <li>Gunakan worksheet pertama, header pada baris 1.</li>
                     <li>Gunakan 19 kolom input sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
                     <li>VALIDASI SO dihitung otomatis per FG dan rencana aktif. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
-                    <li>Satu FG boleh memiliki banyak baris material dengan USE masing-masing.</li>
+                    <li>PART NO FG atau USE yang berbeda disimpan dan dihitung sebagai baris terpisah. USE kosong dianggap 0.</li>
                     <li>PART NAME, SPESIFIKASI, dan HARGA per UNIT bersifat opsional. File lama yang tidak memuat kolom ini mempertahankan data material yang sudah ada.</li>
                     <li>
                         SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh: 2,344

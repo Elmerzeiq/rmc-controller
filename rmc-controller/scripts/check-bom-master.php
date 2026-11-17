@@ -12,6 +12,7 @@ use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\BomConversionService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
@@ -677,6 +678,103 @@ try {
             } finally {
                 $app->instance(AuditLogService::class, $audit);
             }
+            $variantBase = [
+                ...$template, 'part_no_fg_erp' => 'VARIANT-ERP-FG', 'part_no_erp' => 'VARIANT-MATERIAL',
+                'part_no_fg' => '16302-78060', 'part_no_old' => 'VARIANT X 4800',
+                'ukuran_material' => 4800, 'rasio_ng' => '1.05', 'unit' => 'PCS', 'use' => null,
+            ];
+            $variantRows = [
+                $variantBase,
+                [...$variantBase, 'part_no_fg' => '16302-E0050', 'use' => 5088],
+                [...$variantBase, 'part_no_fg' => '16302-E0050', 'use' => 2256],
+                [...$variantBase, 'part_no_fg' => '16302-E0050', 'use' => 2429],
+                [...$variantBase, 'part_no_fg' => '16302-E0440', 'use' => 2256],
+            ];
+            $variantBatch = $imports->preview('BOM', [], $file($variantRows));
+            $check($variantBatch->status === 'preview' && $variantBatch->valid_rows === 5 &&
+                $variantBatch->rows()->orderBy('line_number')->first()->normalized_values['use'] === '0.000000',
+                'Different PART NO FG or USE values form valid BOM variants and an empty USE becomes zero.');
+            $variantPage = $http('GET', '/imports/bom/'.$variantBatch->id);
+            $check($variantPage->getStatusCode() === 200 && str_contains($variantPage->getContent(), 'USE kosong dianggap 0'),
+                'Import preview discloses the zero used for an empty source cell.');
+            $imports->commit($variantBatch);
+            $variants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->get();
+            $check($variants->count() === 5 && $variants->where('use', '2256.000000')->count() === 2 &&
+                $variants->where('use', '0.000000')->count() === 1,
+                'Commit retains every active variant, including identical USE with different PART NO FG.');
+            $repeatedBatch = $imports->preview('BOM', [], $file($variantRows));
+            $imports->commit($repeatedBatch);
+            $check(BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5 &&
+                $variants->every(fn ($item) => ! $item->fresh()->is_current),
+                'Reimport updates the matching variant without replacing other variants or duplicating active rows.');
+            $duplicateVariants = $imports->preview('BOM', [], $file([
+                $variantRows[2], [...$variantRows[2], 'use' => '2256,0000'],
+            ]));
+            $check($duplicateVariants->status === 'invalid' &&
+                str_contains(implode(' ', $duplicateVariants->rows()->orderBy('line_number')->get()[1]->errors), 'duplikat'),
+                'The same full identity with numerically equal USE values is still rejected as a duplicate.');
+            $zeroDuplicate = $imports->preview('BOM', [], $file([
+                $variantBase, [...$variantBase, 'use' => 0],
+            ]));
+            $check($zeroDuplicate->status === 'invalid',
+                'Empty USE and explicit zero represent the same identity.');
+            $reject(fn () => $manager->validate($variantRows[2]),
+                'Manual validation rejects an existing full BOM identity.');
+            $check($master->values([...$variantBase, 'use' => '  '])['use'] === '0.000000',
+                'Whitespace-only USE also normalizes to zero.');
+
+            $variantPeriod = PlanningPeriod::firstOrCreate(['month' => '2042-01-01']);
+            $variantSoBatch = ImportBatch::create([
+                'user_id' => $user->id, 'type' => 'SO', 'mode' => 'upsert', 'status' => 'committed',
+                'filename' => 'Variant SO fixture', 'file_hash' => hash('sha256', 'Variant SO fixture'),
+                'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now(),
+            ]);
+            $variantOrder = SalesOrderRow::create([
+                'import_batch_id' => $variantSoBatch->id, 'source_line' => 2, 'customer_code' => 'VARIANT',
+                'customer_name' => 'Variant check', 'erp_no' => 'VARIANT-ERP-FG', 'raw_values' => [],
+            ]);
+            SalesOrderQuantity::create([
+                'sales_order_row_id' => $variantOrder->id, 'planning_period_id' => $variantPeriod->id, 'quantity' => 100,
+            ]);
+            $conversion = app(BomConversionService::class);
+            $planning = PlanningState::current();
+            $converted = $conversion->convert(
+                $conversion->items($planning, [$variantPeriod->id], null, 'VARIANT-ERP-FG')->get(),
+                $planning, [$variantPeriod->id],
+            );
+            $requirements = $converted->map(fn ($row) => $row['months'][$variantPeriod->id]['requirement'])->all();
+            sort($requirements);
+            $expected = ['0.000000', '111.300000', '49.350000', '49.350000', '53.134374'];
+            sort($expected);
+            $check($converted->count() === 5 && $requirements === $expected,
+                'BOM Conversion computes every variant separately and a zero USE produces a zero requirement.');
+            $accumulated = app(MaterialAccumulationService::class)->rows(
+                $planning, [$variantPeriod->id], null, 'VARIANT-MATERIAL',
+            );
+            $check($accumulated->count() === 1 && $accumulated->first()['bom_rows'] === 5 &&
+                $accumulated->first()['months'][$variantPeriod->id] === '263.134374',
+                'Material accumulation sums all variant requirements after their individual calculations.');
+
+            $manualZero = $http('POST', '/bom/preview', [...$variantBase, 'part_no_fg' => 'MANUAL-ZERO', 'use' => '']);
+            $check($manualZero->getStatusCode() === 200 &&
+                $manualZero->original->getData()['fields']['use'] === '0.000000',
+                'Manual HTTP input accepts and previews an empty USE as zero.');
+            $createPage = $http('GET', '/bom/create');
+            $dom = new DOMDocument;
+            @$dom->loadHTML($createPage->getContent());
+            $xpath = new DOMXPath($dom);
+            $check($xpath->query('//input[@name="use" and @required]')->length === 0,
+                'The browser permits an empty USE input.');
+            $manualVariant = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
+                ->where('part_no_fg', '16302-78060')->firstOrFail();
+            $unchangedVariants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
+                ->whereKeyNot($manualVariant->id)->pluck('id')->all();
+            $manager->save([...$variantBase, 'bom_id' => $manualVariant->id, 'use' => '10'], $master->revision());
+            $check(! $manualVariant->fresh()->is_current &&
+                BomMaster::currentMaster()->whereKey($unchangedVariants)->count() === 4 &&
+                BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5,
+                'Editing a targeted variant versions only that row while all other variants remain active.');
+
             $manager->save($fields($donor, ['bom_id' => $donor->id, 'price' => '1']), $master->revision());
             $reject(fn () => $imports->commit($rollbackBatch), 'A BOM change invalidates an earlier size propagation preview.');
             $check($rollbackPeer->fresh()->ukuran_material === null, 'A stale preview cannot modify related rows.');

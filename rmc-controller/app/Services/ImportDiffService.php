@@ -9,15 +9,23 @@ class ImportDiffService
 {
     public const SO_IDENTITY = ['customer_code', 'destination', 'erp_no', 'part_no', 'model_code'];
 
+    public const BOM_IDENTITY = ['part_no_fg_erp', 'part_no_fg', 'part_no_erp', 'source', 'supplier_raw', 'use'];
+
     public function identity(string $type, array $values): string
     {
         $keys = match ($type) {
             'SO' => self::SO_IDENTITY,
-            'BOM' => ['part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw'],
+            'BOM' => self::BOM_IDENTITY,
             default => throw ValidationException::withMessages([
                 'import' => 'Jenis import yang tersedia hanya SO dan BOM.',
             ]),
         };
+
+        if ($type === 'BOM') {
+            // Decimal formatting and an empty USE must not create different identities for zero.
+            $use = $values['use'] ?? '0';
+            $values['use'] = bcadd(str_replace(',', '.', (string) ($use === '' ? '0' : $use)), '0', 6);
+        }
 
         return hash('sha256', json_encode(array_map(fn ($k) => $values[$k] ?? null, $keys), JSON_UNESCAPED_UNICODE));
     }

@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\PlanningState;
 use App\Models\Unit;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -116,7 +117,7 @@ class BomMasterService
             $fields[$field] = $field === 'ukuran_material'
                 ? $validator->integer($data[$field] ?? null, $label, $errors, true)
                 : ($field === 'use'
-                    ? $validator->number($data[$field] ?? null, $label, $errors, false, true, 4)
+                    ? $validator->bomUse($data[$field] ?? null, $label, $errors)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
                         ? $validator->number($data[$field] ?? null, $label, $errors, true, true)
                     : $validator->text(
@@ -245,6 +246,20 @@ class BomMasterService
         }
     }
 
+    public function identityQuery(array $values): EloquentBuilder
+    {
+        $query = BomMaster::query();
+        foreach (ImportDiffService::BOM_IDENTITY as $field) {
+            $value = $values[$field] ?? null;
+            $query->where($field, $value);
+            if ($value !== null && $field !== 'use' && $query->getConnection()->getDriverName() === 'mysql') {
+                $query->whereRaw('CAST('.$field.' AS BINARY) = CAST(? AS BINARY)', [$value]);
+            }
+        }
+
+        return $query;
+    }
+
     public function saveImported(ImportBatch $batch, array $values): BomMaster
     {
         $values = $this->values($values);
@@ -254,11 +269,8 @@ class BomMasterService
                 app(AuditLogService::class)->record('category.create', $category, null, $category->toArray());
             }
         }
-        $old = BomMaster::where('is_current', true);
-        foreach (['part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw'] as $field) {
-            $old->where($field, $values[$field]);
-        }
-        $old->update(['is_current' => false, 'is_active' => false]);
+        $this->identityQuery($values)->where('is_current', true)
+            ->update(['is_current' => false, 'is_active' => false]);
 
         return BomMaster::create([
             ...$values,

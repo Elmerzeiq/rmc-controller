@@ -18,16 +18,12 @@ class BomManagementService
             throw ValidationException::withMessages(['bom' => 'BOM bukan versi master aktif.']);
         }
         $fields = $this->master->values($data);
-        $duplicate = BomMaster::currentMaster()
-            ->where('part_no_fg_erp', $fields['part_no_fg_erp'])
-            ->where('part_no_erp', $fields['part_no_erp'])
-            ->where('source', $fields['source'])
-            ->where('supplier_raw', $fields['supplier_raw'])
+        $duplicate = $this->master->identityQuery($fields)->currentMaster()
             ->when($old, fn ($q) => $q->whereKeyNot($old->id))
             ->exists();
         if ($duplicate) {
             throw ValidationException::withMessages([
-                'bom' => 'Identitas FG, material, SOURCE dan supplier sudah dipakai master BOM aktif.',
+                'bom' => 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier dan USE sudah dipakai master BOM aktif.',
             ]);
         }
 
