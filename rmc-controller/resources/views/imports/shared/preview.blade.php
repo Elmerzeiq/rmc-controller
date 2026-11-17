@@ -134,6 +134,46 @@
             @endif
         </div>
     </div>
+    @if ($type === 'SO' && isset($batch->summary['so_grouping']))
+        @php $grouping = $batch->summary['so_grouping']; @endphp
+        <div class="card mb-4" data-so-grouping>
+            <div class="card-header"><strong>Hasil pengelompokan SO</strong></div>
+            <div class="card-body">
+                <p class="mb-2">{{ $batch->total_rows }} baris sumber menghasilkan {{ $grouping['effective_rows'] }} identitas SO valid.
+                    {{ $grouping['merged_rows'] }} baris dengan qty berbeda dijumlahkan;
+                    {{ $grouping['duplicate_rows'] }} baris dengan qty seluruh bulan terpilih yang sama dihitung sekali.</p>
+                <p class="small text-secondary mb-0">Pengelompokan memakai Customer Code, Destination, Erp No, PART NO., dan Model Code.
+                    Sel kosong tetap berbeda dari 0. Hasil ini dipakai oleh Data SO, BOM Conversion, dan Akumulasi Material setelah konfirmasi. Semua baris sumber tetap diarsipkan.</p>
+            </div>
+            @if ($grouping['groups'])
+                <x-table>
+                    <thead>
+                        <tr>
+                            <th>Customer / Destination</th><th>Erp No / PART NO. / Model Code</th>
+                            <th>Baris sumber</th><th>Baris dijumlahkan</th><th>Pengulangan dihitung sekali</th>
+                            @foreach ($batch->summary['months'] as $month)
+                                <th class="numeric">{{ \Carbon\Carbon::parse($month)->format('M-y') }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($grouping['groups'] as $group)
+                            <tr>
+                                <td>{{ $group['values']['customer_code'] }} / {{ $group['values']['destination'] ?? '—' }}</td>
+                                <td>{{ $group['values']['erp_no'] }} / {{ $group['values']['part_no'] ?? '—' }} / {{ $group['values']['model_code'] ?? '—' }}</td>
+                                <td>{{ implode(', ', $group['source_lines']) }}</td>
+                                <td>{{ implode(', ', $group['counted_lines']) }}</td>
+                                <td>{{ $group['duplicate_lines'] ? implode(', ', $group['duplicate_lines']) : '—' }}</td>
+                                @foreach ($batch->summary['months'] as $month)
+                                    <td class="numeric">@number($group['values']['months'][$month]['quantity'] ?? null)</td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </x-table>
+            @endif
+        </div>
+    @endif
     @if ($batch->mode === 'upsert')
         <x-alert type="info">
             Hanya SO dan bulan dengan qty yang diisi pada file ini yang ditambah atau diperbarui.
@@ -322,7 +362,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="Commit {{ $batch->total_rows }} baris {{ $type === 'BOM' ? 'master BOM untuk seluruh periode' : 'untuk periode terpilih' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
+                    data-confirm="Commit {{ $type === 'SO' ? ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) : $batch->total_rows }} {{ $type === 'SO' ? 'identitas SO hasil pengelompokan' : 'baris master BOM untuk seluruh periode' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

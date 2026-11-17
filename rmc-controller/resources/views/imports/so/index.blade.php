@@ -111,7 +111,7 @@
                                 aria-label="File Excel SO"
                             />
                         </div>
-                        <p class="form-text mb-3">Customer Code dan Customer Name mengikuti nilai pada file SO.</p>
+                        <p class="form-text mb-3">Customer Code dan Customer Name mengikuti file SO. Untuk identitas yang sama, qty berbeda dijumlahkan; baris dengan qty seluruh bulan terpilih yang sama dihitung sekali. Hasilnya terlihat di preview.</p>
                         <div class="form-check mb-4">
                             <input
                                 type="checkbox"

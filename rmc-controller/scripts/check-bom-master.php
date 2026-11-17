@@ -789,6 +789,197 @@ try {
         }
     })();
 
+    // SO grouping is tested against persisted quantities and downstream reports in private SQLite.
+    (function () use ($app, $check, $reject, $workbook, $user, $temp) {
+        $previousRequest = app('request');
+        $previousUser = auth()->guard('web')->user();
+        $originalAudit = app(AuditLogService::class);
+        DB::beginTransaction();
+        try {
+            auth()->guard('web')->setUser($user->fresh());
+            $master = app(BomMasterService::class);
+            $manager = app(BomManagementService::class);
+            foreach ([['IMPORT', 2], ['IMPORT', 3], ['IMPORT', 0], ['LOCAL', 4]] as [$source, $use]) {
+                $manager->save([
+                    'part_no_fg_erp' => 'SO-GROUP-FG', 'part_no_fg' => 'SO-GROUP-PART',
+                    'part_no_erp' => 'SO-GROUP-MATERIAL', 'source' => $source,
+                    'supplier_raw' => 'SO-GROUP-SUP', 'use' => $use, 'unit' => 'PCS',
+                    'ukuran_material' => 1, 'rasio_ng' => 1,
+                ], $master->revision());
+            }
+            $imports = app(ImportService::class);
+            $row = fn ($destination, $quantities) => [
+                'SO-GROUP-CUSTOMER', 'SO Group check', $destination, 'Group model', 'GROUP',
+                'SO-GROUP-PART', 'SO-GROUP-FG', ...$quantities,
+            ];
+            $makeFile = fn ($rows, $monthHeaders = ['Jan-45', 'Feb-45', 'Mar-45']) => $workbook([...array_keys(ExcelHeaderMapper::SO), ...$monthHeaders], $rows);
+            $data = ['mode' => 'upsert', 'base_month' => '2045-01', 'end_month' => '2045-03'];
+            $path = $makeFile([
+                $row('A', [4, 0, 8]), $row('A', [4, 0, 8]),
+                $row('A', [6, 1, 2]), $row('A', [6, 1, 2]),
+                $row('B', [3, 2, 1]), $row('B', [4, 0, 8]),
+            ]);
+            $beforePeriodCount = PlanningPeriod::count();
+            $preview = $imports->preview('SO', $data, $path);
+            $grouping = $preview->summary['so_grouping'];
+            $check($preview->status === 'preview' && $preview->valid_rows === 6 && $preview->failed_rows === 0 &&
+                $grouping['effective_rows'] === 2 && $grouping['merged_rows'] === 2 && $grouping['duplicate_rows'] === 2,
+                'SO preview accepts six source rows as two identities with two additions and two repeated quantity vectors.');
+            $check(PlanningPeriod::count() === $beforePeriodCount &&
+                $preview->rows()->orderBy('line_number')->first()->normalized_values['months']['2045-01-01']['quantity'] === '4.000000',
+                'Grouping preview preserves original normalized source values and never creates periods.');
+            $check($preview->summary['totals']['2045-01-01']['after'] === '17.000000' &&
+                $preview->summary['totals']['2045-02-01']['after'] === '3.000000' &&
+                $preview->summary['totals']['2045-03-01']['after'] === '19.000000',
+                'Preview totals use only distinct vectors while keeping different SO identities separate.');
+            $httpKernel = $app->make(HttpKernel::class);
+            $cookies = [];
+            $http = function ($method, $url, $payload = []) use ($httpKernel, &$cookies) {
+                $response = $httpKernel->handle(Request::create(
+                    $url, $method, $payload, $cookies, [], ['HTTP_ACCEPT' => 'application/json'],
+                ));
+                foreach ($response->headers->getCookies() as $cookie) {
+                    $cookies[$cookie->getName()] = $cookie->getValue();
+                }
+
+                return $response;
+            };
+            $page = $http('GET', '/imports/so/'.$preview->id);
+            $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'data-so-grouping') &&
+                str_contains($page->getContent(), '6 baris sumber menghasilkan 2 identitas SO valid'),
+                'Preview discloses effective SO counts and the complete grouped monthly results.');
+            $imports->commit($preview);
+            $periods = PlanningPeriod::whereBetween('month', ['2045-01-01', '2045-03-01'])->orderBy('month')->get();
+            $jan = $periods->first();
+            $feb = $periods[1];
+            $quantity = fn ($destination, $month) => SalesOrderQuantity::current()
+                ->whereHas('row', fn ($query) => $query->where('erp_no', 'SO-GROUP-FG')->where('destination', $destination))
+                ->whereHas('period', fn ($query) => $query->whereDate('month', $month))->sum('quantity');
+            $check(SalesOrderRow::where('import_batch_id', $preview->id)->count() === 2 &&
+                $quantity('A', '2045-01-01') == 10 && $quantity('B', '2045-01-01') == 7 &&
+                $preview->rows()->where('status', 'committed')->count() === 6,
+                'Commit writes one aggregated SO per identity while retaining every committed source row.');
+            $orders = app(SalesOrderDataService::class);
+            $planning = PlanningState::current();
+            $presented = $orders->present($orders->items($planning, $periods->pluck('id')->all(), 'SO-GROUP-FG')->get(),
+                $planning, $periods->pluck('id')->all());
+            $check($presented->count() === 2 && $presented->sum(fn ($item) => (float) $item['months'][$jan->id]) === 17.0,
+                'Data SO presents exactly the grouped quantities stored by commit.');
+            $conversion = app(BomConversionService::class);
+            $converted = $conversion->convert($conversion->items($planning, [$jan->id], 'IMPORT', 'SO-GROUP-FG')->get(),
+                $planning, [$jan->id]);
+            $requirements = $converted->map(fn ($item) => $item['months'][$jan->id]['requirement'])->all();
+            sort($requirements);
+            $check($converted->count() === 3 && $requirements === ['0.000000', '34.000000', '51.000000'],
+                'BOM Conversion applies the grouped FG quantity to each independent USE including zero.');
+            $accumulated = app(MaterialAccumulationService::class)->rows($planning, [$jan->id], null, 'SO-GROUP-MATERIAL');
+            $check($accumulated->count() === 2 &&
+                $accumulated->firstWhere('source', 'IMPORT')['months'][$jan->id] === '85.000000' &&
+                $accumulated->firstWhere('source', 'LOCAL')['months'][$jan->id] === '68.000000',
+                'Accumulation sums conversion results once and preserves separate SOURCE groups.');
+
+            $export = $http('GET', '/sales-orders', ['period' => $jan->id, 'q' => 'SO-GROUP-FG', 'export' => 1]);
+            $check($export->getStatusCode() === 200, 'Data SO export accepts a grouped import.');
+            ob_start();
+            $export->sendContent();
+            $exportPath = $temp.'/grouped-so-export.xlsx';
+            file_put_contents($exportPath, ob_get_clean());
+            $exportBook = IOFactory::load($exportPath);
+            $exportSheet = $exportBook->getSheet(0);
+            $check($exportSheet->getHighestDataRow() === 3 &&
+                (float) $exportSheet->getCell('H2')->getValue() === 10.0 &&
+                (float) $exportSheet->getCell('H3')->getValue() === 7.0,
+                'Data SO export has two effective identities and the same quantities as Data SO and conversion.');
+            $exportBook->disconnectWorksheets();
+            $sourceExport = $http('GET', route('imports.so.export', $preview));
+            ob_start();
+            $sourceExport->sendContent();
+            $sourcePath = $temp.'/grouped-so-source-export.xlsx';
+            file_put_contents($sourcePath, ob_get_clean());
+            $sourceBook = IOFactory::load($sourcePath);
+            $sourceSheet = $sourceBook->getSheet(0);
+            $check($sourceSheet->getHighestDataRow() === 7 &&
+                (float) $sourceSheet->getCell('H2')->getValue() === 4.0 &&
+                (float) $sourceSheet->getCell('H3')->getValue() === 4.0,
+                'Source export retains all six original rows including the repeated quantities.');
+            $sourceBook->disconnectWorksheets();
+
+            $patchPath = $makeFile([
+                $row('A', [null, 0, null]), $row('A', [null, 0, null]), $row('A', [null, 5, null]),
+            ]);
+            $patch = $imports->preview('SO', $data, $patchPath);
+            $check($patch->summary['totals']['2045-01-01']['after'] === '17.000000' &&
+                $patch->summary['totals']['2045-02-01']['before'] === '3.000000' &&
+                $patch->summary['totals']['2045-02-01']['after'] === '7.000000',
+                'Grouped upsert subtracts the prior identity quantity once and skips empty months.');
+            $imports->commit($patch);
+            $check($quantity('A', '2045-01-01') == 10 && $quantity('A', '2045-02-01') == 5 &&
+                $quantity('A', '2045-03-01') == 10 && $quantity('B', '2045-02-01') == 2,
+                'Grouped upsert preserves other months and identities and stores the sum of incoming distinct vectors.');
+            $repeat = $imports->reprocess($patch);
+            $imports->commit($repeat);
+            $check($quantity('A', '2045-02-01') == 5 && $quantity('B', '2045-02-01') == 2 &&
+                $repeat->summary['so_grouping']['effective_rows'] === 1,
+                'Reprocessing grouped source never adds a previous aggregate or doubles existing quantities.');
+            $partial = $imports->preview('SO', $data, $makeFile([
+                $row('A', [10, null, null]), $row('A', [10, 0, null]),
+            ]));
+            $check($partial->summary['so_grouping']['duplicate_rows'] === 0 &&
+                $partial->summary['so_grouping']['groups'][0]['values']['months']['2045-01-01']['quantity'] === '20.000000',
+                'Missing months and zero differ; a shared single-month quantity does not deduplicate different vectors.');
+            $bad = $imports->preview('SO', $data, $makeFile([
+                $row('A', [4, 0, 8]), $row('A', [-4, 0, 8]),
+            ]));
+            $check($bad->status === 'invalid' && $bad->failed_rows === 1 &&
+                $bad->summary['so_grouping']['effective_rows'] === 1,
+                'Invalid source rows remain visible and block grouped import.');
+            $reject(fn () => $imports->commit($bad), 'Grouping cannot bypass invalid-row validation.');
+
+            $newMonth = $imports->preview('SO', [
+                'mode' => 'continue', 'base_month' => '2045-04', 'end_month' => '2045-04',
+            ], $makeFile([$row('A', [4]), $row('A', [4]), $row('A', [6])], ['Apr-45']));
+            $imports->commit($newMonth);
+            $check($quantity('A', '2045-04-01') == 10,
+                'Continue mode uses the same deduplication and summation for a new month.');
+            $revise = $imports->preview('SO', [
+                'mode' => 'revise', 'base_month' => '2045-02', 'end_month' => '2045-02',
+            ], $makeFile([$row('A', [2]), $row('A', [2]), $row('A', [3])], ['Feb-45']));
+            $imports->commit($revise);
+            $check($quantity('A', '2045-02-01') == 5 && $quantity('B', '2045-02-01') == 0 &&
+                $quantity('B', '2045-01-01') == 7,
+                'Revise mode commits one grouped total and supersedes omitted identities only in its selected month.');
+
+            $rollback = $imports->preview('SO', $data, $makeFile([
+                $row('A', [40, null, null]), $row('A', [60, null, null]), $row('B', [30, null, null]),
+            ]));
+            $snapshotRows = DB::table('sales_order_rows')->orderBy('id')->get()->toJson();
+            $snapshotQuantities = DB::table('sales_order_quantities')->orderBy('id')->get()->toJson();
+            $revision = PlanningState::current()->revision;
+            $app->instance(AuditLogService::class, new class extends AuditLogService
+            {
+                public function record(string $action, object|string $entity, ?array $before = null, ?array $after = null): AuditLog
+                {
+                    if ($action === 'import.commit') {
+                        throw new RuntimeException('Synthetic grouped commit failure.');
+                    }
+
+                    return parent::record($action, $entity, $before, $after);
+                }
+            });
+            $reject(fn () => app(ImportService::class)->commit($rollback),
+                'A failure after writing all grouped identities rejects the entire commit.');
+            $check(DB::table('sales_order_rows')->orderBy('id')->get()->toJson() === $snapshotRows &&
+                DB::table('sales_order_quantities')->orderBy('id')->get()->toJson() === $snapshotQuantities &&
+                PlanningState::current()->revision === $revision,
+                'Failed grouping commit rolls back rows, superseded quantities and planning revision together.');
+        } finally {
+            $app->instance(AuditLogService::class, $originalAudit);
+            DB::rollBack();
+            $app->instance('request', $previousRequest);
+            auth()->guard('web')->setUser($previousUser ?? $user->fresh());
+        }
+    })();
+
     require __DIR__.'/checks/categories.php';
     require __DIR__.'/checks/bom-categories.php';
     require __DIR__.'/checks/units.php';

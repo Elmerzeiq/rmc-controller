@@ -70,7 +70,6 @@ class ImportService
         }
         $bomFgs = BomMaster::currentMaster()->get()->groupBy('part_no_fg_erp');
         $old = $this->diff->existing($type, $months);
-        $seen = [];
         $rows = [];
         $valid = 0;
         $totals = [];
@@ -85,7 +84,6 @@ class ImportService
                 $totals[$month]['after'] = $totals[$month]['before'];
             }
         }
-        $incomingKeys = [];
         foreach ($book['rows'] as $row) {
             $values = [];
             $rowErrors = array_values(array_filter(
@@ -145,29 +143,7 @@ class ImportService
                         ' baris material master BOM. Kebutuhan dihitung dari qty SO × USE.';
                 }
             }
-            $key = $this->diff->identity($type, $values);
-            if (isset($seen[$key])) {
-                $rowErrors[] =
-                    'Identitas baris duplikat dengan baris '.
-                    $seen[$key].
-                    '. Gabungkan kuantitas atau bedakan identitas sumber.';
-            }
-            $seen[$key] = $row['line'];
-            $incomingKeys[] = $key;
-            $differences = [];
-            foreach ($months as $m) {
-                $incoming = $values['months'][$m] ?? [];
-                $previous = $old[$key]['months'][$m] ?? null;
-                if (($previous !== null && isset($incoming['quantity'])) || $data['mode'] === 'revise') {
-                    $differences[$m] = ['before' => $previous, 'after' => $incoming];
-                }
-                if (isset($incoming['quantity'])) {
-                    $totals[$m]['after'] = bcadd($totals[$m]['after'] ?? '0', $incoming['quantity'], 6);
-                    if ($data['mode'] === 'upsert' && $previous !== null) {
-                        $totals[$m]['after'] = bcsub($totals[$m]['after'], $previous['quantity'], 6);
-                    }
-                }
-            }
+
             if (! $rowErrors) {
                 $valid++;
             }
@@ -178,12 +154,48 @@ class ImportService
                 'normalized_values' => $values,
                 'errors' => $rowErrors,
                 'warnings' => $warnings,
-                'differences' => $differences,
+                'differences' => [],
             ];
+        }
+        $groups = $this->groupSoRows($rows);
+        $grouping = ['effective_rows' => count($groups), 'merged_rows' => 0, 'duplicate_rows' => 0, 'groups' => []];
+        foreach ($groups as $key => $group) {
+            $groupDifferences = [];
+            foreach ($group['values']['months'] as $month => $incoming) {
+                $previous = $old[$key]['months'][$month] ?? null;
+                $totals[$month]['after'] = bcadd($totals[$month]['after'] ?? '0', $incoming['quantity'], 6);
+                if ($data['mode'] === 'upsert' && $previous !== null) {
+                    $totals[$month]['after'] = bcsub($totals[$month]['after'], $previous['quantity'], 6);
+                }
+                if ($previous !== null || $data['mode'] === 'revise') {
+                    $groupDifferences[$month] = ['before' => $previous, 'after' => $incoming];
+                }
+            }
+            foreach ($group['row_indexes'] as $index) {
+                $rows[$index]['differences'] = $groupDifferences;
+            }
+            if (count($group['source_lines']) < 2) {
+                continue;
+            }
+            $grouping['merged_rows'] += count($group['counted_lines']) - 1;
+            $grouping['duplicate_rows'] += count($group['duplicate_lines']);
+            $grouping['groups'][] = collect($group)->only([
+                'values', 'source_lines', 'counted_lines', 'duplicate_lines',
+            ])->all();
+            foreach ($group['row_indexes'] as $index) {
+                $line = $rows[$index]['line_number'];
+                $rows[$index]['warnings'][] = in_array($line, $group['duplicate_lines'], true)
+                    ? 'Qty seluruh bulan terpilih sama dengan baris lain dalam identitas ini; dihitung sekali. Lihat hasil pengelompokan SO.'
+                    : (count($group['counted_lines']) === 1
+                        ? 'Qty seluruh bulan terpilih pada baris '.implode(', ', $group['source_lines'])
+                            .' sama; dihitung sekali. Lihat hasil pengelompokan SO.'
+                        : 'Identitas yang sama digabung dari baris '.implode(', ', $group['counted_lines'])
+                            .'; qty bulanan berbeda dijumlahkan. Lihat hasil pengelompokan SO.');
+            }
         }
         $removed = $data['mode'] === 'upsert'
             ? []
-            : array_values(array_map(fn ($x) => $x['identity'], array_diff_key($old, array_flip($incomingKeys))));
+            : array_values(array_map(fn ($x) => $x['identity'], array_diff_key($old, $groups)));
         $summary = [
             'errors' => array_values(array_unique($errors)),
             'months' => $months,
@@ -192,6 +204,7 @@ class ImportService
             'removed_rows' => $removed,
             'allow_duplicate' => $allowDuplicate,
             'duplicate_detected' => $duplicate,
+            'so_grouping' => $grouping,
             'sheet' => 'Worksheet pertama; header pada baris 1.',
             'roll_forward_affected' => $data['mode'] === 'upsert'
                 ? $months
@@ -321,18 +334,18 @@ class ImportService
                             ->all();
                         $old->update(['superseded_at' => now()]);
                     }
-                    foreach ($batch->rows()->orderBy('line_number')->cursor() as $row) {
-                        if ($row->status !== 'valid') {
-                            throw ValidationException::withMessages(['import' => 'Batch mengandung baris invalid.']);
-                        }
-                        $v = $row->normalized_values;
-                        $raw = $row->raw_values;
+                    $sourceRows = $batch->rows()->orderBy('line_number')->get();
+                    if ($sourceRows->contains(fn ($row) => $row->status !== 'valid')) {
+                        throw ValidationException::withMessages(['import' => 'Batch mengandung baris invalid.']);
+                    }
+                    foreach ($this->groupSoRows($sourceRows->toArray()) as $group) {
+                        $v = $group['values'];
                         if ($batch->mode === 'upsert') {
                             $oldBatchIds = [...$oldBatchIds, ...$this->supersedeSo($planning, $periods, $v)];
                         }
-                        $this->saveSo($batch, $planning, $periods, $row->line_number, $v, $raw);
-                        $row->update(['status' => 'committed']);
+                        $this->saveSo($batch, $planning, $periods, $group['line_number'], $v, $group['raw_values']);
                     }
+                    $batch->rows()->update(['status' => 'committed']);
                     $batch->update([
 
                         'status' => 'committed',
@@ -371,6 +384,57 @@ class ImportService
                 'import' => 'Commit gagal dan transaksi dibatalkan. Periksa log internal, lalu reprocess batch.',
             ]);
         }
+    }
+
+    /**
+     * Count each distinct monthly quantity vector once per SO identity, then sum those vectors.
+     * Both preview and commit use source values, so reprocessing never sums an existing aggregate again.
+     */
+    protected function groupSoRows(array $rows): array
+    {
+        $groups = [];
+        $seen = [];
+        foreach ($rows as $index => $row) {
+            if ($row['status'] !== 'valid') {
+                continue;
+            }
+            $values = $row['normalized_values'];
+            $key = $this->diff->identity('SO', $values);
+            $quantities = [];
+            foreach ($values['months'] as $month => $incoming) {
+                if (isset($incoming['quantity'])) {
+                    $quantities[$month] = bcadd($incoming['quantity'], '0', 6);
+                }
+            }
+            ksort($quantities);
+            $fingerprint = hash('sha256', json_encode($quantities));
+            $groups[$key] ??= [
+                'line_number' => $row['line_number'], 'raw_values' => $row['raw_values'],
+                'values' => [...$values, 'months' => []], 'row_indexes' => [],
+                'source_lines' => [], 'counted_lines' => [], 'duplicate_lines' => [],
+            ];
+            $groups[$key]['row_indexes'][] = $index;
+            $groups[$key]['source_lines'][] = $row['line_number'];
+            if (isset($seen[$key][$fingerprint])) {
+                $groups[$key]['duplicate_lines'][] = $row['line_number'];
+
+                continue;
+            }
+            $seen[$key][$fingerprint] = true;
+            $groups[$key]['counted_lines'][] = $row['line_number'];
+            foreach ($quantities as $month => $quantity) {
+                $total = bcadd($groups[$key]['values']['months'][$month]['quantity'] ?? '0', $quantity, 6);
+                if (bccomp($total, '99999999999999.999999', 6) > 0) {
+                    throw ValidationException::withMessages([
+                        'import' => 'Total qty gabungan pada '.$month.' melebihi kapasitas penyimpanan. Periksa baris '
+                            .implode(', ', $groups[$key]['counted_lines']).'.',
+                    ]);
+                }
+                $groups[$key]['values']['months'][$month] = ['quantity' => $total];
+            }
+        }
+
+        return $groups;
     }
 
     protected function supersedeSo(PlanningState $planning, $periods, array $values): array
