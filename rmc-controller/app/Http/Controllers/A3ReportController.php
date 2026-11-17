@@ -17,6 +17,7 @@ use App\Services\A3ReportService;
 use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -26,6 +27,7 @@ class A3ReportController extends Controller
     {
         $request->validate([
             'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
+            'page' => ['nullable', 'integer', 'min:1'],
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
@@ -81,6 +83,11 @@ class A3ReportController extends Controller
         $rangeRows = collect($rangeRows)->sort(fn ($a, $b) => strcmp($a['line']->part_no_erp, $b['line']->part_no_erp)
             ?: strcmp($a['source']['source'], $b['source']['source'])
             ?: strcmp($a['line']->unit ?? '', $b['line']->unit ?? ''))->values();
+        $page = max(1, $request->integer('page', 1));
+        $rangeRows = new LengthAwarePaginator(
+            $rangeRows->forPage($page, 5)->values(), $rangeRows->count(), 5, $page,
+            ['path' => $request->url(), 'query' => $request->query()],
+        );
         $data = $reports->first();
         $rangeSummary = [
             'materials' => $reports->flatMap(fn ($monthly) => $monthly['rows'])->pluck('source.material_key')->uniqueStrict()->count(),
@@ -92,6 +99,7 @@ class A3ReportController extends Controller
                 'action' => route('a3-report.holidays.store', [
                     $monthly['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo,
                     'filters' => $columnFilters ? json_encode($columnFilters) : null,
+                    'page' => $rangeRows->currentPage(),
                 ]),
                 'revision' => $monthly['revision'], 'planningRevision' => $monthly['planning_revision'],
             ],
@@ -204,7 +212,7 @@ class A3ReportController extends Controller
     private function dateFilters(Request $request): array
     {
         return [...array_filter(
-            $request->only(['date_from', 'date_to', 'filters']),
+            $request->only(['date_from', 'date_to', 'filters', 'page']),
             fn ($value) => $value !== null && $value !== '',
         ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }
