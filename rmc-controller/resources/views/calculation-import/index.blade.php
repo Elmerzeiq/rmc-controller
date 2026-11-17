@@ -141,8 +141,7 @@
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <span class="ci-level ci-level-{{ $levelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
-                                <small class="ci-cell-note">Proyeksi · Target {{ $format($calculation['target_level']) }}</small>
-                            </td>
+                                                            </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}" data-ci-actual-as-of="{{ $calculation['actual_as_of'] }}">
                                 <span class="ci-level ci-level-{{ $actualLevelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['actual_stock_level']) }}</span>
                                 @if ($projectionPeriod && $calculation['actual_stock'] !== null)
@@ -154,7 +153,6 @@
                                         <small class="ci-cell-note">Perlu USE bulan berikutnya</small>
                                     @endif
                                 @else
-                                    <small class="ci-cell-note">Belum tersedia</small>
                                 @endif
                             </td>
                         @endforeach
