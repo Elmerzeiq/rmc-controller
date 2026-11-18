@@ -134,6 +134,29 @@
             @endif
         </div>
     </div>
+    @if ($type === 'BOM' && isset($batch->summary['bom_grouping']))
+        @php $bomGrouping = $batch->summary['bom_grouping']; @endphp
+        <div class="card mb-4" data-bom-grouping>
+            <div class="card-header"><strong>Hasil penggabungan BOM</strong></div>
+            <div class="card-body">
+                <p class="mb-2">{{ $batch->valid_rows }} baris sumber valid menghasilkan {{ $bomGrouping['effective_rows'] }} baris master BOM.
+                    {{ $bomGrouping['duplicate_rows'] }} baris duplikat identik digabung dan disimpan sekali.</p>
+                <p class="small text-secondary mb-0">Seluruh data BOM dibandingkan setelah normalisasi.
+                    USE tidak dijumlahkan. Semua baris sumber tetap diarsipkan.
+                    Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</p>
+                @if ($bomGrouping['groups'])
+                    <details class="mt-3">
+                        <summary>Rincian baris yang digabung</summary>
+                        <ul class="small ps-3 mt-2 mb-0">
+                            @foreach ($bomGrouping['groups'] as $group)
+                                <li>Baris {{ implode(', ', $group['duplicate_lines']) }} digabung ke baris {{ $group['first_line'] }}.</li>
+                            @endforeach
+                        </ul>
+                    </details>
+                @endif
+            </div>
+        </div>
+    @endif
     @if ($type === 'SO' && isset($batch->summary['so_grouping']))
         @php $grouping = $batch->summary['so_grouping']; @endphp
         <div class="card mb-4" data-so-grouping>
@@ -362,7 +385,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="Commit {{ $type === 'SO' ? ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) : $batch->total_rows }} {{ $type === 'SO' ? 'identitas SO hasil pengelompokan' : 'baris master BOM untuk seluruh periode' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
+                    data-confirm="Commit {{ $type === 'SO' ? ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) : ($batch->summary['bom_grouping']['effective_rows'] ?? $batch->total_rows) }} {{ $type === 'SO' ? 'identitas SO hasil pengelompokan' : 'baris master BOM untuk seluruh periode' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

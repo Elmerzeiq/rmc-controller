@@ -710,14 +710,20 @@ try {
             $duplicateVariants = $imports->preview('BOM', [], $file([
                 $variantRows[2], [...$variantRows[2], 'use' => '2256,0000'],
             ]));
-            $check($duplicateVariants->status === 'invalid' &&
-                str_contains(implode(' ', $duplicateVariants->rows()->orderBy('line_number')->get()[1]->errors), 'duplikat'),
-                'The same full identity with numerically equal USE values is still rejected as a duplicate.');
+            $check($duplicateVariants->status === 'preview' && $duplicateVariants->valid_rows === 2 &&
+                $duplicateVariants->summary['bom_grouping']['effective_rows'] === 1 &&
+                $duplicateVariants->summary['bom_grouping']['duplicate_rows'] === 1 &&
+                $duplicateVariants->rows()->orderBy('line_number')->get()[1]->warnings,
+                'Identical normalized BOM rows with numerically equal USE remain valid and are merged.');
+            $imports->commit($duplicateVariants);
+            $check($duplicateVariants->bomMasters()->count() === 1 &&
+                $duplicateVariants->rows()->where('status', 'committed')->count() === 2,
+                'Commit creates one BOM version while preserving both source rows as committed.');
             $zeroDuplicate = $imports->preview('BOM', [], $file([
                 $variantBase, [...$variantBase, 'use' => 0],
             ]));
-            $check($zeroDuplicate->status === 'invalid',
-                'Empty USE and explicit zero represent the same identity.');
+            $check($zeroDuplicate->status === 'preview' && $zeroDuplicate->summary['bom_grouping']['effective_rows'] === 1,
+                'Empty USE and explicit zero represent the same normalized BOM and merge without adding usage.');
             $reject(fn () => $manager->validate($variantRows[2]),
                 'Manual validation rejects an existing full BOM identity.');
             $check($master->values([...$variantBase, 'use' => '  '])['use'] === '0.000000',
@@ -774,6 +780,145 @@ try {
                 BomMaster::currentMaster()->whereKey($unchangedVariants)->count() === 4 &&
                 BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5,
                 'Editing a targeted variant versions only that row while all other variants remain active.');
+
+            $modelBase = [
+                ...$variantBase, 'part_no_fg_erp' => 'MODEL-IDENTITY-FG', 'part_no_erp' => 'MODEL-IDENTITY-MAT',
+                'part_no_old' => null, 'ukuran_material' => 1, 'rasio_ng' => 1, 'use' => 1,
+                'model_code' => 'MODEL-A', 'model_name' => 'Model A',
+            ];
+            $modelRows = [
+                $modelBase,
+                [...$modelBase, 'model_code' => 'MODEL-B'],
+                [...$modelBase, 'model_name' => 'Model B'],
+                [...$modelBase, 'model_code' => null, 'model_name' => null],
+            ];
+            $modelBatch = $imports->preview('BOM', [], $file($modelRows));
+            $check($modelBatch->status === 'preview' && $modelBatch->valid_rows === 4,
+                'MODEL CODE and MODEL NAME each independently distinguish an otherwise identical BOM row; empty models remain optional.');
+            $imports->commit($modelBatch);
+            $modelVariants = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->get();
+            $check($modelVariants->count() === 4,
+                'Committing model variants preserves every active row instead of replacing a different model.');
+            $modelRepeat = $imports->preview('BOM', [], $file($modelRows));
+            $check($modelRepeat->rows()->get()->every(fn ($row) => $row->differences['before'] !== null),
+                'Reimport preview finds the previous values for each matching model variant.');
+            $imports->commit($modelRepeat);
+            $check(BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4 &&
+                $modelVariants->every(fn ($item) => ! $item->fresh()->is_current),
+                'Reimport versions only matching model identities without adding duplicate active rows.');
+            $modelTarget = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
+                ->where('model_code', 'MODEL-A')->where('model_name', 'Model A')->firstOrFail();
+            $modelPeerIds = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
+                ->whereKeyNot($modelTarget->id)->pluck('id')->all();
+            $modelUpdate = $imports->preview('BOM', [], $file([[...$modelBase, 'price' => 25]]));
+            $imports->commit($modelUpdate);
+            $check(! $modelTarget->fresh()->is_current &&
+                BomMaster::currentMaster()->whereKey($modelPeerIds)->count() === 3 &&
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
+                'Updating one model identity leaves all other model variants active.');
+            $duplicateModels = $imports->preview('BOM', [], $file([
+                $modelBase, [...$modelBase, 'use' => '1,0000'],
+            ]));
+            $check($duplicateModels->status === 'preview' &&
+                $duplicateModels->summary['bom_grouping']['effective_rows'] === 1 &&
+                $duplicateModels->summary['bom_grouping']['duplicate_rows'] === 1,
+                'Identical model identities with equal normalized input data are merged as valid rows.');
+            $blankModels = $imports->preview('BOM', [], $file([
+                $modelRows[3], [...$modelRows[3], 'model_code' => '', 'model_name' => '  '],
+            ]));
+            $check($blankModels->status === 'preview' && $blankModels->summary['bom_grouping']['effective_rows'] === 1,
+                'Null, empty and whitespace-only model cells normalize to one valid BOM identity.');
+            $reject(fn () => $manager->validate($modelBase),
+                'Manual validation also rejects an existing identity including both model fields.');
+            $check($manager->validate([...$modelBase, 'model_code' => 'MODEL-C'])['fields']['model_code'] === 'MODEL-C' &&
+                $manager->validate([...$modelBase, 'model_name' => 'Model C'])['fields']['model_name'] === 'Model C',
+                'Manual validation accepts a new MODEL CODE or MODEL NAME independently.');
+            $modelOrder = SalesOrderRow::create([
+                'import_batch_id' => $variantSoBatch->id, 'source_line' => 3, 'customer_code' => 'MODEL-IDENTITY',
+                'customer_name' => 'Model identity check', 'erp_no' => 'MODEL-IDENTITY-FG', 'raw_values' => [],
+            ]);
+            SalesOrderQuantity::create([
+                'sales_order_row_id' => $modelOrder->id, 'planning_period_id' => $variantPeriod->id, 'quantity' => 100,
+            ]);
+            $modelConverted = $conversion->convert(
+                $conversion->items($planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-FG')->get(),
+                $planning, [$variantPeriod->id],
+            );
+            $check($modelConverted->count() === 4 &&
+                $modelConverted->every(fn ($row) => $row['months'][$variantPeriod->id]['requirement'] === '100.000000'),
+                'BOM Conversion retains and calculates every model identity separately.');
+            $modelAccumulated = app(MaterialAccumulationService::class)->rows(
+                $planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-MAT',
+            );
+            $check($modelAccumulated->count() === 1 && $modelAccumulated->first()['bom_rows'] === 4 &&
+                $modelAccumulated->first()['months'][$variantPeriod->id] === '400.000000',
+                'Material accumulation includes every active model identity exactly once.');
+
+            $dedupeFile = $file([
+                $modelRows[0], [...$modelRows[0], 'use' => '1,0000'], $modelRows[1],
+                $modelRows[2], $modelRows[0], $modelRows[3], $modelRows[1],
+            ]);
+            $dedupeHash = hash_file('sha256', $dedupeFile);
+            $dedupeBatch = $imports->preview('BOM', [], $dedupeFile);
+            $check($dedupeBatch->status === 'preview' && $dedupeBatch->valid_rows === 7 &&
+                $dedupeBatch->failed_rows === 0 && $dedupeBatch->summary['bom_grouping']['effective_rows'] === 4 &&
+                $dedupeBatch->summary['bom_grouping']['duplicate_rows'] === 3,
+                'Repeated and non-adjacent identical rows are valid, while both model fields preserve distinct identities.');
+            $check($dedupeBatch->summary['bom_grouping']['groups'] === [
+                ['first_line' => 2, 'duplicate_lines' => [3, 6]],
+                ['first_line' => 4, 'duplicate_lines' => [8]],
+            ], 'Grouping retains the first source line and identifies every duplicate source line.');
+            $dedupePage = $http('GET', '/imports/bom/'.$dedupeBatch->id);
+            $check($dedupePage->getStatusCode() === 200 &&
+                str_contains($dedupePage->getContent(), '7 baris sumber valid menghasilkan 4 baris master BOM') &&
+                str_contains($dedupePage->getContent(), '3 baris duplikat identik') &&
+                str_contains($dedupePage->getContent(), 'Commit 4 baris master BOM'),
+                'Preview and confirmation report the unique BOM count and explain duplicate consolidation.');
+            $imports->commit($dedupeBatch);
+            $check($dedupeBatch->bomMasters()->count() === 4 &&
+                $dedupeBatch->rows()->where('status', 'committed')->count() === 7 &&
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
+                'A duplicate-heavy file writes exactly one version per identity, with every original row archived.');
+            $check(hash_file('sha256', $dedupeFile) === $dedupeHash &&
+                hash('sha256', Storage::disk('local')->get($dedupeBatch->stored_path)) === $dedupeHash,
+                'Consolidating duplicate rows leaves the source workbook and stored original unchanged.');
+            $dedupeConverted = $conversion->convert(
+                $conversion->items($planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-FG')->get(),
+                $planning, [$variantPeriod->id],
+            );
+            $dedupeAccumulated = app(MaterialAccumulationService::class)->rows(
+                $planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-MAT',
+            );
+            $check($dedupeConverted->count() === 4 &&
+                $dedupeConverted->every(fn ($row) => $row['months'][$variantPeriod->id]['requirement'] === '100.000000') &&
+                $dedupeAccumulated->first()['months'][$variantPeriod->id] === '400.000000',
+                'Duplicate consolidation never sums USE or multiplies conversion and material accumulation.');
+            $dedupeReprocess = $imports->reprocess($dedupeBatch);
+            $check($dedupeReprocess->status === 'preview' &&
+                $dedupeReprocess->summary['bom_grouping']['effective_rows'] === 4 &&
+                $dedupeReprocess->summary['bom_grouping']['duplicate_rows'] === 3,
+                'Reprocess applies the same consolidation to the original stored workbook.');
+            $imports->commit($dedupeReprocess);
+            $check($dedupeReprocess->bomMasters()->count() === 4 &&
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
+                'Reimporting a consolidated workbook versions four identities without growing the active master.');
+            foreach (['price' => 99, 'status' => 'DIFFERENT STATUS', 'unit' => 'KG', 'rasio_ng' => '1.1'] as $field => $value) {
+                $conflictingDuplicate = $imports->preview('BOM', [], $file([
+                    $modelBase, [...$modelBase, $field => $value], $modelBase,
+                ]));
+                $check($conflictingDuplicate->status === 'invalid' && $conflictingDuplicate->failed_rows === 1 &&
+                    str_contains(implode(' ', $conflictingDuplicate->rows()->orderBy('line_number')->get()[1]->errors),
+                        'data BOM lainnya berbeda'),
+                    'Same-identity rows with conflicting '.$field.' require correction instead of silently dropping data.');
+                $reject(fn () => $imports->commit($conflictingDuplicate),
+                    'A conflicting duplicate cannot be committed.');
+            }
+            $invalidDuplicates = $imports->preview('BOM', [], $file([
+                [...$modelBase, 'use' => -1], [...$modelBase, 'use' => -1],
+            ]));
+            $check($invalidDuplicates->status === 'invalid' && $invalidDuplicates->failed_rows === 2 &&
+                $invalidDuplicates->summary['bom_grouping']['duplicate_rows'] === 0,
+                'Repeated invalid input remains invalid and cannot be hidden by duplicate consolidation.');
 
             $manager->save($fields($donor, ['bom_id' => $donor->id, 'price' => '1']), $master->revision());
             $reject(fn () => $imports->commit($rollbackBatch), 'A BOM change invalidates an earlier size propagation preview.');

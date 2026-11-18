@@ -23,7 +23,7 @@ class BomManagementService
             ->exists();
         if ($duplicate) {
             throw ValidationException::withMessages([
-                'bom' => 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier dan USE sudah dipakai master BOM aktif.',
+                'bom' => 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier, USE, MODEL CODE dan MODEL NAME sudah dipakai master BOM aktif.',
             ]);
         }
 

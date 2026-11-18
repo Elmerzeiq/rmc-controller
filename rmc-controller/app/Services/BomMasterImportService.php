@@ -43,9 +43,7 @@ class BomMasterImportService
         foreach (BomMaster::where('is_current', true)->get() as $item) {
             $existing[$this->diff->identity('BOM', $item->toArray())] = $item;
         }
-        $seen = [];
         $rows = [];
-        $valid = 0;
         foreach ($book['rows'] as $row) {
             $values = [];
             $errors = array_values(array_filter(
@@ -91,10 +89,6 @@ class BomMasterImportService
             }
             $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
             $key = $this->diff->identity('BOM', $values);
-            if (isset($seen[$key])) {
-                $errors[] = 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier dan USE duplikat dengan baris '.$seen[$key].'.';
-            }
-            $seen[$key] = $row['line'];
             $old = $existing[$key] ?? null;
             // Older files may omit material details already entered in the master.
             foreach (['part_name', 'specification', 'ukuran_material', 'price'] as $field) {
@@ -116,9 +110,6 @@ class BomMasterImportService
                 : $old?->unit;
             $errors = [...$errors, ...$this->master->unitErrors($values['unit'])];
             $before = $old ? collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all() : null;
-            if (! $errors) {
-                $valid++;
-            }
             $rows[] = [
                 'line_number' => $row['line'],
                 'status' => $errors ? 'invalid' : 'valid',
@@ -141,8 +132,18 @@ class BomMasterImportService
             $rows[$index]['differences']['after'] = $values;
             $rows[$index]['warnings'] = [...$rows[$index]['warnings'], ...($sizePlan['warnings'][$index] ?? [])];
         }
+        $groups = $this->groupRows($rows);
+        $valid = count(array_filter($rows, fn ($row) => $row['status'] === 'valid'));
         $summary = [
             'errors' => $header['errors'],
+            'bom_grouping' => [
+                'effective_rows' => count($groups),
+                'duplicate_rows' => array_sum(array_map(fn ($group) => count($group['duplicate_lines']), $groups)),
+                'groups' => array_values(array_map(
+                    fn ($group) => ['first_line' => $group['first_line'], 'duplicate_lines' => $group['duplicate_lines']],
+                    array_filter($groups, fn ($group) => $group['duplicate_lines']),
+                )),
+            ],
             'material_size_updates' => $sizePlan['updates'],
             'months' => [],
             'totals' => [],
@@ -201,6 +202,54 @@ class BomMasterImportService
         }
     }
 
+    /**
+     * Keep one row per identity only when every normalized BOM input field agrees.
+     * Source rows remain valid and archived; conflicting values require correction.
+     */
+    private function groupRows(array &$rows): array
+    {
+        $groups = [];
+        foreach ($rows as $index => $row) {
+            if ($row['status'] !== 'valid') {
+                continue;
+            }
+            $values = $row['normalized_values'];
+            $key = $this->diff->identity('BOM', $values);
+            $inputs = array_map(
+                fn ($field) => $values[$field] ?? null,
+                array_values(ExcelHeaderMapper::bomInputFields()),
+            );
+            if (! isset($groups[$key])) {
+                $groups[$key] = [
+                    'values' => $values,
+                    'inputs' => $inputs,
+                    'first_index' => $index,
+                    'first_line' => $row['line_number'],
+                    'duplicate_lines' => [],
+                ];
+
+                continue;
+            }
+            $group = $groups[$key];
+            if ($inputs !== $group['inputs']) {
+                $rows[$index]['status'] = 'invalid';
+                $rows[$index]['errors'][] =
+                    'Identitas ERP FG, PART NO FG, material, SOURCE, supplier, USE, MODEL CODE dan MODEL NAME sama dengan baris '
+                    .$group['first_line'].', tetapi data BOM lainnya berbeda. Samakan data atau koreksi identitas sebelum import.';
+
+                continue;
+            }
+            $groups[$key]['duplicate_lines'][] = $row['line_number'];
+            $rows[$index]['warnings'][] =
+                'Data BOM sama persis dengan baris '.$group['first_line']
+                .'; digabung menjadi satu baris master BOM tanpa menjumlahkan USE.';
+            $rows[$group['first_index']]['warnings'][] =
+                'Baris '.$row['line_number'].' sama persis dan digabung ke baris ini; disimpan sekali.';
+        }
+
+        return $groups;
+    }
+
     public function commit(ImportBatch $batch): ImportBatch
     {
         return app(PlanningLockService::class)->masters(
@@ -212,13 +261,18 @@ class BomMasterImportService
                     ]);
                 }
                 $this->master->assertRevision($batch->bom_revision === null ? null : (int) $batch->bom_revision);
-                foreach ($batch->rows()->orderBy('line_number')->cursor() as $row) {
-                    if ($row->status !== 'valid') {
-                        throw ValidationException::withMessages(['bom' => 'Batch mengandung baris invalid.']);
-                    }
-                    $this->master->saveImported($batch, $row->normalized_values);
-                    $row->update(['status' => 'committed']);
+                $rows = $batch->rows()->orderBy('line_number')->get()->map(fn ($row) => $row->toArray())->all();
+                if (array_filter($rows, fn ($row) => $row['status'] !== 'valid')) {
+                    throw ValidationException::withMessages(['bom' => 'Batch mengandung baris invalid.']);
                 }
+                $groups = $this->groupRows($rows);
+                if (array_filter($rows, fn ($row) => $row['status'] !== 'valid')) {
+                    throw ValidationException::withMessages(['bom' => 'Identitas BOM sama memiliki data berbeda. Lakukan reprocess.']);
+                }
+                foreach ($groups as $group) {
+                    $this->master->saveImported($batch, $group['values']);
+                }
+                $batch->rows()->update(['status' => 'committed']);
                 $this->master->saveMaterialSizeUpdates($batch, $batch->summary['material_size_updates'] ?? []);
                 $batch->update(['status' => 'committed', 'committed_at' => now()]);
                 $this->master->changed();
