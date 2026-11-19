@@ -341,7 +341,6 @@ class A3ReportService
                 'actual_out' => $outCumulative,
                 'simulated_stock' => $lastDay['simulated_stock'] ?? $beginning,
                 'actual_stock' => $lastDay['actual_stock'] ?? $beginning,
-                'actual_stock_at_end' => $this->stockAtEnd($line),
             ],
             'status' => $status,
             'can_set_beginning' => $canSetBeginning,
