@@ -36,8 +36,9 @@
                     <li>PART NO FG, USE, MODEL CODE, atau MODEL NAME yang berbeda disimpan dan dihitung sebagai baris terpisah. USE kosong dianggap 0.</li>
                     <li>PART NAME, SPESIFIKASI, dan HARGA per UNIT bersifat opsional. File lama yang tidak memuat kolom ini mempertahankan data material yang sudah ada.</li>
                     <li>
-                        SNP, USE, dan RASIO NG menerima desimal koma atau titik, tanpa pemisah ribuan. Contoh: 2,344
-                        berarti 2.344.
+                        SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. USE menerima desimal koma
+                        atau titik; teks berformat Indonesia dengan pemisah ribuan juga diterima, misalnya
+                        1.234.567,1234. Nilai USE dengan lebih dari 4 desimal dibulatkan ke 4 desimal saat import.
                     </li>
                     <li>Baris dengan seluruh data BOM yang sama digabung dan disimpan sekali; USE tidak dijumlahkan. Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</li>
                     <li>SOURCE wajib LOCAL atau IMPORT.</li>

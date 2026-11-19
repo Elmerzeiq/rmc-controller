@@ -47,9 +47,25 @@ class ImportValidationService
         return bcadd($normalized, '0', 6);
     }
 
-    public function bomUse(mixed $value, string $header, array &$errors): ?string
+    public function bomUse(mixed $value, string $header, array &$errors, bool $roundExcessDecimals = false): ?string
     {
+        if (is_string($value)) {
+            $value = preg_replace('/^\s+|\s+$/u', '', $value) ?? $value;
+            if (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/D', $value)) {
+                $value = str_replace('.', '', $value);
+            }
+        }
         $value = $this->normalizeDecimal($value, true);
+        if (
+            $roundExcessDecimals &&
+            is_scalar($value) &&
+            is_numeric($value) &&
+            is_finite((float) $value) &&
+            (float) $value >= 0 &&
+            (float) $value <= 999999999999
+        ) {
+            $value = number_format((float) $value, 4, '.', '');
+        }
 
         return $this->number($value === null || $value === '' ? '0' : $value, $header, $errors, false, true, 4);
     }

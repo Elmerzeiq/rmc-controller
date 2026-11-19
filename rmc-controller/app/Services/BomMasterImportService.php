@@ -61,7 +61,7 @@ class BomMasterImportService
                 $values[$field] = $field === 'ukuran_material'
                     ? $this->validator->integer($value, $map['header'], $errors, true)
                     : ($field === 'use'
-                        ? $this->validator->bomUse($value, $map['header'], $errors)
+                        ? $this->validator->bomUse($value, $map['header'], $errors, true)
                         : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
                             ? $this->validator->number($value, $map['header'], $errors, true, true)
                         : $this->validator->text(

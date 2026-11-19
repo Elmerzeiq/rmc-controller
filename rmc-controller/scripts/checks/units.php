@@ -319,14 +319,29 @@ try {
         'Legacy Excel must retain the existing material price.');
     $fractionalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.12345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($fractionalUse->status === 'invalid' &&
-        collect($fractionalUse->rows()->first()->errors)->contains(fn ($error) => str_contains($error, 'USE')),
-        'BOM import must reject USE values with more than four decimal places.');
+    $check($fractionalUse->status === 'preview' &&
+        $fractionalUse->rows()->first()->normalized_values['use'] === '1.123500',
+        'BOM import must round USE values with more than four decimal places.');
     $validDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.2345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
     $check($validDecimalUse->status === 'preview' &&
         $validDecimalUse->rows()->first()->normalized_values['use'] === '1.234500',
         'BOM import must accept USE values with up to four decimal places.');
+    $numericDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => [...$detailFields, 'use' => 0.08][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($numericDecimalUse->status === 'preview' &&
+        $numericDecimalUse->rows()->first()->normalized_values['use'] === '0.080000',
+        'BOM import must preserve numeric Excel USE values exactly to six stored decimals.');
+    $roundedDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => [...$detailFields, 'use' => 0.0830005][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($roundedDecimalUse->status === 'preview' &&
+        $roundedDecimalUse->rows()->first()->normalized_values['use'] === '0.083000',
+        'BOM import must round numeric USE values such as 0.0830005 to four decimal places.');
+    $groupedDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
+        [array_map(fn ($field) => [...$detailFields, 'use' => '1.234.567,1234'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
+    $check($groupedDecimalUse->status === 'preview' &&
+        $groupedDecimalUse->rows()->first()->normalized_values['use'] === '1234567.123400',
+        'BOM import must normalize grouped Indonesian USE values with four decimal places.');
     $detailImports->commit($detailPreview);
     $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&

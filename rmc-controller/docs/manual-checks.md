@@ -156,7 +156,7 @@ Menu baru berada di **Sales order → BOM Conversion**, dengan tautan siklus dar
 
 ### Dukungan desimal koma pada BOM
 
-USE pada input/import BOM menerima angka nonnegatif dengan maksimal empat desimal; form menampilkan pemisah ribuan otomatis dan memakai koma desimal. SNP dan RASIO NG menerima koma atau titik sebagai tanda desimal tanpa pemisah ribuan. Field opsional berisi spasi nonbreaking dinormalisasi menjadi kosong. Format angka SO tetap mengikuti aturan sebelumnya.
+USE pada input manual BOM menerima angka nonnegatif dengan maksimal empat desimal; import BOM membulatkan nilai dengan desimal berlebih ke empat desimal. Form menampilkan pemisah ribuan otomatis dan memakai koma desimal. SNP dan RASIO NG menerima koma atau titik sebagai tanda desimal tanpa pemisah ribuan. Field opsional berisi spasi nonbreaking dinormalisasi menjadi kosong. Format angka SO tetap mengikuti aturan sebelumnya.
 
 `php scripts/check-bom-master.php`: **95 pemeriksaan lulus**, termasuk angka koma/titik, presisi, batas nilai, pemisah campuran yang ditolak, input manual, import Excel, dan normalisasi HTTP. Seluruh pemeriksaan regresi tetap memakai SQLite di memori. Data operasional pengguna disimpan melalui batch import aplikasi dan source workbook privat, tanpa ditambahkan ke source code.
 

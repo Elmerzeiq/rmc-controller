@@ -335,6 +335,8 @@
                             @foreach ($previewHeaders as $i => $header)
                                 @php
                                     $value = $row->raw_values[$i] ?? null;
+                                    $bomUse = $type === 'BOM'
+                                        && ($batch->header_mapping[$i]['field'] ?? null) === 'use';
                                     $zeroUse = $type === 'BOM'
                                         && ($batch->header_mapping[$i]['field'] ?? null) === 'use'
                                         && ($value === null || (is_string($value) && trim($value) === ''))
@@ -358,6 +360,11 @@
                                         <small class="text-secondary d-block">Formula sumber tersimpan</small>
                                     @else
                                         {{ $value ?? '—' }}
+                                        @if ($bomUse && ($row->normalized_values['use'] ?? null) !== null)
+                                            <small class="text-secondary d-block">
+                                                Diimport sebagai {{ \App\Models\BomMaster::formatUse($row->normalized_values['use']) }}
+                                            </small>
+                                        @endif
                                     @endif
                                 </td>
                             @endforeach
