@@ -78,9 +78,9 @@
                         </div>
                     </div>
                     <div class="panel-note">
-                        <strong>Tambah/perbarui SO:</strong> menyimpan SO dan qty yang diisi; kosong dilewati dan 0 tetap nol.
-                        <strong>Tambah bulan:</strong> mengisi bulan yang belum memiliki SO aktif.
-                        <strong>Revisi bulan:</strong> mengganti seluruh SO pada bulan terpilih, termasuk SO yang tidak ada di file.
+                        <strong>Tambah/perbarui SO  :</strong> menyimpan SO dan qty yang diisi, kosong dilewati dan 0 tetap nol.
+                        <strong>Tambah bulan        :</strong> mengisi bulan yang belum memiliki SO aktif.
+                        <strong>Revisi bulan        :</strong> mengganti seluruh SO pada bulan terpilih, termasuk SO yang tidak ada di file.
                         Versi sebelumnya tetap disimpan sebagai riwayat. Bulan lain tetap tersimpan.
                     </div>
                 </x-card>
