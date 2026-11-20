@@ -124,6 +124,10 @@
 
         <header class="topbar">
             <div class="d-flex align-items-center gap-3">
+                <button class="btn btn-light d-none d-lg-inline-flex" type="button" data-sidebar-desktop-toggle
+                    aria-label="Sembunyikan navigasi" title="Sembunyikan navigasi" aria-pressed="false">
+                    <i class="bi bi-layout-sidebar"></i>
+                </button>
                 <button class="btn btn-light d-lg-none" data-sidebar-toggle aria-label="Buka navigasi">
                     <i class="bi bi-list"></i>
                 </button>

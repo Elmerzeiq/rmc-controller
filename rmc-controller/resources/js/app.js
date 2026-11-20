@@ -1,4 +1,31 @@
 import * as bootstrap from 'bootstrap';
+const desktopToggle = document.querySelector('[data-sidebar-desktop-toggle]');
+const sidebarPreferenceKey = 'rmc-sidebar-hidden';
+let desktopSidebarHidden = false;
+try {
+    desktopSidebarHidden = window.localStorage.getItem(sidebarPreferenceKey) === 'true';
+} catch (error) {
+    console.warn('Preferensi sidebar tidak dapat dibaca.', error);
+}
+document.body.classList.toggle('sidebar-desktop-hidden', desktopSidebarHidden);
+function updateDesktopSidebarToggle() {
+    if (!desktopToggle) return;
+    const hidden = document.body.classList.contains('sidebar-desktop-hidden');
+    const label = hidden ? 'Tampilkan navigasi' : 'Sembunyikan navigasi';
+    desktopToggle.setAttribute('aria-pressed', String(hidden));
+    desktopToggle.setAttribute('aria-label', label);
+    desktopToggle.setAttribute('title', label);
+}
+updateDesktopSidebarToggle();
+desktopToggle?.addEventListener('click', () => {
+    const hidden = document.body.classList.toggle('sidebar-desktop-hidden');
+    updateDesktopSidebarToggle();
+    try {
+        window.localStorage.setItem(sidebarPreferenceKey, String(hidden));
+    } catch (error) {
+        console.warn('Preferensi sidebar tidak dapat disimpan.', error);
+    }
+});
 const toggle = document.querySelector('[data-sidebar-toggle]'),
     sidebar = document.querySelector('.sidebar'),
     overlay = document.querySelector('.sidebar-overlay');
