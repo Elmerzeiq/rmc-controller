@@ -39,3 +39,4 @@ Route memakai middleware Laravel `auth` dan `can`. `import.view` mengizinkan pem
 ## Verifikasi
 
 `php scripts/check-bom-master.php` menggunakan SQLite di memori dan direktori sementara. Pemeriksaan mencakup migrasi baru/rollback/upgrade lama, konflik data lama, mode import, input manual, revision, perhitungan lintas tahun, export, akses HTTP, serta master kategori dan unit. Database operasional tidak dipakai oleh skrip tersebut.
+
