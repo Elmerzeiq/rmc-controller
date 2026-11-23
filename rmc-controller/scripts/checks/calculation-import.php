@@ -203,6 +203,7 @@ try {
         DB::rollBack();
     }
     require __DIR__.'/calculation-import-level.php';
+    require __DIR__.'/a3-schedule-receipt-import.php';
     require __DIR__.'/calculation-import-edge-cases.php';
     require __DIR__.'/a3-out-import.php';
 } finally {

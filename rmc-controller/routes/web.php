@@ -123,6 +123,14 @@ Route::middleware('auth')->group(function () {
         Route::post('{batch}/commit', [A3ReportController::class, 'commitOutImport'])->name('commit');
         Route::get('{batch}/source', [A3ReportController::class, 'outImportSource'])->name('source');
     });
+    Route::middleware('can:import.manage')->prefix('a3-report/import-schedule-receipt')->name('a3-report.schedule-import.')->group(function () {
+        Route::get('/', [A3ReportController::class, 'scheduleReceiptImport'])->name('index');
+        Route::get('template', [A3ReportController::class, 'scheduleReceiptImportTemplate'])->name('template');
+        Route::post('preview', [A3ReportController::class, 'previewScheduleReceiptImport'])->name('preview');
+        Route::get('{batch}', [A3ReportController::class, 'showScheduleReceiptImport'])->whereNumber('batch')->name('show');
+        Route::post('{batch}/commit', [A3ReportController::class, 'commitScheduleReceiptImport'])->whereNumber('batch')->name('commit');
+        Route::get('{batch}/source', [A3ReportController::class, 'scheduleReceiptImportSource'])->whereNumber('batch')->name('source');
+    });
     Route::get('a3-report', [A3ReportController::class, 'index'])
         ->middleware('can:import.view')->name('a3-report.index');
     Route::middleware('can:import.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {
