@@ -307,6 +307,17 @@ document.addEventListener('click', (event) => {
     input.focus();
 });
 
+document.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-master-option]');
+    if (!option) return;
+    const input = option.closest('[data-master-combobox]')?.querySelector('input');
+    if (!input) return;
+    input.value = option.dataset.masterOption;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus();
+});
+
 document.querySelectorAll('[data-ci-details-toggle]').forEach((button) => {
     const report = button.closest('[data-import-calculation-report]');
     if (!report) return;

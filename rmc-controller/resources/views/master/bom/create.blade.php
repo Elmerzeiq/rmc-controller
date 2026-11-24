@@ -16,19 +16,19 @@
         <x-card title="Data master BOM">
             <div class="row g-3">
                 <div class="col-md-6 col-xl-3">
-                    <x-form.input
+                    <x-form.master-input
                         name="div"
                         label="Div"
+                        :options="$referenceOptions['div']"
                         :value="$bom->div"
-                        maxlength="255"
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.input
+                    <x-form.master-input
                         name="customer"
                         label="CUSTOMER"
+                        :options="$referenceOptions['customer']"
                         :value="$bom->customer"
-                        maxlength="255"
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">
@@ -75,19 +75,19 @@
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.input
+                    <x-form.master-input
                         name="supplier_raw"
                         label="SUPPLIER"
+                        :options="$referenceOptions['supplier_raw']"
                         :value="$bom->supplier_raw"
-                        maxlength="255"
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.input
+                    <x-form.master-input
                         name="status"
                         label="STATUS"
+                        :options="$referenceOptions['status']"
                         :value="$bom->status"
-                        maxlength="255"
                     />
                 </div>
                 <div class="col-md-6 col-xl-3">

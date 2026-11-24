@@ -69,7 +69,7 @@ class BomRequest extends BaseRequest
         foreach ($this->all() as $field => $value) {
             if (is_string($value)) {
                 $value = trim($value);
-                if (in_array($field, ['source', 'unit', 'category'], true)) {
+                if (in_array($field, ['source', 'unit', 'category', 'div', 'customer', 'supplier_raw', 'status'], true)) {
                     $value = mb_strtoupper($value);
                 }
                 $this->merge([$field => $value]);

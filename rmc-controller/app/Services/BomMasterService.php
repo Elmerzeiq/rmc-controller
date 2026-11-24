@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\BomReference;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\PlanningState;
@@ -73,7 +74,8 @@ class BomMasterService
         $references = [];
         foreach (['part_no_fg_erp', 'part_no_erp', 'supplier_raw'] as $field) {
             foreach (BomMaster::where('is_current', true)->whereNotNull($field)->distinct()->pluck($field) as $code) {
-                $references[$field][mb_strtolower((string) $code)] = (string) $code;
+                $references[$field][mb_strtolower((string) $code)] = $field === 'supplier_raw'
+                    ? mb_strtoupper((string) $code) : (string) $code;
             }
         }
 
@@ -87,6 +89,9 @@ class BomMasterService
             $code = $values[$field] ?? null;
             if ($code === null || $code === '') {
                 continue;
+            }
+            if ($field === 'supplier_raw') {
+                $code = mb_strtoupper($code);
             }
             $folded = mb_strtolower($code);
             if (isset($references[$field][$folded]) && $references[$field][$folded] !== $code) {
@@ -131,6 +136,15 @@ class BomMasterService
                             default => 255,
                         },
                     )));
+        }
+        $fields['div'] = DivisionManagementService::normalize($fields['div'] ?? null);
+        $fields['customer'] = CustomerManagementService::normalize($fields['customer'] ?? null);
+        $fields['supplier_raw'] = SupplierManagementService::normalize($fields['supplier_raw'] ?? null);
+        $fields['status'] = BomStatusManagementService::normalize($fields['status'] ?? null);
+        foreach (array_keys(BomReference::definitions()) as $field) {
+            if (isset($fields[$field]) && mb_strlen($fields[$field]) > 255) {
+                $errors[] = strtoupper($field).' lebih dari 255 karakter.';
+            }
         }
         $fields['source'] = strtoupper($fields['source'] ?? '');
         if (! in_array($fields['source'], ['LOCAL', 'IMPORT'], true)) {
@@ -251,6 +265,11 @@ class BomMasterService
         $query = BomMaster::query();
         foreach (ImportDiffService::BOM_IDENTITY as $field) {
             $value = $values[$field] ?? null;
+            if ($field === 'supplier_raw' && $value !== null) {
+                $query->whereRaw('UPPER(supplier_raw) = ?', [mb_strtoupper($value)]);
+
+                continue;
+            }
             $query->where($field, $value);
             if ($value !== null && $field !== 'use' && $query->getConnection()->getDriverName() === 'mysql') {
                 $query->whereRaw('CAST('.$field.' AS BINARY) = CAST(? AS BINARY)', [$value]);
@@ -263,6 +282,10 @@ class BomMasterService
     public function saveImported(ImportBatch $batch, array $values): BomMaster
     {
         $values = $this->values($values);
+        app(DivisionManagementService::class)->register($values['div']);
+        app(CustomerManagementService::class)->register($values['customer']);
+        app(SupplierManagementService::class)->register($values['supplier_raw']);
+        app(BomStatusManagementService::class)->register($values['status']);
         if ($values['category'] !== null) {
             $category = Category::firstOrCreate(['name' => $values['category']]);
             if ($category->wasRecentlyCreated) {

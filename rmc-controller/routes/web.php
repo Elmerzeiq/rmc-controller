@@ -6,14 +6,18 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BomController;
 use App\Http\Controllers\BomConversionController;
 use App\Http\Controllers\BomImportController;
+use App\Http\Controllers\BomStatusController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DivisionController;
 use App\Http\Controllers\ImportCalculationController;
 use App\Http\Controllers\MaterialAccumulationController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\SoImportController;
+use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
 use App\Models\A3Holiday;
@@ -72,6 +76,19 @@ Route::middleware('auth')->group(function () {
     Route::delete('categories/{category}', [CategoryController::class, 'destroy'])
         ->middleware('can:admin')
         ->name('categories.destroy');
+    foreach ([
+        'divisions' => DivisionController::class,
+        'customers' => CustomerController::class,
+        'suppliers' => SupplierController::class,
+        'bom-statuses' => BomStatusController::class,
+    ] as $resource => $controller) {
+        Route::resource($resource, $controller)->parameters([$resource => 'record'])->where(['record' => '[0-9]+'])
+            ->only(['index'])->middleware('can:master.view');
+        Route::resource($resource, $controller)->parameters([$resource => 'record'])->where(['record' => '[0-9]+'])
+            ->only(['create', 'store', 'edit', 'update'])->middleware('can:master.manage');
+        Route::delete($resource.'/{record}', [$controller, 'destroy'])
+            ->whereNumber('record')->middleware('can:admin')->name($resource.'.destroy');
+    }
     Route::middleware('can:master.manage')->group(function () {
         Route::get('bom/create', [BomController::class, 'create'])->name('bom.create');
         Route::get('bom/{bom}/edit', [BomController::class, 'edit'])->name('bom.edit');

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BomMaster;
+use App\Models\BomReference;
 use App\Models\ImportBatch;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,15 @@ class BomMasterImportService
                                 default => 255,
                             },
                         )));
+            }
+            $values['div'] = DivisionManagementService::normalize($values['div'] ?? null);
+            $values['customer'] = CustomerManagementService::normalize($values['customer'] ?? null);
+            $values['supplier_raw'] = SupplierManagementService::normalize($values['supplier_raw'] ?? null);
+            $values['status'] = BomStatusManagementService::normalize($values['status'] ?? null);
+            foreach (array_keys(BomReference::definitions()) as $field) {
+                if (isset($values[$field]) && mb_strlen($values[$field]) > 255) {
+                    $errors[] = strtoupper($field).' lebih dari 255 karakter.';
+                }
             }
             $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
             if ($values['category'] !== null && mb_strlen($values['category']) > 100) {

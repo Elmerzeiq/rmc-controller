@@ -10,8 +10,12 @@ use App\Models\PlanningState;
 use App\Models\Unit;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
+use App\Services\BomStatusManagementService;
+use App\Services\CustomerManagementService;
+use App\Services\DivisionManagementService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ReportExportService;
+use App\Services\SupplierManagementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -199,6 +203,12 @@ class BomController extends Controller
         return [
             'bom' => $bom ?? new BomMaster,
             'categories' => Category::orderBy('name')->pluck('name')->all(),
+            'referenceOptions' => [
+                'div' => app(DivisionManagementService::class)->options(),
+                'customer' => app(CustomerManagementService::class)->options(),
+                'supplier_raw' => app(SupplierManagementService::class)->options(),
+                'status' => app(BomStatusManagementService::class)->options(),
+            ],
             'units' => Unit::active()->orderBy('code')->get()
                 ->mapWithKeys(fn ($unit) => [$unit->code => $unit->code.' - '.$unit->name])->all(),
         ];

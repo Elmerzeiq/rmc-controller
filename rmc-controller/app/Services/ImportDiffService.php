@@ -22,6 +22,10 @@ class ImportDiffService
         };
 
         if ($type === 'BOM') {
+            // Supplier capitalization follows its name master, including legacy BOM rows.
+            if (isset($values['supplier_raw'])) {
+                $values['supplier_raw'] = mb_strtoupper(trim($values['supplier_raw']));
+            }
             // Decimal formatting and an empty USE must not create different identities for zero.
             $use = $values['use'] ?? '0';
             $values['use'] = bcadd(str_replace(',', '.', (string) ($use === '' ? '0' : $use)), '0', 6);
