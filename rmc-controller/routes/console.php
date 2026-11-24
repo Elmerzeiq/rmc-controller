@@ -1,9 +1,11 @@
 <?php
 
 use App\Services\PlanningLockService;
+use App\Services\WorkspaceNotificationService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
 Artisan::command('inspire', function () {
@@ -41,3 +43,10 @@ Artisan::command('rmc:upgrade-bom-details', function () {
 
     return 0;
 })->purpose('Tambahkan kolom nama, spesifikasi, dan harga BOM pada database yang sudah terpasang');
+
+Artisan::command('rmc:check-stock-notifications', function (WorkspaceNotificationService $service) {
+    $service->syncLowStock();
+    $this->info('Pemeriksaan notifikasi stok minimum selesai.');
+})->purpose('Periksa Actual Stock A3 terhadap MIN dan kirim notifikasi baru');
+
+Schedule::command('rmc:check-stock-notifications')->everyMinute()->withoutOverlapping();

@@ -423,6 +423,7 @@ class A3ReportService
             if (array_key_exists('beginning_stock', $data)) {
                 $this->refreshFutureBeginnings($line);
             }
+            app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
     }
 
@@ -461,6 +462,7 @@ class A3ReportService
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
                 $this->refreshFutureBeginnings($line);
             }
+            app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
     }
 

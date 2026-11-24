@@ -338,6 +338,7 @@ class A3OutImportService
                 A3Report::whereIn('id', array_keys($changedReports))->increment('revision');
             }
             $batch->update(['status' => 'committed', 'committed_at' => now()]);
+            app(WorkspaceNotificationService::class)->syncLowStock(array_column($entries, 'material_key'));
             $this->audit->record('a3.out_import.commit', $batch, null, ['date' => $date, 'rows' => count($entries)]);
 
             return $batch->fresh();

@@ -10,6 +10,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ImportCalculationController;
 use App\Http\Controllers\MaterialAccumulationController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\SoImportController;
@@ -41,6 +42,13 @@ Route::middleware('guest')->group(function () {
 });
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
+    Route::middleware('can:import.view')->prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::get('/feed', [NotificationController::class, 'feed'])->name('feed');
+        Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
+        Route::post('/{notification}/open', [NotificationController::class, 'open'])->whereUuid('notification')->name('open');
+        Route::delete('/{notification}', [NotificationController::class, 'destroy'])->whereUuid('notification')->name('destroy');
+    });
     Route::get('/', DashboardController::class)->middleware('can:dashboard.view')->name('dashboard');
     Route::resource('units', UnitController::class)
         ->parameters(['units' => 'unit'])

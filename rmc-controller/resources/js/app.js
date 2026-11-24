@@ -313,3 +313,176 @@ document.querySelectorAll('[data-ci-details-toggle]').forEach((button) => {
         button.setAttribute('aria-pressed', String(expanded));
     });
 });
+
+
+const notificationBell = document.querySelector('[data-notification-bell]');
+if (notificationBell) {
+    const trigger = notificationBell.querySelector('#notificationBell');
+    const badge = notificationBell.querySelector('[data-notification-count]');
+    const list = notificationBell.querySelector('[data-notification-list]');
+    const status = notificationBell.querySelector('[data-notification-status]');
+    const readAll = notificationBell.querySelector('[data-notification-read-all]');
+    const announcement = notificationBell.querySelector('[data-notification-announcement]');
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+    let refreshing = null;
+    let mutating = false;
+    let stopped = false;
+    let previousCount = null;
+    const node = (tag, className, text) => {
+        const element = document.createElement(tag);
+        element.className = className;
+        if (text !== undefined) element.textContent = text;
+        return element;
+    };
+    function refreshNotifications() {
+        if (refreshing) return refreshing;
+        if (mutating || stopped || document.hidden) return Promise.resolve();
+        refreshing = fetchNotifications().finally(() => { refreshing = null; });
+        return refreshing;
+    }
+    async function fetchNotifications() {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch(notificationBell.dataset.feedUrl, {
+                headers: { Accept: 'application/json' }, credentials: 'same-origin',
+                cache: 'no-store', signal: controller.signal,
+            });
+            if (!response.ok) {
+                if ([401, 403, 419].includes(response.status)) stopped = true;
+                throw new Error('Notifikasi belum dapat dimuat. Buka lonceng untuk mencoba lagi.');
+            }
+            const data = await response.json();
+            badge.textContent = data.unread_count > 99 ? '99+' : String(data.unread_count);
+            badge.classList.toggle('d-none', data.unread_count === 0);
+            trigger.setAttribute('aria-label', `Notifikasi, ${data.unread_count} belum dibaca`);
+            readAll.disabled = data.unread_count === 0;
+            if (previousCount !== null && data.unread_count > previousCount) {
+                announcement.textContent = `${data.unread_count} notifikasi belum dibaca.`;
+            }
+            previousCount = data.unread_count;
+            const content = document.createDocumentFragment();
+            for (const item of data.items) {
+                const row = node('div', `notification-row${item.read ? '' : ' notification-unread'}`);
+                const form = node('form', 'm-0');
+                form.method = 'POST';
+                form.action = item.open_url;
+                const token = document.createElement('input');
+                token.type = 'hidden'; token.name = '_token'; token.value = csrf;
+                const button = node('button', `notification-item${item.read ? '' : ' notification-unread'}`);
+                button.type = 'submit';
+                const title = node('span', 'd-flex align-items-center gap-2');
+                const icon = node('i', item.kind === 'a3.minimum' ? 'bi bi-exclamation-triangle text-danger' : 'bi bi-file-earmark-text text-primary');
+                icon.setAttribute('aria-hidden', 'true');
+                title.append(icon, node('strong', 'small', item.title));
+                if (!item.read) title.append(node('span', 'badge bg-primary', 'Baru'));
+                button.append(title, node('span', 'notification-message', item.message));
+                for (const change of item.changes ?? []) {
+                    const detail = node('span', 'notification-so-preview');
+                    detail.append(node('strong', 'd-block', `ERP No ${change.erp_no} - ${change.status}`));
+                    detail.append(node('span', 'd-block text-secondary', change.context));
+                    detail.append(node('span', 'd-block', `Qty ${change.quantity_before} \u2192 ${change.quantity_after}`));
+                    const tone = change.direction < 0 ? 'text-danger' : change.direction > 0 ? 'text-success' : 'text-secondary';
+                    detail.append(node('strong', `d-block ${tone}`, `Selisih ${change.difference}`));
+                    if (change.changed_fields) detail.append(node('span', 'd-block text-secondary', `Data berubah: ${change.changed_fields}`));
+                    button.append(detail);
+                }
+                const remaining = (item.changes_count ?? 0) - (item.changes?.length ?? 0);
+                if (remaining > 0) button.append(node('span', 'd-block small text-primary mt-2', `+${remaining} perubahan lainnya di Lihat semua notifikasi`));
+                button.append(node('span', 'd-block text-secondary small mt-1', item.time));
+                form.append(token, button);
+                const remove = node('button', 'btn btn-sm btn-outline-danger notification-delete');
+                remove.type = 'button';
+                remove.dataset.notificationDelete = item.delete_url;
+                remove.setAttribute('aria-label', `Hapus notifikasi: ${item.title}`);
+                remove.setAttribute('title', 'Hapus notifikasi');
+                const trashIcon = node('i', 'bi bi-trash');
+                trashIcon.setAttribute('aria-hidden', 'true');
+                remove.append(trashIcon);
+                row.append(form, remove);
+                content.append(row);
+            }
+            // Preserve keyboard focus while a user is reading the open dropdown.
+            if (!list.contains(document.activeElement)) list.replaceChildren(content);
+            status.textContent = data.items.length ? '' : 'Belum ada notifikasi.';
+            status.classList.toggle('d-none', data.items.length > 0);
+        } catch (error) {
+            status.textContent = stopped ? 'Sesi atau akses berubah. Muat ulang halaman.' : 'Notifikasi belum dapat dimuat. Buka lonceng untuk mencoba lagi.';
+            status.classList.remove('d-none');
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+    // Finish an earlier poll before deleting so its response cannot restore a removed item.
+    async function mutateNotification(url, method) {
+        await refreshing;
+        readAll.disabled = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch(url, {
+                method, credentials: 'same-origin', signal: controller.signal,
+                headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            });
+            if ([401, 403, 419].includes(response.status)) stopped = true;
+            if (!response.ok && !(method === 'DELETE' && response.status === 404)) throw new Error('Perubahan notifikasi gagal.');
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+    list.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-notification-delete]');
+        if (!button || mutating || stopped) return;
+        event.preventDefault();
+        mutating = true;
+        button.disabled = true;
+        readAll.disabled = true;
+        let deleted = false;
+        try {
+            await mutateNotification(button.dataset.notificationDelete, 'DELETE');
+            button.closest('.notification-row')?.remove();
+            trigger.focus();
+            announcement.textContent = 'Notifikasi dihapus.';
+            deleted = true;
+        } catch (error) {
+            status.textContent = stopped ? 'Sesi atau akses berubah. Muat ulang halaman.' : 'Gagal menghapus notifikasi. Silakan coba lagi.';
+            status.classList.remove('d-none');
+        } finally {
+            mutating = false;
+            button.disabled = stopped;
+            readAll.disabled = stopped || previousCount === 0;
+        }
+        if (deleted) await refreshNotifications();
+    });
+    readAll.addEventListener('click', async () => {
+        if (mutating || stopped) return;
+        mutating = true;
+        readAll.disabled = true;
+        let marked = false;
+        try {
+            await mutateNotification(notificationBell.dataset.readAllUrl, 'POST');
+            marked = true;
+        } catch (error) {
+            status.textContent = stopped ? 'Sesi atau akses berubah. Muat ulang halaman.' : 'Gagal menandai dibaca. Silakan coba lagi.';
+            status.classList.remove('d-none');
+        } finally {
+            mutating = false;
+            readAll.disabled = stopped || previousCount === 0;
+        }
+        if (marked) await refreshNotifications();
+    });
+    notificationBell.addEventListener('show.bs.dropdown', refreshNotifications);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifications(); });
+    refreshNotifications();
+    let notificationTimer = setInterval(refreshNotifications, 30000);
+    window.addEventListener('pagehide', () => {
+        clearInterval(notificationTimer);
+        notificationTimer = null;
+    });
+    window.addEventListener('pageshow', () => {
+        if (notificationTimer === null) {
+            notificationTimer = setInterval(refreshNotifications, 30000);
+            refreshNotifications();
+        }
+    });
+}

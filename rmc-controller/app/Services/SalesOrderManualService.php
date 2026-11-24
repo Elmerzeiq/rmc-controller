@@ -110,6 +110,8 @@ class SalesOrderManualService
             $this->periods->extend($context['periods']->map(fn ($period) => $period->month->format('Y-m-d'))->all());
             $periods = PlanningPeriod::whereIn('month', array_keys($quantities))->orderBy('month')->get();
             $periodIds = $periods->pluck('id')->all();
+            $notifications = app(WorkspaceNotificationService::class);
+            $soBefore = $notifications->soSnapshot($periods);
             $forecastBefore = app(BomConversionService::class)->forecastSnapshot($planning, $periodIds);
             $previous = SalesOrderQuantity::current()->whereIn('sales_order_row_id', $rowIds)->whereIn('planning_period_id', $periodIds);
             $before = $old ? ['order' => $old->toArray(), 'quantities' => (clone $previous)->get()->toArray()] : null;
@@ -145,6 +147,7 @@ class SalesOrderManualService
                 ImportBatch::whereKey($id)->update(['status' => $active ? 'partially_superseded' : 'superseded']);
             }
             $planning->increment('revision');
+            $notifications->soChanged($periods, $soBefore);
             $this->audit->record($old ? 'so.revise' : 'so.create', $order, $before, $after);
 
             return $order;

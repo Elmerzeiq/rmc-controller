@@ -325,6 +325,8 @@ class ImportService
                         ->get()
                         ->keyBy(fn ($p) => $p->month->format('Y-m-d'));
                     $forecastBefore = app(BomConversionService::class)->forecastSnapshot($planning, $periods->pluck('id')->all());
+                    $notifications = app(WorkspaceNotificationService::class);
+                    $soBefore = $notifications->soSnapshot($periods);
                     $oldBatchIds = [];
                     if ($batch->mode === 'revise') {
                         $old = SalesOrderQuantity::current();
@@ -361,6 +363,7 @@ class ImportService
                         $oldBatch->update(['status' => $active ? 'partially_superseded' : 'superseded']);
                     }
                     $planning->increment('revision');
+                    $notifications->soChanged($periods, $soBefore);
                     $this->audit->record('import.commit', $batch, null, [
                         'mode' => $batch->mode,
                         'superseded_batches' => array_values(array_unique($oldBatchIds)),

@@ -1,0 +1,371 @@
+<?php
+
+use App\Models\BomMaster;
+use App\Models\ImportBatch;
+use App\Models\PlanningPeriod;
+use App\Models\PlanningState;
+use App\Models\Role;
+use App\Models\SalesOrderRow;
+use App\Models\User;
+use App\Services\A3OutImportService;
+use App\Services\A3ReportService;
+use App\Services\BomMasterService;
+use App\Services\ExcelHeaderMapper;
+use App\Services\ImportService;
+use App\Services\PlanningLockService;
+use App\Services\SalesOrderManagementService;
+use App\Services\SalesOrderManualService;
+use App\Services\WorkspaceNotification;
+use App\Services\WorkspaceNotificationService;
+use Carbon\Carbon;
+use Database\Seeders\RolePermissionSeeder;
+use Database\Seeders\UnitSeeder;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+
+// All application data stays in memory; generated workbooks live in a unique temp directory.
+require dirname(__DIR__).'/vendor/autoload.php';
+$app = require dirname(__DIR__).'/bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
+    'database.connections.sqlite.url' => null, 'session.driver' => 'array', 'cache.default' => 'array', 'logging.default' => 'null']);
+DB::purge('sqlite');
+$app->instance('env', 'testing');
+$app->instance(PlanningLockService::class, new class extends PlanningLockService
+{
+    public function masters(callable $callback): mixed
+    {
+        return $callback();
+    }
+});
+Carbon::setTestNow(Carbon::parse('2026-11-24 12:00:00', config('app.timezone')));
+$temp = sys_get_temp_dir().'/rmc-notifications-'.bin2hex(random_bytes(8));
+mkdir($temp);
+config(['filesystems.disks.local.root' => $temp]);
+Storage::forgetDisk('local');
+$checks = 0;
+$check = function (bool $condition, string $message) use (&$checks) {
+    if (! $condition) {
+        throw new RuntimeException($message);
+    }
+    $checks++;
+};
+$reject = function (callable $callback, string $message) use ($check) {
+    try {
+        $callback();
+    } catch (ValidationException) {
+        $check(true, $message);
+
+        return;
+    }
+    throw new RuntimeException($message);
+};
+$workbook = function (array $headers, array $rows) use ($temp) {
+    $path = $temp.'/'.bin2hex(random_bytes(5)).'.xlsx';
+    $book = new Spreadsheet;
+    $book->getActiveSheet()->fromArray([$headers, ...$rows], null, 'A1', true);
+    (new Xlsx($book))->save($path);
+    $book->disconnectWorksheets();
+
+    return $path;
+};
+try {
+    $check(Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) === 0, 'Fresh migrations succeed.');
+    app(RolePermissionSeeder::class)->run();
+    app(UnitSeeder::class)->run();
+    $makeUser = function (string $name, ?string $role, bool $active = true) {
+        $user = User::create(['name' => $name, 'email' => $name.'@example.invalid', 'password' => bin2hex(random_bytes(20)), 'is_active' => $active]);
+        if ($role) {
+            $user->roles()->attach(Role::where('name', $role)->firstOrFail());
+        }
+
+        return $user->fresh();
+    };
+    $admin = $makeUser('AdminCheck', 'Admin');
+    $viewer = $makeUser('ViewerCheck', 'Viewer');
+    $denied = $makeUser('DeniedCheck', null);
+    $inactive = $makeUser('InactiveCheck', 'Viewer', false);
+    auth()->guard('web')->setUser($admin);
+    $batch = ImportBatch::create(['user_id' => $admin->id, 'type' => 'BOM', 'mode' => 'manual', 'status' => 'committed',
+        'filename' => 'notification-fixture', 'file_hash' => str_repeat('a', 64), 'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now()]);
+    foreach (['IMPORT', 'LOCAL'] as $source) {
+        BomMaster::create(['import_batch_id' => $batch->id, 'part_no_fg_erp' => 'FG-1', 'part_no_erp' => 'MAT-1',
+            'source' => $source, 'unit' => 'KG', 'use' => '1', 'snp' => '1', 'is_current' => true, 'is_active' => true]);
+    }
+    $notifications = app(WorkspaceNotificationService::class);
+    $manual = app(SalesOrderManualService::class);
+    $master = app(BomMasterService::class);
+    $data = ['revision' => PlanningState::current()->revision, 'mode' => 'upsert', 'base_month' => '2026-11', 'end_month' => '2026-12',
+        'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1',
+        'quantities' => ['2026-11-01' => '10', '2026-12-01' => '20']];
+    $manual->validate($data);
+    $check(DB::table('notifications')->count() === 0, 'Manual preview sends no notification.');
+    $order = $manual->save($data, $master->revision());
+    $check($admin->notifications()->count() === 2 && $viewer->notifications()->count() === 2, 'Manual input sends one notification per changed month to eligible users.');
+    $check($denied->notifications()->count() === 0 && $inactive->notifications()->count() === 0, 'Ineligible and inactive users receive nothing.');
+    $count = DB::table('notifications')->count();
+    $data['revision'] = PlanningState::current()->revision;
+    $order = $manual->save($data, $master->revision());
+    $check(DB::table('notifications')->count() === $count, 'Identical manual save stays quiet despite new batch IDs.');
+    $reject(fn () => $manual->save($data, $master->revision()), 'Stale manual input is rejected.');
+    $check(DB::table('notifications')->count() === $count, 'Rejected save leaves no notification.');
+    $data = [...$data, 'revision' => PlanningState::current()->revision, 'end_month' => '2026-11', 'quantities' => ['2026-11-01' => '8.123456']];
+    $order = $manual->save($data, $master->revision());
+    $check(DB::table('notifications')->count() === $count + 2, 'Only the changed month is announced.');
+    $item = $admin->notifications()->latest()->get()->first(fn ($item) => $item->data['updated'] === 1);
+    $check($item !== null && $item->data['month'] === '2026-11-01', 'SO summary identifies changed identities and period.');
+
+    $change = $item->data['changes'][0];
+    $check($change['erp_no'] === 'FG-1' && $change['quantity_before'] === '10.000000' &&
+        $change['quantity_after'] === '8.123456' && $change['difference'] === '-1.876544', 'Manual change preserves ERP and exact before/after/difference.');
+    $check(WorkspaceNotification::formatQuantity('999999999999.123456', true) === '+999.999.999.999,123456' &&
+        WorkspaceNotification::formatQuantity('-0.000001', true) === '-0,000001' &&
+        WorkspaceNotification::formatQuantity('0.000000', true) === '0', 'Quantity labels preserve large values, tiny differences and zero.');
+
+    // Exercise the real Excel commit path, including identical import and whole-month revision.
+    $imports = app(ImportService::class);
+    $fields = array_fill_keys(array_values(ExcelHeaderMapper::SO), null);
+    $fields = [...$fields, 'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1'];
+    $soBook = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Nov-26'], [[...array_values($fields), '8.123456']]);
+    $preview = $imports->preview('SO', ['base_month' => '2026-11', 'end_month' => '2026-11', 'mode' => 'upsert', 'reuse_file' => true], $soBook);
+    $count = DB::table('notifications')->count();
+    $check($preview->failed_rows === 0 && ! ($preview->summary['errors'] ?? []), 'SO Excel fixture passes preview.');
+    $imports->commit($preview);
+    $check(DB::table('notifications')->count() === $count, 'Identical Excel import emits no notification.');
+    $fields['customer_code'] = 'C-2';
+    $soBook = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Nov-26'], [[...array_values($fields), '9']]);
+    $preview = $imports->preview('SO', ['base_month' => '2026-11', 'end_month' => '2026-11', 'mode' => 'revise'], $soBook);
+    $check(DB::table('notifications')->count() === $count, 'Excel preview is quiet.');
+    $imports->commit($preview);
+    $check(DB::table('notifications')->count() === $count + 2, 'Whole-month revision emits one event per recipient.');
+    $payloads = $admin->notifications()->get()->pluck('data');
+    $check($payloads->contains(fn ($d) => ($d['added'] ?? 0) === 1 && ($d['removed'] ?? 0) === 1), 'Revision reports additions and removals.');
+
+    $a3 = app(A3ReportService::class);
+    $period = PlanningPeriod::whereDate('month', '2026-11-01')->firstOrFail();
+    $reportData = $a3->report($period, null);
+    $importLine = $reportData['rows']->firstWhere('source.source', 'IMPORT')['line'];
+    $localLine = $reportData['rows']->firstWhere('source.source', 'LOCAL')['line'];
+    $settings = function ($line, string $beginning, string $min) use ($a3) {
+        $report = $line->report()->first();
+        $a3->saveMaterialSettings($report, ['revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $line->id, 'beginning_stock' => $beginning, 'minimum_stock' => $min, 'maximum_stock' => '100']);
+    };
+    $daily = function ($line, string $date, string $type, string $qty) use ($a3) {
+        $report = $line->report()->first();
+        $a3->saveDailyValue($report, ['revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $line->id, 'date' => $date, 'type' => $type, 'quantity' => $qty]);
+    };
+    $count = DB::table('notifications')->count();
+    $notifications->syncLowStock();
+    $check(DB::table('notifications')->count() === $count, 'Missing beginning and MIN are not low stock.');
+    $settings($importLine, '10', '5');
+    $settings($localLine, '10', '5');
+    $daily($importLine, '2026-11-24', 'schedule_receipt', '50');
+    $check(DB::table('notifications')->count() === $count, 'Healthy stock and scheduled receipts do not notify.');
+    $daily($importLine, '2026-11-24', 'actual_out', '5');
+    $check(DB::table('notifications')->count() === $count + 2, 'Exact equality with MIN sends notification immediately.');
+    $notifications->syncLowStock();
+    $daily($importLine, '2026-11-24', 'actual_out', '6');
+    $check(DB::table('notifications')->count() === $count + 2, 'Polling and remaining below MIN do not repeat notifications.');
+    $daily($localLine, '2026-11-24', 'actual_out', '5');
+    $check(DB::table('notifications')->count() === $count + 4, 'LOCAL and IMPORT with the same ERP/unit have independent transitions.');
+    $daily($importLine, '2026-11-24', 'actual_receipt', '10');
+    $daily($importLine, '2026-11-25', 'actual_out', '10');
+    $check(DB::table('notifications')->count() === $count + 4, 'Tomorrow actual out does not trigger today.');
+    Carbon::setTestNow(Carbon::parse('2026-11-25 12:00:00', config('app.timezone')));
+    $notifications->syncLowStock();
+    $check(DB::table('notifications')->count() === $count + 6, 'Date advancement detects the next genuine low-stock transition.');
+    $reject(fn () => $daily($importLine, '2026-11-25', 'actual_out', '100'), 'Negative stock transaction is rejected.');
+    $check(DB::table('notifications')->count() === $count + 6, 'Failed A3 write leaves no notification.');
+    $daily($importLine, '2026-11-25', 'actual_out', '0');
+    $outFile = $workbook(['SOURCE', 'PART NO ERP', 'UNIT', 'QTY KELUAR'], [['IMPORT', 'MAT-1', 'KG', '9']]);
+    $out = app(A3OutImportService::class);
+    $preview = $out->preview($outFile, ['date' => '2026-11-25', 'source' => 'IMPORT']);
+    $check($preview->failed_rows === 0 && DB::table('notifications')->count() === $count + 6, 'Actual Out preview is quiet.');
+    $out->commit($preview);
+    $check(DB::table('notifications')->count() === $count + 8, 'Actual Out import triggers MIN after committed balances.');
+    $out->commit($preview->fresh());
+    $check(DB::table('notifications')->count() === $count + 8, 'Repeated A3 commit does not duplicate alerts.');
+
+    $future = $a3->report(PlanningPeriod::whereDate('month', '2026-12-01')->firstOrFail(), null);
+    $futureLine = $future['rows']->firstWhere('source.source', 'IMPORT')['line'];
+    $futureReport = $futureLine->report()->first();
+    $a3->saveMaterialSettings($futureReport, ['revision' => $futureReport->revision, 'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $futureLine->id, 'minimum_stock' => '100', 'maximum_stock' => '100']);
+    $notifications->syncLowStock();
+    $check(DB::table('notifications')->count() === $count + 8, 'A future report does not replace the current actual balance.');
+    $beforeRollback = DB::table('notifications')->count();
+    $daily($importLine, '2026-11-25', 'actual_out', '0');
+    DB::beginTransaction();
+    $daily($importLine, '2026-11-25', 'actual_out', '9');
+    DB::rollBack();
+    $check(DB::table('notifications')->count() === $beforeRollback, 'Outer rollback also removes notifications and alert-state changes.');
+    $daily($importLine, '2026-11-25', 'actual_out', '9');
+    $check(DB::table('notifications')->count() === $beforeRollback + 2, 'Rollback does not suppress a later valid low-stock event.');
+
+    $kernel = $app->make(HttpKernel::class);
+    $cookies = [];
+    $http = function (string $method, string $uri, array $payload = []) use ($kernel, &$cookies) {
+        $response = $kernel->handle(Request::create($uri, $method, $payload, $cookies, [], ['HTTP_ACCEPT' => 'application/json']));
+        foreach ($response->headers->getCookies() as $cookie) {
+            $cookies[$cookie->getName()] = $cookie->getValue();
+        }
+
+        return $response;
+    };
+    $feed = $http('GET', '/notifications/feed');
+    $check($feed->getStatusCode() === 200 && count(json_decode($feed->getContent(), true)['items']) === min(10, $admin->notifications()->count()), 'Feed returns bounded latest items.');
+    $check(str_contains($feed->headers->get('Cache-Control'), 'no-store'), 'Notification feed cannot be cached.');
+    $page = $http('GET', '/notifications');
+    $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'data-notification-bell') && str_contains($page->getContent(), 'Tandai semua dibaca'), 'Bell and paginated history render.');
+    $foreign = $viewer->notifications()->first();
+    $check($http('POST', '/notifications/'.$foreign->id.'/open')->getStatusCode() === 404 && $foreign->fresh()->read_at === null, 'Opening another user notification is rejected.');
+    $own = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.minimum');
+    $opened = $http('POST', '/notifications/'.$own->id.'/open');
+    $check($opened->getStatusCode() === 302 && str_contains($opened->headers->get('Location'), '/a3-report?') && $own->fresh()->read_at !== null, 'Opening own MIN notification marks read and links to A3.');
+    $ownSo = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'so.changed');
+    $check($http('POST', '/notifications/'.$ownSo->id.'/open')->getStatusCode() === 302 && $ownSo->fresh()->read_at !== null, 'SO notification opens its period and is marked read.');
+    $check($http('GET', '/notifications/'.$ownSo->id.'/open')->getStatusCode() === 405, 'Opening and read changes require POST.');
+    $check($http('POST', '/notifications/read-all')->getStatusCode() === 204 && $admin->unreadNotifications()->count() === 0 && $viewer->unreadNotifications()->count() > 0, 'Read all affects only the authenticated user.');
+    $count = DB::table('notifications')->count();
+    $http('GET', '/notifications/feed');
+    $check(DB::table('notifications')->count() === $count, 'Reading and polling do not regenerate an active MIN alert.');
+    auth()->guard('web')->setUser($denied);
+    $check($http('GET', '/notifications/feed')->getStatusCode() === 403 && $http('GET', '/notifications')->getStatusCode() === 403, 'Users without data permission cannot access notifications.');
+    auth()->guard('web')->setUser($inactive);
+    $check($http('POST', '/notifications/read-all')->getStatusCode() === 403, 'Inactive users cannot mark notifications read.');
+    auth()->guard('web')->forgetUser();
+    $check($http('GET', '/notifications/feed')->getStatusCode() === 401, 'Guests cannot fetch notifications.');
+    auth()->guard('web')->setUser($admin);
+    $row = SalesOrderRow::where('customer_code', 'C-2')->latest('id')->firstOrFail();
+    $count = DB::table('notifications')->count();
+    app(SalesOrderManagementService::class)->delete($row, PlanningState::current()->revision, $period->id);
+    $check(DB::table('notifications')->count() === $count + 2, 'SO deletion sends one monthly notification to each recipient.');
+    $count = DB::table('notifications')->count();
+    $check(Artisan::call('rmc:check-stock-notifications') === 0 && DB::table('notifications')->count() === $count, 'Scheduled command shares idempotent alert checking.');
+    DB::beginTransaction();
+    try {
+        Carbon::setTestNow(Carbon::parse('2026-11-25 12:01:00', config('app.timezone')));
+        BomMaster::create(['import_batch_id' => $batch->id, 'part_no_fg_erp' => '000-FG-2', 'part_no_erp' => 'MAT-2',
+            'source' => 'IMPORT', 'unit' => 'KG', 'use' => '1', 'is_current' => true, 'is_active' => true]);
+        $marchData = [...$data, 'base_month' => '2027-03', 'end_month' => '2027-03', 'mode' => 'upsert'];
+        foreach (['T-1' => '10', 'T-2' => '20', 'T-3' => '7', 'T-REMOVE' => '0'] as $customer => $quantity) {
+            $manual->save([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => $customer,
+                'erp_no' => $customer === 'T-REMOVE' ? '000-FG-2' : 'FG-1', 'quantities' => ['2027-03-01' => $quantity]], $master->revision());
+        }
+        $revisionRows = [];
+        foreach (['T-1' => '11.000001', 'T-2' => '18.999999', 'T-3' => '7', 'T-NEW' => '0'] as $customer => $quantity) {
+            $row = [...$fields, 'customer_code' => $customer, 'erp_no' => $customer === 'T-NEW' ? '000-FG-2' : 'FG-1'];
+            $revisionRows[] = [...array_values($row), $quantity];
+        }
+        $file = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Mar-27'], $revisionRows);
+        $revision = $imports->preview('SO', ['mode' => 'revise', 'base_month' => '2027-03', 'end_month' => '2027-03'], $file);
+        $check($revision->failed_rows === 0 && ! ($revision->summary['errors'] ?? []), 'Multi-identity revision preview is valid.');
+        $imports->commit($revision);
+        $event = $admin->notifications()->get()->first(fn ($n) => ($n->data['month'] ?? '') === '2027-03-01' && ($n->data['updated'] ?? 0) === 2);
+        $check($event !== null && count($event->data['changes']) === 4, 'Revision records only changed identities and retains zero-quantity additions/removals.');
+        $changes = collect($event->data['changes'])->keyBy('customer_code');
+        $check($changes['T-1']['difference'] === '1.000001' && $changes['T-2']['difference'] === '-1.000001' &&
+            $changes['T-1']['erp_no'] === $changes['T-2']['erp_no'], 'Opposite changes for the same ERP remain separate rather than disappearing in a net total.');
+        $check(! $changes->has('T-3') && $changes['T-NEW']['status'] === 'added' && $changes['T-REMOVE']['status'] === 'removed' &&
+            $changes['T-NEW']['erp_no'] === '000-FG-2', 'Unchanged SO is omitted and ERP leading zeros are preserved.');
+        $check($changes['T-NEW']['quantity_before'] === '0.000000' && $changes['T-REMOVE']['quantity_after'] === '0.000000', 'Missing side of additions/removals is represented as zero.');
+        $json = json_decode($http('GET', '/notifications/feed')->getContent(), true);
+        $previewItem = collect($json['items'])->first(fn ($n) => str_ends_with($n['open_url'], '/'.$event->id.'/open'));
+        $check($previewItem !== null && $previewItem['changes_count'] === 4 && count($previewItem['changes']) === 3, 'Dropdown returns three details and the full count.');
+        $page = $http('GET', '/notifications');
+        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1,000001') &&
+            str_contains($page->getContent(), '-1,000001') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
+        $storedChanges = $event->data['changes'];
+        $manual->save([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => 'T-1',
+            'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000001']], $master->revision());
+        $metadata = $admin->notifications()->get()->first(fn ($n) => collect($n->data['changes'] ?? [])->contains(fn ($c) => ($c['changed_fields'] ?? []) === ['Customer Name']));
+        $check($metadata !== null && $metadata->data['changes'][0]['difference'] === '0.000000', 'Metadata-only revision explains changed columns with zero qty difference.');
+        $check($event->fresh()->data['changes'] === $storedChanges, 'Later SO edits do not rewrite stored historical differences.');
+        $legacy = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => WorkspaceNotification::DATABASE_TYPE,
+            'data' => ['kind' => 'so.changed', 'title' => 'Legacy SO notification', 'message' => 'Summary without changes', 'period_id' => $period->id]]);
+        $json = json_decode($http('GET', '/notifications/feed')->getContent(), true);
+        $legacyPreview = collect($json['items'])->first(fn ($n) => $n['title'] === 'Legacy SO notification');
+        $check($legacyPreview !== null && $legacyPreview['changes'] === [] && $legacyPreview['changes_count'] === 0 &&
+            $http('GET', '/notifications')->getStatusCode() === 200, 'Older notifications without details continue to render.');
+    } finally {
+        DB::rollBack();
+    }
+    DB::beginTransaction();
+    try {
+        $soData = $admin->notifications()->get()->first(fn ($n) => $n->data['kind'] === 'so.changed')->data;
+        $minData = $admin->notifications()->get()->first(fn ($n) => $n->data['kind'] === 'a3.minimum')->data;
+        $unread = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => WorkspaceNotification::DATABASE_TYPE, 'data' => $soData]);
+        $read = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => WorkspaceNotification::DATABASE_TYPE, 'data' => $minData, 'read_at' => now()]);
+        $differentType = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'OtherNotification', 'data' => $soData]);
+        $foreign = $viewer->notifications()->firstOrFail();
+        $viewerCount = $viewer->notifications()->count();
+        $unreadBefore = $admin->unreadNotifications()->count();
+        $ordersBefore = DB::table('sales_order_quantities')->orderBy('id')->get()->toJson();
+        $alertsBefore = DB::table('a3_stock_alert_states')->orderBy('material_key')->get()->toJson();
+        $check($http('DELETE', '/notifications/'.$foreign->id)->getStatusCode() === 404 &&
+            $viewer->notifications()->whereKey($foreign->id)->exists(), 'A user cannot delete another user notification.');
+        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 404 &&
+            $admin->notifications()->whereKey($differentType->id)->exists(), 'Deletion is restricted to this feature notification type.');
+        $check($http('GET', '/notifications/'.$unread->id)->getStatusCode() === 405 &&
+            $admin->notifications()->whereKey($unread->id)->exists(), 'A GET request cannot delete a notification.');
+        $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 204 &&
+            ! $admin->notifications()->whereKey($unread->id)->exists(), 'A user can delete their own unread notification.');
+        $check($admin->unreadNotifications()->count() === $unreadBefore - 1 && $viewer->notifications()->count() === $viewerCount,
+            'Deleting unread updates only the owner unread count and leaves other recipients untouched.');
+        $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 404, 'A repeated delete reports the item is already gone.');
+        Request::enableHttpMethodParameterOverride();
+        $htmlDelete = $kernel->handle(Request::create('/notifications/'.$read->id, 'POST', ['_method' => 'DELETE'], $cookies, [], ['HTTP_ACCEPT' => 'text/html']));
+        $check($htmlDelete->getStatusCode() === 302 && str_ends_with($htmlDelete->headers->get('Location'), '/notifications') &&
+            ! $admin->notifications()->whereKey($read->id)->exists(), 'The history delete form redirects to notification history.');
+        $check($admin->unreadNotifications()->count() === $unreadBefore - 1, 'Deleting an already-read notification does not change the unread count.');
+        $count = DB::table('notifications')->count();
+        $json = json_decode($http('GET', '/notifications/feed')->getContent(), true);
+        $check(DB::table('notifications')->count() === $count &&
+            DB::table('sales_order_quantities')->orderBy('id')->get()->toJson() === $ordersBefore &&
+            DB::table('a3_stock_alert_states')->orderBy('material_key')->get()->toJson() === $alertsBefore,
+            'Deleting and refreshing do not recreate active MIN alerts or change SO/A3 state.');
+        $check(count($json['items']) > 0 && isset($json['items'][0]['delete_url']) &&
+            ! collect($json['items'])->contains(fn ($n) => $n['delete_url'] === url('/notifications/'.$unread->id)), 'Dropdown supplies delete URLs and excludes deleted items.');
+        $page = $http('GET', '/notifications');
+        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'name="_method" value="DELETE"') &&
+            str_contains($page->getContent(), 'Hapus notifikasi'), 'History renders delete controls without nested forms.');
+        auth()->guard('web')->setUser($denied);
+        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 403, 'Users without data permission cannot delete notifications.');
+        auth()->guard('web')->setUser($inactive);
+        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 403, 'Inactive users cannot delete notifications.');
+        auth()->guard('web')->forgetUser();
+        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 401, 'Guests cannot delete notifications.');
+    } finally {
+        DB::rollBack();
+        auth()->guard('web')->setUser($admin);
+    }
+    echo 'Passed '.$checks." isolated notification checks.\n";
+} catch (Throwable $error) {
+    fwrite(STDERR, (string) $error.PHP_EOL);
+    $failed = true;
+} finally {
+    Carbon::setTestNow();
+    auth()->guard('web')->forgetUser();
+    // Only the task-created temp directory is removed through the configured disk.
+    Storage::disk('local')->deleteDirectory('imports');
+    foreach (glob($temp.'/*.xlsx') as $file) {
+        unlink($file);
+    }
+    if (is_dir($temp)) {
+        @rmdir($temp);
+    }
+}
+
+if (isset($failed)) {
+    exit(1);
+}

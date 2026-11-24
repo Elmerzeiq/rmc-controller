@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\A3ReportLine;
+use App\Models\PlanningState;
+use App\Models\SalesOrderQuantity;
+use App\Models\User;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+class WorkspaceNotificationService
+{
+    // Compare effective data, not import batch IDs, so identical reimports stay quiet.
+    public function soSnapshot(Collection $periods): array
+    {
+        $snapshot = [];
+        $quantities = SalesOrderQuantity::current()->whereIn('planning_period_id', $periods->pluck('id'))
+            ->whereHas('row.batch', fn ($query) => $query->where('type', 'SO')->whereNotNull('committed_at'))
+            ->with('row')->orderBy('sales_order_row_id')->get();
+        foreach ($quantities as $quantity) {
+            $fields = $quantity->row->only(array_values(ExcelHeaderMapper::SO));
+            $identity = app(ImportDiffService::class)->identity('SO', $fields);
+            $period = $quantity->planning_period_id;
+            $total = bcadd($snapshot[$period][$identity]['quantity'] ?? '0', $quantity->quantity, 6);
+            $snapshot[$period][$identity] = ['fields' => $fields, 'quantity' => $total];
+        }
+
+        return $snapshot;
+    }
+
+    public function soChanged(Collection $periods, array $before): void
+    {
+        $after = $this->soSnapshot($periods);
+        foreach ($periods as $period) {
+            $old = $before[$period->id] ?? [];
+            $new = $after[$period->id] ?? [];
+            $changes = $this->soChanges($old, $new);
+            $counts = array_count_values(array_column($changes, 'status'));
+            $added = $counts['added'] ?? 0;
+            $removed = $counts['removed'] ?? 0;
+            $updated = $counts['updated'] ?? 0;
+            if (! $changes) {
+                continue;
+            }
+            $month = $period->month->translatedFormat('F Y');
+            $actor = auth()->user()?->name ?? 'Sistem';
+            $this->send([
+                'kind' => 'so.changed', 'title' => 'SO '.$month.' berubah',
+                'message' => $actor.' memperbarui SO: '.$added.' ditambah, '.$updated.' diubah, '.$removed.' dihapus.',
+                'period_id' => $period->id, 'month' => $period->month->format('Y-m-d'),
+                'added' => $added, 'updated' => $updated, 'removed' => $removed, 'changes' => $changes,
+            ]);
+        }
+    }
+
+    private function soChanges(array $before, array $after): array
+    {
+        $changes = [];
+        foreach (array_keys($before + $after) as $identity) {
+            $old = $before[$identity] ?? null;
+            $new = $after[$identity] ?? null;
+            if ($old === $new) {
+                continue;
+            }
+            $fields = $new['fields'] ?? $old['fields'];
+            $changedFields = [];
+            if ($old !== null && $new !== null) {
+                foreach (ExcelHeaderMapper::SO as $label => $field) {
+                    if (($old['fields'][$field] ?? null) !== ($new['fields'][$field] ?? null)) {
+                        $changedFields[] = $label;
+                    }
+                }
+            }
+            $quantityBefore = $old['quantity'] ?? '0.000000';
+            $quantityAfter = $new['quantity'] ?? '0.000000';
+            $changes[] = [
+                'erp_no' => $fields['erp_no'], 'customer_code' => $fields['customer_code'],
+                'destination' => $fields['destination'] ?? null, 'part_no' => $fields['part_no'] ?? null,
+                'model_code' => $fields['model_code'] ?? null,
+                'status' => $old === null ? 'added' : ($new === null ? 'removed' : 'updated'),
+                'quantity_before' => $quantityBefore, 'quantity_after' => $quantityAfter,
+                'difference' => bcsub($quantityAfter, $quantityBefore, 6), 'changed_fields' => $changedFields,
+            ];
+        }
+        usort($changes, function ($a, $b) {
+            foreach (ImportDiffService::SO_IDENTITY as $field) {
+                // Put ERP first while keeping distinct customers, destinations, parts and models visible.
+                if ($field === 'erp_no') {
+                    continue;
+                }
+                $comparison = strcmp($a[$field] ?? '', $b[$field] ?? '');
+                if ($comparison !== 0) {
+                    return strcmp($a['erp_no'], $b['erp_no']) ?: $comparison;
+                }
+            }
+
+            return strcmp($a['erp_no'], $b['erp_no']);
+        });
+
+        return $changes;
+    }
+
+    // Use the latest available actual balance per material, never a future transaction.
+    // The planning row serializes scans with SO/A3 writes and concurrent browser polls.
+    public function syncLowStock(?array $materialKeys = null): void
+    {
+        DB::transaction(function () use ($materialKeys) {
+            PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+            $today = now()->toDateString();
+            $materials = app(ImportCalculationService::class)->materialOptions(null)->keyBy('material_key');
+            $keys = $materialKeys === null ? $materials->keys()->all() : array_values(array_intersect($materialKeys, $materials->keys()->all()));
+            if (! $keys) {
+                return;
+            }
+            $latest = DB::table('a3_report_lines as history')
+                ->join('a3_reports as report', 'report.id', '=', 'history.a3_report_id')
+                ->where('report.month', '<=', $today)->whereIn('history.material_key', $keys)
+                ->selectRaw('history.material_key, MAX(report.month) as latest_month')->groupBy('history.material_key');
+            $lines = A3ReportLine::query()
+                ->join('a3_reports as report', 'report.id', '=', 'a3_report_lines.a3_report_id')
+                ->joinSub($latest, 'latest', function ($join) {
+                    $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
+                        ->on('latest.latest_month', '=', 'report.month');
+                })->select('a3_report_lines.*')->with([
+                    'report',
+                    'dailyValues' => fn ($query) => $query->whereIn('type', ['actual_receipt', 'actual_out'])->where('date', '<=', $today),
+                ])->get();
+            $states = DB::table('a3_stock_alert_states')->whereIn('material_key', $lines->pluck('material_key'))
+                ->lockForUpdate()->pluck('is_low', 'material_key');
+            foreach ($lines as $line) {
+                $stock = $line->actualStockAt($today);
+                $low = $stock !== null && $line->minimum_stock !== null && bccomp($stock, $line->minimum_stock, 6) <= 0;
+                if ((bool) $states->get($line->material_key, false) === $low) {
+                    continue;
+                }
+                $values = ['is_low' => $low, 'updated_at' => now()];
+                if ($states->has($line->material_key)) {
+                    DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
+                } else {
+                    DB::table('a3_stock_alert_states')->insert([
+                        ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
+                    ]);
+                }
+                if (! $low) {
+                    continue;
+                }
+                $source = $materials[$line->material_key]['source'];
+                $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
+                $this->send([
+                    'kind' => 'a3.minimum', 'title' => $line->part_no_erp.' mencapai MIN',
+                    'message' => $source.' | Actual Stock '.$this->number($stock).' '.($line->unit ?? '').
+                        ' <= MIN '.$this->number($line->minimum_stock).' pada '.$date.'.',
+                    'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
+                    'source' => $source, 'unit' => $line->unit, 'stock' => $stock, 'minimum' => $line->minimum_stock,
+                    'date' => $date, 'month' => $line->report->month->toDateString(),
+                ]);
+            }
+        }, 3);
+    }
+
+    private function number(string $value): string
+    {
+        [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+        $fraction = rtrim($fraction, '0');
+
+        return $whole.($fraction === '' ? '' : ','.$fraction);
+    }
+
+    private function send(array $data): void
+    {
+        User::where('is_active', true)
+            ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', 'import.view'))
+            ->orderBy('id')->chunkById(100, function ($users) use ($data) {
+                foreach ($users as $user) {
+                    $user->notify(new WorkspaceNotification($data));
+                }
+            });
+    }
+}

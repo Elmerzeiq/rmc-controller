@@ -32,6 +32,8 @@ class SalesOrderManagementService
                     $periods = $periods->where('id', $periodId);
                 }
                 $periodIds = $periods->pluck('id')->all();
+                $notifications = app(WorkspaceNotificationService::class);
+                $soBefore = $notifications->soSnapshot($periods);
                 $rows = SalesOrderRow::whereIn('id', $this->data->identityRows($planning, $order, $periodIds))
                     ->lockForUpdate()->get();
                 if (! $rows->contains('id', $order->id)) {
@@ -61,6 +63,7 @@ class SalesOrderManagementService
                     $batch->update(['status' => $active ? 'partially_superseded' : 'superseded']);
                 }
                 $planning->increment('revision');
+                $notifications->soChanged($periods, $soBefore);
                 $this->audit->record('so.delete', $order, $before, null);
             }, 3),
         );

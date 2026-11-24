@@ -64,7 +64,6 @@ Atau gunakan helper idempoten yang hanya membuat database tersebut:
 php scripts/create-database.php
 php artisan migrate --seed
 php artisan rmc:upgrade-bom-details
-php artisan rmc:admin
 php scripts/publish-assets.php
 php artisan serve --host=127.0.0.1 --port=8000 --no-reload
 ```
@@ -77,18 +76,31 @@ ZIP baru yang dibuat dengan `php scripts/package.php` menyertakan vendor dan pub
 
 ## Akun awal dan seeder
 
-Seeder membuat role **Admin**, **Staff RMC**, **Viewer**, permission untuk modul aktif. Tidak ada seeder data operasional palsu.
+Seeder membuat role **Admin**, **Staff RMC**, **Viewer**, permission modul, dan unit dasar. AdminSeeder membuat **satu akun Admin awal** dari konfigurasi `.env`; tidak memerlukan `php artisan rmc:admin`.
 
-Pilihan akun awal:
+Sebelum pemasangan database baru, isi konfigurasi berikut pada `.env` server:
 
-1. Jalankan `php artisan rmc:admin`. Perintah meminta email, nama, dan password melalui input rahasia, termasuk konfirmasi. Minimal 12 karakter dengan huruf besar/kecil dan angka.
-2. Atau isi `RMC_ADMIN_NAME`, `RMC_ADMIN_EMAIL`, `RMC_ADMIN_PASSWORD` secara pribadi di .env sebelum `php artisan db:seed`. Password minimal 12 karakter; tidak ada password produksi yang di-hardcode.
+```dotenv
+RMC_ADMIN_NAME=Administrator
+RMC_ADMIN_EMAIL=admin@rmc.local
+RMC_ADMIN_PASSWORD="<password-pribadi-Anda>"
+```
 
-Seeder tidak mengganti password akun yang sudah ada. Gunakan perintah interaktif untuk reset. Role sistem tidak dapat diganti namanya; permission Admin dan minimal satu Admin aktif dipertahankan. Seeder tidak menimpa pengaturan permission yang sudah sengaja diubah.
+Ganti placeholder password dengan password pilihan sendiri, minimal 12 karakter dengan huruf besar, huruf kecil, dan angka. Lalu jalankan dari direktori yang berisi `artisan`:
 
-Pada checkout lokal yang dikerjakan, admin `admin@rmc.local` telah dibuat dengan password acak yang hanya disimpan pada `RMC_ADMIN_PASSWORD` di .env. Baca secara lokal atau reset melalui perintah interaktif. Rahasia tersebut tidak masuk ZIP.
+```powershell
+php artisan migrate --seed --force
+```
 
-Helper opsional `php scripts/configure-local.php` mengatur lingkungan Laragon lokal dan membuat password acak jika belum tersedia. Helper ini untuk development lokal; konfigurasi server lain dilakukan lewat .env.example.
+Jika migration sudah dijalankan, cukup `php artisan db:seed --force`. Login memakai `RMC_ADMIN_EMAIL` dan `RMC_ADMIN_PASSWORD` yang diatur sebelum seed pertama. Pada server dengan konfigurasi cache, perbarui konfigurasi cache sesuai proses deployment setelah mengubah environment.
+
+Seeder hanya menyiapkan Admin pertama. Seed ulang tidak menambah Admin lain, mengganti password, mengaktifkan kembali akun nonaktif, atau menghapus pengguna lain, walaupun konfigurasi admin awal berubah. Jika belum ada Admin dan konfigurasi tidak valid, proses seed gagal dengan pesan konfigurasi yang harus diperbaiki. Email akun non-admin yang sudah ada tidak dipromosikan otomatis.
+
+Jika database operasional diimpor dari instalasi lama, akun dan password dalam database tersebut tetap dipakai. Kredensial bootstrap di `.env` hanya berlaku ketika Admin pertama dibuat, bukan untuk reset akun lama. Sesudah login, kelola akun dan password melalui menu **Pengguna**. Perintah `rmc:admin` tetap tersedia sebagai alat pemulihan opsional.
+
+Password awal untuk database baru disiapkan pada `RMC_ADMIN_PASSWORD` di `.env` lokal jika sebelumnya kosong. Salin konfigurasi admin ini secara pribadi ke environment server bila ingin memakainya pada instalasi baru. Password tidak dimasukkan ke source, `.env.example`, atau ZIP. Helper `php scripts/configure-local.php` hanya untuk development lokal.
+
+Pemeriksaan terisolasi: `php scripts/check-admin-seeder.php` (SQLite di memori, termasuk seed pertama, seed ulang, validasi, login, dan pemeliharaan akun yang sudah ada).
 
 ## Satu rencana aktif
 
