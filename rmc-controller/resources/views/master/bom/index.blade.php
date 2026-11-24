@@ -51,22 +51,16 @@
                     placeholder="Cari kode, nama material, spesifikasi, atau supplier"
                 />
             </div>
+            <x-pagination :records="$records" controls />
             <button class="btn btn-primary" type="submit">Terapkan</button>
         </form>
         @if ($records->count() || $columnFilters)
             <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $records->total()]">
-                <x-table data-bom-master-table>
-                    <thead>
-                        <tr>
-                            @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
-                                <th @class(['numeric' => in_array($field, ['price', 'snp', 'use', 'rasio_ng', 'ukuran_material'], true)])>{{ $header }}</th>
-                            @endforeach
-                            <th data-column-filter-skip>Aksi</th>
-                        </tr>
-                    </thead>
+                <x-table :columns="['_number' => 'No', ...array_flip(\App\Services\ExcelHeaderMapper::BOM), '_actions' => 'Aksi']" :sortable="array_diff(array_values(\App\Services\ExcelHeaderMapper::BOM), ['validasi_so'])" default-sort="part_no_fg_erp" data-bom-master-table>
                     <tbody>
                         @foreach ($records as $bom)
                             <tr>
+                                <td class="table-row-number" data-row-number>{{ $records->firstItem() + $loop->index }}</td>
                                 @foreach (\App\Services\ExcelHeaderMapper::BOM as $header => $field)
                                     <td
                                         @class([
@@ -136,7 +130,7 @@
                     </tbody>
                 </x-table>
             </x-table-column-filters>
-            <x-pagination :records="$records" />
+            <x-pagination :records="$records" detailed />
         @else
             <x-empty-state
                 icon="diagram-3"

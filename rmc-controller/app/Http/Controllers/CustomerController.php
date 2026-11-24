@@ -10,9 +10,10 @@ class CustomerController extends Controller
 {
     public function index(Request $request)
     {
+        $table = $this->masterTableOptions($request, ['name']);
         $request->validate(['q' => 'nullable|string|max:255']);
         $records = Customer::query()->search($request->input('q'), ['name'])
-            ->orderBy('name')->paginate(15)->withQueryString();
+            ->orderBy($table['sort'], $table['direction'])->orderBy('id')->paginate($table['perPage'])->withQueryString();
 
         return view('master.customers.index', compact('records'));
     }

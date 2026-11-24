@@ -15,20 +15,16 @@
                 <label class="form-label" for="q">Nama Status BOM</label>
                 <input class="form-control" name="q" id="q" value="{{ request('q') }}" maxlength="255" placeholder="Cari Status BOM" />
             </div>
+            <x-pagination :records="$records" controls />
             <button class="btn btn-primary" type="submit">Cari</button>
             <a class="btn btn-light" href="{{ route('bom-statuses.index') }}">Reset</a>
         </form>
         @if ($records->count())
-            <x-table>
-                <thead>
-                    <tr>
-                        <th>Nama Status BOM</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <x-table :columns="['_number' => 'No', 'name' => 'Nama Status BOM', '_actions' => 'Aksi']">
                 <tbody>
                     @foreach ($records as $record)
                         <tr>
+                            <td class="table-row-number" data-row-number>{{ $records->firstItem() + $loop->index }}</td>
                             <td class="fw-semibold">{{ $record->name }}</td>
                             <td>
                                 <div class="d-flex gap-2">
@@ -52,7 +48,7 @@
                     @endforeach
                 </tbody>
             </x-table>
-            <x-pagination :records="$records" />
+            <x-pagination :records="$records" detailed />
         @else
             <x-empty-state icon="list-ul" title="Belum ada Status BOM pada filter ini" message="Tambahkan data atau ubah pencarian." />
         @endif

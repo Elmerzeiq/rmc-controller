@@ -15,20 +15,16 @@
                 <label class="form-label" for="q">Nama kategori</label>
                 <input class="form-control" name="q" id="q" value="{{ request('q') }}" placeholder="Cari kategori" />
             </div>
+            <x-pagination :records="$categories" controls />
             <button class="btn btn-primary" type="submit">Cari</button>
             <a class="btn btn-light" href="{{ route('categories.index') }}">Reset</a>
         </form>
         @if ($categories->count())
-            <x-table>
-                <thead>
-                    <tr>
-                        <th>Nama kategori</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <x-table :columns="['_number' => 'No', 'name' => 'Nama kategori', '_actions' => 'Aksi']">
                 <tbody>
                     @foreach ($categories as $category)
                         <tr>
+                            <td class="table-row-number" data-row-number>{{ $categories->firstItem() + $loop->index }}</td>
                             <td class="fw-semibold">{{ $category->name }}</td>
                             <td>
                                 <div class="d-flex gap-2">
@@ -60,7 +56,7 @@
                     @endforeach
                 </tbody>
             </x-table>
-            <x-pagination :records="$categories" />
+            <x-pagination :records="$categories" detailed />
         @else
             <x-empty-state icon="tags" title="Belum ada kategori pada filter ini" message="Tambahkan kategori atau ubah pencarian." />
         @endif

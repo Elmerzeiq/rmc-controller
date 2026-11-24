@@ -1004,3 +1004,28 @@ fieldset:disabled .upload-zone {
     min-width: 0;
     overflow-wrap: anywhere;
 }
+
+.table-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: inherit;
+    text-decoration: none;
+}
+.table-sort:hover {
+    color: var(--bs-primary);
+}
+.table-sort:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 3px;
+}
+.table-sort .bi {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+}
+.table-row-number {
+    width: 1%;
+    text-align: center;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}

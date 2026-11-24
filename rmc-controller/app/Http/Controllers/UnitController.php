@@ -11,13 +11,14 @@ class UnitController extends Controller
 {
     public function index(Request $request)
     {
+        $table = $this->masterTableOptions($request, ['code', 'name', 'is_active', 'bom_rows_count'], 'code');
         $request->validate(['q' => 'nullable|string|max:100', 'active' => 'nullable|in:0,1']);
         $units = Unit::query()
             ->search($request->input('q'), ['code', 'name'])
             ->when($request->filled('active'), fn ($query) => $query->where('is_active', $request->boolean('active')))
             ->withCount('bomRows')
-            ->orderBy('code')
-            ->paginate(15)
+            ->orderBy($table['sort'], $table['direction'])->orderBy('id')
+            ->paginate($table['perPage'])
             ->withQueryString();
 
         return view('master.units.index', compact('units'));

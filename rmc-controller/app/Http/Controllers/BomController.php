@@ -24,6 +24,7 @@ class BomController extends Controller
 {
     public function index(Request $request, ReportExportService $exports)
     {
+        $table = $this->masterTableOptions($request, array_diff(array_values(ExcelHeaderMapper::BOM), ['validasi_so']), 'part_no_fg_erp');
         $request->validate([
             'source' => 'nullable|in:LOCAL,IMPORT',
             'q' => 'nullable|string|max:255',
@@ -94,16 +95,17 @@ class BomController extends Controller
                 }
             });
         }
+        $query->orderBy($table['sort'], $table['direction'])->orderBy('part_no_erp')->orderBy('id');
         if ($request->boolean('export')) {
             return $exports->download(
                 'master-bom',
                 array_keys(ExcelHeaderMapper::BOM),
-                $master->withSoValidation($query->orderBy('id')->get(), $planning)
+                $master->withSoValidation($query->get(), $planning)
                     ->map(fn ($item) => array_map(fn ($field) => $item->$field, array_values(ExcelHeaderMapper::BOM))),
                 ExcelHeaderMapper::bomNumericColumns(),
             );
         }
-        $records = $query->orderBy('part_no_fg_erp')->orderBy('part_no_erp')->paginate(15)->withQueryString();
+        $records = $query->paginate($table['perPage'])->withQueryString();
 
         $records->setCollection($master->withSoValidation($records->getCollection(), $planning));
 

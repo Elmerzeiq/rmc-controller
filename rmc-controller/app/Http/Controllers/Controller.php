@@ -3,9 +3,26 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 abstract class Controller
 {
+    protected function masterTableOptions(Request $request, array $columns, string $defaultSort = 'name'): array
+    {
+        $request->validate([
+            'per_page' => ['nullable', 'integer', Rule::in([10, 25, 50, 100])],
+            'sort' => ['nullable', 'string', Rule::in($columns)],
+            'direction' => ['nullable', 'in:asc,desc'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        return [
+            'perPage' => (int) ($request->input('per_page') ?? 10),
+            'sort' => $request->input('sort') ?? $defaultSort,
+            'direction' => $request->input('direction') ?? 'asc',
+        ];
+    }
+
     protected function filterTableColumns(
         Request $request,
         iterable $rows,

@@ -27,23 +27,16 @@
                     <option value="0" @selected(request('active') === '0')>Nonaktif</option>
                 </select>
             </div>
+            <x-pagination :records="$units" controls />
             <button class="btn btn-primary" type="submit">Terapkan</button>
             <a class="btn btn-light" href="{{ route('units.index') }}">Reset</a>
         </form>
         @if ($units->count())
-            <x-table>
-                <thead>
-                    <tr>
-                        <th>Kode unit</th>
-                        <th>Nama unit</th>
-                        <th>Status</th>
-                        <th>Baris BOM</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <x-table :columns="['_number' => 'No', 'code' => 'Kode unit', 'name' => 'Nama unit', 'is_active' => 'Status', 'bom_rows_count' => 'Baris BOM', '_actions' => 'Aksi']" default-sort="code">
                 <tbody>
                     @foreach ($units as $unit)
                         <tr>
+                            <td class="table-row-number" data-row-number>{{ $units->firstItem() + $loop->index }}</td>
                             <td class="code fw-semibold">{{ $unit->code }}</td>
                             <td>{{ $unit->name }}</td>
                             <td><x-status-badge :status="$unit->is_active ? 'active' : 'inactive'" /></td>
@@ -73,7 +66,7 @@
                     @endforeach
                 </tbody>
             </x-table>
-            <x-pagination :records="$units" />
+            <x-pagination :records="$units" detailed />
         @else
             <x-empty-state icon="rulers" title="Belum ada unit pada filter ini" message="Tambahkan unit untuk dipilih pada BOM Master." />
         @endif

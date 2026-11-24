@@ -2,6 +2,7 @@
 
 use App\Models\AuditLog;
 use App\Models\BomMaster;
+use App\Models\BomReference;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
@@ -11,6 +12,7 @@ use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
+use App\Models\Unit;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\BomConversionService;
@@ -150,6 +152,102 @@ try {
 
         return $response;
     };
+    $masterTableChecks = function () use ($app, $user, $http, $check) {
+        $previousRequest = app('request');
+        $previousUser = auth()->user();
+        DB::beginTransaction();
+        try {
+            auth()->guard('web')->setUser($user->fresh());
+            $batch = ImportBatch::create([
+                'user_id' => $user->id, 'type' => 'BOM', 'mode' => 'master', 'status' => 'committed',
+                'filename' => 'pagination-check', 'file_hash' => hash('sha256', 'pagination-check'),
+                'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now(),
+            ]);
+            for ($i = 1; $i <= 27; $i++) {
+                $name = sprintf('PAGING-MASTER-%02d', $i);
+                Category::create(['name' => $name]);
+                foreach (BomReference::definitions() as $model) {
+                    $model::create(['name' => $name]);
+                }
+                Unit::create(['code' => sprintf('PAGING-%02d', $i), 'name' => $name, 'is_active' => true]);
+                BomMaster::create(completeBomFixture([
+                    'part_no_fg_erp' => $name, 'part_no_erp' => 'MAT-'.$name, 'part_name' => $name,
+                    'price' => $i, 'import_batch_id' => $batch->id,
+                ]));
+            }
+            $previews = [];
+            foreach (['categories' => 'categories', 'divisions' => 'records', 'customers' => 'records',
+                'suppliers' => 'records', 'bom-statuses' => 'records', 'units' => 'units', 'bom' => 'records'] as $resource => $variable) {
+                $field = $resource === 'bom' ? 'part_no_fg_erp' : 'name';
+                $payload = ['q' => 'PAGING-MASTER', 'sort' => $field, 'direction' => 'desc', 'per_page' => 10, 'page' => 2];
+                $page = $http('GET', '/'.$resource, $payload);
+                $check($page->getStatusCode() === 200, 'Master table page renders: '.$resource);
+                $records = $page->original->getData()[$variable];
+                $check($records->total() === 27 && $records->count() === 10 && $records->firstItem() === 11
+                    && $records->first()->$field === 'PAGING-MASTER-17',
+                    'Sorting and pagination run across all matching rows: '.$resource);
+                $dom = new DOMDocument;
+                @$dom->loadHTML($page->getContent());
+                $xpath = new DOMXPath($dom);
+                $numbers = iterator_to_array($xpath->query('//*[@data-row-number]'));
+                $check(array_map(fn ($cell) => (int) $cell->textContent, $numbers) === range(11, 20),
+                    'Master numbering continues on page two: '.$resource);
+                $check($xpath->query('//select[@name="per_page"]/option')->length === 4
+                    && $xpath->query('//input[@name="sort" and @value="'.$field.'"]')->length === 1,
+                    'Page size and sorting survive a filter submission: '.$resource);
+                $sort = $xpath->query('//th[@aria-sort="descending"]//a')->item(0);
+                parse_str(parse_url($sort?->getAttribute('href') ?? '', PHP_URL_QUERY) ?? '', $query);
+                $check(($query['direction'] ?? null) === 'asc' && ! isset($query['page'])
+                    && ($query['q'] ?? null) === 'PAGING-MASTER' && (int) ($query['per_page'] ?? 0) === 10,
+                    'Changing sort resets the page and retains filters: '.$resource);
+                parse_str(parse_url($records->nextPageUrl(), PHP_URL_QUERY), $query);
+                $check(($query['sort'] ?? null) === $field && ($query['direction'] ?? null) === 'desc'
+                    && (int) ($query['page'] ?? 0) === 3, 'Pagination retains ordering and filters: '.$resource);
+                foreach ([25, 50, 100] as $size) {
+                    $sizePage = $http('GET', '/'.$resource, [...$payload, 'per_page' => $size, 'page' => 1]);
+                    $check($sizePage->getStatusCode() === 200
+                        && $sizePage->original->getData()[$variable]->count() === min(27, $size),
+                        'Master page size is applied on the server: '.$resource.' '.$size);
+                }
+                $lastPage = $http('GET', '/'.$resource, [...$payload, 'per_page' => 25, 'page' => 2]);
+                $check($lastPage->getStatusCode() === 200 && $lastPage->original->getData()[$variable]->count() === 2
+                    && str_contains($lastPage->getContent(), 'data-row-number>26</td>'),
+                    'The final page numbers its remaining records correctly: '.$resource);
+                $searched = $http('GET', '/'.$resource, ['q' => 'PAGING-MASTER-07']);
+                $check($searched->getStatusCode() === 200 && $searched->original->getData()[$variable]->total() === 1,
+                    'Master search includes records outside the first page: '.$resource);
+                $empty = $http('GET', '/'.$resource, ['q' => 'PAGING-NO-MATCH']);
+                $check($empty->getStatusCode() === 200 && $empty->original->getData()[$variable]->total() === 0,
+                    'Empty master results retain a usable filter form: '.$resource);
+                foreach ([['per_page' => 100000], ['sort' => 'name desc; DROP TABLE users'],
+                    ['direction' => ['desc']], ['page' => -1]] as $invalid) {
+                    $check($http('GET', '/'.$resource, $invalid)->getStatusCode() === 422,
+                        'Invalid pagination and ordering are rejected before querying: '.$resource);
+                }
+                if (in_array($resource, ['bom', 'categories'], true)) {
+                    $previews[$resource] = $page->getContent();
+                }
+            }
+            $numeric = $http('GET', '/bom', ['q' => 'PAGING-MASTER', 'sort' => 'price', 'direction' => 'desc']);
+            $check($numeric->getStatusCode() === 200
+                && (float) $numeric->original->getData()['records']->first()->price === 27.0,
+                'BOM prices sort numerically across all pages.');
+            $counts = $http('GET', '/units', ['sort' => 'bom_rows_count', 'direction' => 'desc']);
+            $check($counts->getStatusCode() === 200, 'Unit usage counts support server-side sorting.');
+
+            return $previews;
+        } finally {
+            DB::rollBack();
+            $app->instance('request', $previousRequest);
+            auth()->guard('web')->setUser($previousUser ?? $user->fresh());
+        }
+    };
+    if (in_array('--master-tables', $argv, true)) {
+        $masterTablePreviews = $masterTableChecks();
+        echo 'Master tables: '.$checks." checks passed.\n";
+
+        return;
+    }
     if (in_array('--access-roles', $argv, true)) {
         require __DIR__.'/checks/access-roles.php';
         echo 'Access roles: '.$checks." checks passed.\n";
@@ -280,7 +378,7 @@ try {
         $page = $http('GET', $uri);
         $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'name="cycle"') && ! str_contains($page->getContent(), '/cycles'), 'Populated page renders without cycles: '.$uri);
     }
-    // Column filters must include rows outside the current 15-row page.
+    // Column filters must include rows outside the current page.
     DB::beginTransaction();
     try {
         for ($i = 1; $i <= 32; $i++) {
@@ -303,15 +401,15 @@ try {
             return $response->original->getData();
         };
         $data = $filteredPage();
-        $check($data['records']->total() === 32 && $data['records']->count() === 15, 'BOM keeps pagination across all matching records.');
+        $check($data['records']->total() === 32 && $data['records']->count() === 10, 'BOM keeps pagination across all matching records.');
         $check(collect($data['columnOptions'])->every(fn ($column) => $column['options'] === null),
             'BOM page defers column choices until the header is opened.');
         $materialOptions = $http('GET', '/bom', ['q' => 'Filter fixture', 'column_options' => 'part_no_erp'])->getData(true)['options'];
         $check(in_array('FILTER-MAT-32', array_column($materialOptions, 'value'), true), 'Column choices include values from later pages.');
         $data = $filteredPage(['part_no_erp' => ['FILTER-MAT-32']]);
-        $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'A value on page three is found by the global filter.');
+        $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'A value on a later page is found by the global filter.');
         $data = $filteredPage(['supplier_raw' => ['GLOBAL-SUP']], ['page' => 2]);
-        $check($data['records']->total() === 31 && $data['records']->count() === 15 &&
+        $check($data['records']->total() === 31 && $data['records']->count() === 10 &&
             str_contains($data['records']->nextPageUrl(), 'filters='), 'Filtered pagination retains the filter and total.');
         $data = $filteredPage(['supplier_raw' => ['GLOBAL-SUP'], 'price' => ['']], ['source' => 'IMPORT']);
         $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'Column filters combine with source and blank values.');
@@ -1121,6 +1219,7 @@ try {
     require __DIR__.'/checks/required-inputs.php';
     require __DIR__.'/checks/calculation-import.php';
     require __DIR__.'/checks/access-roles.php';
+    $masterTableChecks();
     echo 'Single active planning / BOM: '.$checks." checks passed.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, get_class($e).': '.$e->getMessage()."\n".$e->getTraceAsString()."\n");

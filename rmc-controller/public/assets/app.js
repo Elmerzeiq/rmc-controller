@@ -44,6 +44,10 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeSidebar();
 });
 
+document.querySelectorAll('select[data-page-size]').forEach((select) => {
+    select.addEventListener('change', () => select.form?.requestSubmit());
+});
+
 function parseBomPrice(value) {
     const cleaned = value.replace(/[^\d.,]/g, '');
     const decimalIndex = cleaned.lastIndexOf(',');

@@ -134,6 +134,8 @@ Edit menggabungkan qty aktif dari seluruh batch untuk identitas yang sama. Admin
 
 Buka **Sales order → Akumulasi Material** untuk melihat total kebutuhan per PART NO ERP dan bulan dari seluruh FG. Baris dengan PART NO ERP, SOURCE, dan UNIT yang sama dijumlahkan. LOCAL/IMPORT dan satuan yang berbeda tetap dipisahkan. Filter bulan, SOURCE, pencarian material, pagination, dan export Excel mengikuti data SO aktif dan BOM terbaru. Jumlah dihitung sebelum pagination sehingga kontribusi dari seluruh halaman ikut masuk.
 
+Tabel Master BOM, Unit, Kategori, DIV, Customer, Supplier, dan Status BOM menyediakan pencarian, pagination 10/25/50/100 baris, serta nomor urut yang berlanjut antarhalaman. Klik judul kolom berikon panah untuk mengubah urutan menaik/menurun. Filter dan urutan tetap terbawa saat pindah halaman; mengubah jumlah baris atau urutan kembali ke halaman pertama. Pagination dan pengurutan diproses di server melalui file yang sudah ada, tanpa library tambahan. Kolom VALIDASI SO tetap otomatis dan dapat difilter.
+
 ## Master Unit
 
 Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan status satuan. Admin atau role tambahan memakai izin `master.manage`; Viewer dapat melihat daftar dengan izin `master.view`. Hapus hanya tersedia bagi Admin untuk unit yang belum dipakai BOM maupun riwayatnya. Kode unit yang sudah dipakai tidak dapat diganti; unit yang masih dipakai BOM aktif tidak dapat dinonaktifkan.
