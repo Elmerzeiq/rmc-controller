@@ -6,10 +6,12 @@
         section="Administrasi"
         subtitle="Satu sistem hak akses untuk seluruh workspace."
     >
+        @can('admin')
         <a class="btn btn-primary" href="{{ route('roles.create') }}">
             <i class="bi bi-plus-lg"></i>
             Tambah role
         </a>
+        @endcan
     </x-page-header>
     <div class="row g-4">
         @foreach ($roles as $role)
@@ -27,10 +29,12 @@
                             {{ $permission->label }}
                         </div>
                     @endforeach
-                    <a class="btn btn-light btn-sm mt-3" href="{{ route('roles.edit', $role) }}">
-                        <i class="bi bi-sliders"></i>
-                        Kelola permission
-                    </a>
+                    @can('admin')
+                        <a class="btn btn-light btn-sm mt-3" href="{{ route('roles.edit', $role) }}">
+                            <i class="bi bi-sliders"></i>
+                            Kelola permission
+                        </a>
+                    @endcan
                 </x-card>
             </div>
         @endforeach

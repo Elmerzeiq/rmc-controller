@@ -171,13 +171,13 @@ class ExcelHeaderMapper
             }
         }
         foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['unit', 'validasi_so', 'part_name', 'specification', 'ukuran_material', 'price'], true))) {
+            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['validasi_so'], true))) {
                 $errors[] = "Header wajib tidak ditemukan: $original.";
             }
         }
         foreach ($selected as $month) {
             $label = CarbonImmutable::parse($month)->format('M-y');
-            if (! isset($months['quantity'][$month])) {
+            if ($type !== 'SO' && ! isset($months['quantity'][$month])) {
                 $errors[] = "Header bulan terpilih tidak ditemukan: $label.";
             }
             if ($type === 'BOM' && ! isset($months['forecast'][$month])) {

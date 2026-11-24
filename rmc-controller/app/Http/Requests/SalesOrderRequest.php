@@ -21,11 +21,11 @@ class SalesOrderRequest extends BaseRequest
             'mode' => ['required', Rule::in(['upsert', 'continue', 'revise'])],
             'base_month' => ['required', 'date_format:Y-m'],
             'end_month' => ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
-            'quantities' => ['required', 'array', 'min:1', 'max:120'],
-            'quantities.*' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6'],
+            'quantities' => ['present', 'array', 'max:120'],
+            'quantities.*' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6'],
         ];
         foreach (ExcelHeaderMapper::SO as $field) {
-            $rules[$field] = [in_array($field, ['customer_code', 'customer_name', 'erp_no'], true) ? 'required' : 'nullable', 'string', 'max:255'];
+            $rules[$field] = ['required', 'string', 'max:255'];
         }
 
         return $rules;
@@ -39,9 +39,9 @@ class SalesOrderRequest extends BaseRequest
     protected function prepareForValidation(): void
     {
         $this->merge(['mode' => $this->input('mode', 'upsert'), 'end_month' => $this->input('end_month') ?: $this->input('base_month')]);
-        if (is_array($quantities = $this->input('quantities'))) {
+        if (is_array($quantities = ($this->input('quantities') ?? []))) {
             foreach ($quantities as $month => $quantity) {
-                $quantities[$month] = app(ImportValidationService::class)->normalizeDecimal($quantity, true);
+                $quantities[$month] = app(ImportValidationService::class)->normalizeSoQuantity($quantity);
             }
             $this->merge(['quantities' => $quantities]);
         }

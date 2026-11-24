@@ -32,6 +32,12 @@ class AuthController extends Controller
         $request->session()->regenerate();
         app(AuditLogService::class)->record('login', $request->user());
 
+        if (! $request->user()->can('dashboard.view') && $request->user()->can('a3.view')) {
+            $request->session()->forget('url.intended');
+
+            return redirect()->route('a3-report.index');
+        }
+
         return redirect()->intended(route('dashboard'));
     }
 

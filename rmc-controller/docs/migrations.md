@@ -98,3 +98,9 @@ Rollback menghapus tabel input. Migrate–rollback–migrate diuji pada SQLite d
 ## A3 Report
 
 Satu migration `2026_11_10_000001_create_a3_report_tables.php` membuat seluruh tabel A3: laporan bulanan, baris material, nilai harian, dan hari libur. Beginning stock serta transaksi aktual dikelola langsung oleh A3 tanpa tabel ledger terpisah. Rollback menghapus data A3; cadangkan database sebelum rollback. Lihat [A3 Report](a3-report.md).
+
+## Profil akses Admin, Warehouse, dan Viewer
+
+Profil akses dikelola oleh `RolePermissionSeeder` yang sudah ada, tanpa migration tambahan. Jalankan `php artisan db:seed --class=RolePermissionSeeder --force` pada instalasi lama atau `php artisan migrate --seed --force` pada database baru.
+
+Seeder menambahkan permission A3 dan pembacaan administrasi serta menyelaraskan tiga profil sistem. Staff RMC sistem menjadi Warehouse; akun, password, dan keanggotaan pengguna dipertahankan. Role tambahan tetap tersedia. Pemeriksaan pembaruan profil dan pembatasan akses tersedia melalui `php scripts/check-bom-master.php --access-roles`.

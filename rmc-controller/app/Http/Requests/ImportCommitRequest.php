@@ -6,7 +6,11 @@ class ImportCommitRequest extends BaseRequest
 {
     public function authorize(): bool
     {
-        return (bool) $this->user()?->hasPermission('import.manage');
+        $permission = $this->routeIs('a3-report.out-import.commit', 'a3-report.schedule-import.commit')
+            ? 'a3.manage'
+            : 'import.manage';
+
+        return (bool) $this->user()?->hasPermission($permission);
     }
 
     public function rules(): array

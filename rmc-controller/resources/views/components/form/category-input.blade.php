@@ -1,6 +1,6 @@
-@props(['options' => [], 'value' => null])
+@props(['options' => [], 'value' => null, 'required' => false])
 <div class="mb-3">
-    <label class="form-label" for="category">CATEGORY</label>
+    <label class="form-label" for="category">CATEGORY @if ($required)<span class="text-danger">*</span>@endif</label>
     <div class="input-group" data-category-combobox>
         <input
             @class(['form-control', 'is-invalid' => $errors->has('category')])
@@ -13,6 +13,7 @@
             autocomplete="off"
             aria-describedby="category-help"
             data-uppercase
+            @required($required)
         />
         <button
             class="btn btn-outline-secondary dropdown-toggle"

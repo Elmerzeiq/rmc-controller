@@ -2,10 +2,12 @@
 @section('title', 'Pengguna')
 @section('content')
     <x-page-header title="Pengguna" section="Administrasi" subtitle="Kelola akun internal dan role akses aplikasi.">
+        @can('admin')
         <a class="btn btn-primary" href="{{ route('users.create') }}">
             <i class="bi bi-plus-lg"></i>
             Tambah pengguna
         </a>
+        @endcan
     </x-page-header>
     <div class="card">
         <form method="GET" class="filter-bar">
@@ -38,7 +40,9 @@
                         <td><x-status-badge :status="$user->is_active ? 'active' : 'inactive'" /></td>
                         <td>
                             <a class="btn btn-light btn-sm" href="{{ route('users.show', $user) }}">Detail</a>
-                            <a class="btn btn-light btn-sm" href="{{ route('users.edit', $user) }}">Edit</a>
+                            @can('admin')
+                                <a class="btn btn-light btn-sm" href="{{ route('users.edit', $user) }}">Edit</a>
+                            @endcan
                         </td>
                     </tr>
                 @endforeach

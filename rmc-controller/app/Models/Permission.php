@@ -11,6 +11,10 @@ class Permission extends DomainModel
         'import.view' => 'Lihat data & riwayat impor',
         'import.manage' => 'Preview, revisi & commit impor',
         'audit.view' => 'Lihat audit log',
+        'a3.view' => 'Lihat A3 Report',
+        'a3.manage' => 'Kelola A3 Report dan import persediaan',
+        'users.view' => 'Lihat pengguna',
+        'roles.view' => 'Lihat role dan permission',
     ];
 
     protected $table = 'permissions';

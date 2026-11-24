@@ -35,7 +35,7 @@ class A3ScheduleReceiptImportService
     public function check(ImportBatch $batch): void
     {
         abort_unless($batch->type === self::TYPE && $batch->mode === 'daily_replace' &&
-            (int) $batch->user_id === (int) auth()->id(), 404);
+            ((int) $batch->user_id === (int) auth()->id() || auth()->user()?->can('admin')), 404);
     }
 
     private function state(): string

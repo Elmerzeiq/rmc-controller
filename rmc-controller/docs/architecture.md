@@ -34,7 +34,9 @@ Matching ERP memakai nilai string secara tepat. Identitas SO terdiri dari Custom
 
 Mode SO tersedia sebagai Tambah/perbarui SO, Tambah bulan, dan Revisi bulan. Aturan rinci ada pada [panduan import SO](so-import.md). Data SO, conversion, akumulasi, dan calculation tidak memerlukan parameter cycle.
 
-Route memakai middleware Laravel `auth` dan `can`. `import.view` mengizinkan pembacaan/ekspor, `import.manage` mengizinkan input, dan penghapusan SO/master memerlukan Admin aktif.
+Route memakai middleware Laravel `auth` dan `can`. `import.view` mengizinkan pembacaan/ekspor SO dan perhitungan, `import.manage` mengizinkan inputnya, serta `master.view/master.manage` mengatur master. A3 memakai `a3.view/a3.manage` tersendiri agar Warehouse tidak mendapat akses modul lain. `users.view` dan `roles.view` mengizinkan daftar/detail administrasi; pengelolaan pengguna/role dan penghapusan SO/master memerlukan Admin aktif.
+
+Profil sistem tetap: Admin memiliki seluruh akses, Warehouse hanya melihat dan mengelola A3, sedangkan Viewer mendapat seluruh permission `.view` tanpa izin perubahan. Akun nonaktif tidak mendapat izin. Menu dan kontrol Blade mengikuti Gate yang sama dengan backend. Role tambahan tetap didukung; permission beberapa role digabungkan. Upgrade mengganti Staff RMC sistem menjadi Warehouse tanpa mengganti akun atau password.
 
 ## Verifikasi
 

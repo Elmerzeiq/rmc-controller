@@ -55,6 +55,7 @@ function parseBomPrice(value) {
 }
 
 function formatBomPrice(value, trimFraction = false) {
+    if (!/\d/.test(value)) return '';
     const { integer, fraction, hasDecimal } = parseBomPrice(value);
     const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     const displayedFraction = trimFraction ? fraction.replace(/0+$/, '') : fraction;
@@ -146,6 +147,7 @@ document.querySelectorAll('input[data-integer-group]').forEach((input) => {
 });
 
 function formatGroupedDecimal(value, maxDigits, maxFractionDigits) {
+    if (!/\d/.test(value)) return '';
     const cleaned = value.replace(/[^\d,]/g, '');
     const decimalIndex = cleaned.lastIndexOf(',');
     const rawInteger = decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex);
@@ -217,7 +219,7 @@ document.addEventListener('submit', (event) => {
         input.value = input.value.replace(/\./g, '').replace(',', '.');
     });
     const price = event.target.querySelector('input[data-bom-price]');
-    if (!price) return;
+    if (!price || price.value.trim() === '') return;
     const { integer, fraction } = parseBomPrice(price.value);
     price.value = integer + (fraction ? `.${fraction}` : '');
 });

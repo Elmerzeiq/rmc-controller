@@ -1,0 +1,236 @@
+<?php
+
+use App\Models\BomMaster;
+use App\Models\Category;
+use App\Models\PlanningState;
+use App\Models\SalesOrderQuantity;
+use App\Services\BomMasterService;
+use App\Services\ExcelHeaderMapper;
+use App\Services\ImportService;
+use App\Services\SalesOrderManualService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+(function () use ($app, $httpKernel, $user, $check, $reject, $workbook) {
+    $previousUser = auth()->user();
+    $previousRequest = app('request');
+    DB::beginTransaction();
+    try {
+        auth()->guard('web')->setUser($user->fresh());
+        $cookies = [];
+        $http = function ($method, $url, $payload = []) use ($httpKernel, &$cookies) {
+            $response = $httpKernel->handle(Request::create($url, $method, $payload, $cookies, [], ['HTTP_ACCEPT' => 'application/json']));
+            foreach ($response->headers->getCookies() as $cookie) {
+                $cookies[$cookie->getName()] = $cookie->getValue();
+            }
+
+            return $response;
+        };
+        $dom = function ($response) {
+            $document = new DOMDocument;
+            @$document->loadHTML($response->getContent());
+
+            return new DOMXPath($document);
+        };
+        $token = fn ($response) => $dom($response)->query('//input[@name="token"]')->item(0)?->getAttribute('value');
+        $bom = completeBomFixture([
+            'part_no_fg_erp' => 'REQUIRED-FG', 'part_no_erp' => 'REQUIRED-MAT',
+            'div' => 'REQUIRED DIV', 'customer' => 'REQUIRED CUSTOMER',
+            'supplier_raw' => 'REQUIRED SUPPLIER', 'category' => 'REQUIRED CATEGORY',
+            'use' => 0, 'price' => 0, 'snp' => 0, 'rasio_ng' => 0,
+        ]);
+        $master = app(BomMasterService::class);
+        $imports = app(ImportService::class);
+        $mapper = app(ExcelHeaderMapper::class);
+        $bomColumns = ExcelHeaderMapper::bomInputFields();
+        $bomRow = fn ($values) => array_map(fn ($field) => $values[$field] ?? null, array_values($bomColumns));
+        $create = $http('GET', route('bom.create'));
+        $bomCount = BomMaster::count();
+        $categoryCount = Category::count();
+        foreach ($bomColumns as $label => $field) {
+            $check($create->getStatusCode() === 200
+                && $dom($create)->query('//form[@action="'.route('bom.preview').'"]//*[@name="'.$field.'" and @required]')->length === 1,
+                'The BOM form requires '.$label.'.');
+            $missing = $bom;
+            unset($missing[$field]);
+            foreach ([$missing, [...$bom, $field => '   ']] as $invalid) {
+                $response = $http('POST', route('bom.preview'), $invalid);
+                $errors = json_decode($response->getContent(), true)['errors'] ?? [];
+                $check($response->getStatusCode() === 422 && isset($errors[$field]), 'BOM HTTP validation rejects missing/blank '.$label.'.');
+                $reject(fn () => $master->values($invalid), 'BOM service validation rejects missing/blank '.$label.'.');
+            }
+            $batch = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [$bomRow([...$bom, $field => null])]));
+            $check($batch->status === 'invalid' && $batch->failed_rows === 1, 'BOM import rejects blank '.$label.'.');
+            $headers = array_keys(array_filter($bomColumns, fn ($value) => $value !== $field));
+            $check($mapper->map($headers, 'BOM', [])['errors'] !== [], 'BOM imports require the '.$label.' header.');
+        }
+        $check(BomMaster::count() === $bomCount && Category::count() === $categoryCount,
+            'Incomplete BOM previews never create BOM versions or master categories.');
+        $valid = $http('POST', route('bom.preview'), $bom);
+        $check($valid->getStatusCode() === 200, 'A complete BOM accepts explicit zero in numeric fields.');
+        $saved = $http('POST', route('bom.commit'), ['token' => $token($valid), 'confirmed' => 1]);
+        $item = BomMaster::currentMaster()->where('part_no_erp', 'REQUIRED-MAT')->firstOrFail();
+        $check($saved->getStatusCode() === 302 && $item->use === '0.000000' && $item->price === '0.000000',
+            'Saving complete BOM preserves zero values.');
+        $edit = $http('GET', route('bom.edit', $item));
+        foreach ($bomColumns as $label => $field) {
+            $check($edit->getStatusCode() === 200 && $dom($edit)->query('//*[@name="'.$field.'" and @required]')->length === 1,
+                'The BOM edit form also requires '.$label.'.');
+        }
+        $legacy = $item->replicate();
+        $legacy->fill([
+            'part_no_fg_erp' => 'REQUIRED-LEGACY-FG', 'part_no_erp' => 'REQUIRED-LEGACY-MAT',
+            'category' => null, 'ukuran_material' => null,
+        ])->save();
+        $validImport = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [
+            $bomRow([...$bom, 'part_no_erp' => 'REQUIRED-IMPORT-MAT']),
+        ]));
+        $check($validImport->status === 'preview', 'A complete BOM workbook does not require automatic VALIDASI SO.');
+        $check(str_contains(implode(' ', $validImport->rows()->firstOrFail()->warnings), 'belum lengkap'),
+            'Preview explains why an incomplete legacy peer will not be changed automatically.');
+        $imports->commit($validImport);
+        $check($legacy->fresh()->is_current && $legacy->fresh()->category === null && $legacy->fresh()->ukuran_material === null,
+            'A complete new import succeeds without rewriting an incomplete legacy BOM.');
+        $tamperedBom = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [
+            $bomRow([...$bom, 'part_no_erp' => 'REQUIRED-TAMPER-MAT']),
+        ]));
+        $row = $tamperedBom->rows()->firstOrFail();
+        $row->update(['normalized_values' => [...$row->normalized_values, 'category' => null]]);
+        $snapshot = BomMaster::count();
+        $reject(fn () => $imports->commit($tamperedBom), 'BOM commit revalidates required fields from stored previews.');
+        $check(BomMaster::count() === $snapshot, 'A rejected BOM commit leaves all BOM versions untouched.');
+
+        $so = completeSoFixture([
+            'revision' => PlanningState::current()->revision, 'mode' => 'upsert',
+            'base_month' => '2048-11', 'end_month' => '2048-12',
+            'customer_code' => 'REQUIRED-CUST', 'erp_no' => 'REQUIRED-FG',
+            'quantities' => ['2048-11-01' => 0, '2048-12-01' => 0],
+        ]);
+        $manual = app(SalesOrderManualService::class);
+        $soForm = $http('GET', route('sales-orders.create'), ['base_month' => '2048-11', 'end_month' => '2048-12']);
+        foreach (ExcelHeaderMapper::SO as $label => $field) {
+            $check($soForm->getStatusCode() === 200 && $dom($soForm)->query('//*[@name="'.$field.'" and @required]')->length === 1,
+                'The SO form requires '.$label.'.');
+            $missing = $so;
+            unset($missing[$field]);
+            foreach ([$missing, [...$so, $field => '   ']] as $invalid) {
+                $response = $http('POST', route('sales-orders.preview'), $invalid);
+                $errors = json_decode($response->getContent(), true)['errors'] ?? [];
+                $check($response->getStatusCode() === 422 && isset($errors[$field]), 'SO HTTP validation rejects missing/blank '.$label.'.');
+                $reject(fn () => $manual->validate($invalid), 'SO service validation rejects missing/blank '.$label.'.');
+            }
+        }
+        foreach (array_keys($so['quantities']) as $month) {
+            $check($dom($soForm)->query('//input[@name="quantities['.$month.']" and not(@required) and @value="0"]')->length === 1,
+                'Each selected SO month starts at zero and permits an empty input.');
+            $missing = $so;
+            unset($missing['quantities'][$month]);
+            foreach ([$missing, [...$so, 'quantities' => [...$so['quantities'], $month => '   ']]] as $empty) {
+                $response = $http('POST', route('sales-orders.preview'), $empty);
+                $check($response->getStatusCode() === 200 && $response->original->getData()['quantities'][$month] === '0.000000',
+                    'Missing and blank SO quantities preview as zero.');
+                $check($manual->validate($empty)['quantities'][$month] === '0.000000',
+                    'The SO service also resolves each missing or blank selected month to zero.');
+            }
+        }
+        foreach ([
+            [...$so, 'quantities' => []],
+            [...$so, 'quantities' => null],
+            array_diff_key($so, ['quantities' => true]),
+        ] as $empty) {
+            $response = $http('POST', route('sales-orders.preview'), $empty);
+            $check($response->getStatusCode() === 200 && $response->original->getData()['quantities'] === $manual->validate($so)['quantities'],
+                'An empty or absent quantity payload becomes zero for every selected month.');
+        }
+        foreach ([-1, 'invalid', ['invalid']] as $badQuantity) {
+            $response = $http('POST', route('sales-orders.preview'), [
+                ...$so, 'quantities' => [...$so['quantities'], '2048-11-01' => $badQuantity],
+            ]);
+            $check($response->getStatusCode() === 422, 'Negative, malformed and non-scalar quantities are rejected instead of becoming zero.');
+        }
+        $outside = $http('POST', route('sales-orders.preview'), [...$so, 'quantities' => ['2049-01-01' => 0]]);
+        $check($outside->getStatusCode() === 422, 'A quantity outside the selected month range is still rejected.');
+        $zeroPreview = $http('POST', route('sales-orders.preview'), $so);
+        $check($zeroPreview->getStatusCode() === 200, 'A complete SO accepts explicit zero for every selected month.');
+        $zeroSaved = $http('POST', route('sales-orders.commit'), ['token' => $token($zeroPreview), 'confirmed' => 1]);
+        $check($zeroSaved->getStatusCode() === 302 && SalesOrderQuantity::current()->whereHas('row', fn ($q) => $q->where('erp_no', 'REQUIRED-FG'))->count() === 2,
+            'Saving SO stores zero quantities for both required months.');
+
+        $manual->save([
+            ...$so, 'revision' => PlanningState::current()->revision,
+            'quantities' => ['2048-11-01' => 7, '2048-12-01' => 11],
+        ], $master->revision());
+        $manual->save([
+            ...$so, 'revision' => PlanningState::current()->revision,
+            'base_month' => '2049-01', 'end_month' => '2049-01',
+            'quantities' => ['2049-01-01' => 15],
+        ], $master->revision());
+        $manual->save([
+            ...$so, 'revision' => PlanningState::current()->revision,
+            'quantities' => ['2048-11-01' => null, '2048-12-01' => '   '],
+        ], $master->revision());
+        $savedQuantity = fn ($month) => SalesOrderQuantity::current()
+            ->whereHas('row', fn ($q) => $q->where('erp_no', 'REQUIRED-FG')->where('destination', 'A'))
+            ->whereHas('period', fn ($q) => $q->whereDate('month', $month))->sum('quantity');
+        $check($savedQuantity('2048-11-01') == 0 && $savedQuantity('2048-12-01') == 0,
+            'Blank quantities replace existing positive quantities with zero in the selected range.');
+        $check($savedQuantity('2049-01-01') == 15,
+            'Replacing selected blank months with zero leaves months outside the range unchanged.');
+        foreach (['continue', 'revise'] as $mode) {
+            $start = $mode === 'continue' ? '2071-01' : '2048-11';
+            $end = $mode === 'continue' ? '2071-02' : '2048-12';
+            $context = $manual->validate([
+                ...$so, 'mode' => $mode, 'revision' => PlanningState::current()->revision,
+                'base_month' => $start, 'end_month' => $end, 'quantities' => [],
+            ]);
+            $check(count($context['quantities']) === 2
+                && count(array_filter($context['quantities'], fn ($value) => $value !== '0.000000')) === 0,
+                'Empty monthly quantities become zero in manual '.$mode.' mode.');
+            $batch = $imports->preview('SO', ['mode' => $mode, 'base_month' => $start, 'end_month' => $end], $workbook(array_keys(ExcelHeaderMapper::SO), [
+                array_map(fn ($field) => [...$so, 'destination' => 'ZERO-'.$mode][$field], array_values(ExcelHeaderMapper::SO)),
+            ]));
+            $check($batch->status === 'preview'
+                && count($batch->rows()->firstOrFail()->normalized_values['months']) === 2,
+                'Missing selected month columns become zero in import '.$mode.' mode.');
+        }
+        $soHeaders = [...array_keys(ExcelHeaderMapper::SO), 'Nov-48', 'Dec-48'];
+        $soRow = fn ($values, $quantities = [0, 0]) => [...array_map(fn ($field) => $values[$field] ?? null, array_values(ExcelHeaderMapper::SO)), ...$quantities];
+        $importData = ['mode' => 'upsert', 'base_month' => '2048-11', 'end_month' => '2048-12'];
+        foreach (ExcelHeaderMapper::SO as $label => $field) {
+            $batch = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow([...$so, $field => null])]));
+            $check($batch->status === 'invalid' && $batch->failed_rows === 1, 'SO Excel requires '.$label.'.');
+        }
+        foreach ([[null, 0], [0, '   ']] as $quantities) {
+            $batch = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow($so, $quantities)]));
+            $check($batch->status === 'preview'
+                && $batch->rows()->firstOrFail()->normalized_values['months']['2048-11-01']['quantity'] === '0.000000'
+                && $batch->rows()->firstOrFail()->normalized_values['months']['2048-12-01']['quantity'] === '0.000000',
+                'SO Excel normalizes blank selected-month quantities to zero.');
+            $imports->commit($batch);
+        }
+        $noMonths = $imports->preview('SO', $importData, $workbook(array_keys(ExcelHeaderMapper::SO), [
+            array_map(fn ($field) => [...$so, 'destination' => 'MISSING-HEADERS'][$field], array_values(ExcelHeaderMapper::SO)),
+        ]));
+        $check($noMonths->status === 'preview'
+            && count($noMonths->rows()->firstOrFail()->normalized_values['months']) === 2,
+            'Missing selected-month columns become zero quantities in preview.');
+        $imports->commit($noMonths);
+        $check(SalesOrderQuantity::current()->whereHas('row', fn ($q) => $q->where('destination', 'MISSING-HEADERS'))->count() === 2,
+            'Missing month columns create explicit zero quantities when committed.');
+        foreach (['part_no', 'months'] as $field) {
+            $batch = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow([...$so, 'destination' => 'TAMPER-'.$field])]));
+            $check($batch->status === 'preview', 'A complete SO workbook previews successfully.');
+            $row = $batch->rows()->firstOrFail();
+            $values = $row->normalized_values;
+            unset($values[$field]);
+            $row->update(['normalized_values' => $values]);
+            $count = SalesOrderQuantity::count();
+            $reject(fn () => $imports->commit($batch), 'SO commit revalidates required identities and every selected month.');
+            $check(SalesOrderQuantity::count() === $count, 'A rejected SO commit leaves saved quantities untouched.');
+        }
+    } finally {
+        DB::rollBack();
+        $app->instance('request', $previousRequest);
+        auth()->guard('web')->setUser($previousUser ?? $user->fresh());
+    }
+})();

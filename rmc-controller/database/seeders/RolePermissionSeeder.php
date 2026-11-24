@@ -5,36 +5,36 @@ namespace Database\Seeders;
 use App\Models\Permission;
 use App\Models\Role;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 class RolePermissionSeeder extends Seeder
 {
     public function run(): void
     {
-        $labels = Permission::LABELS;
-        foreach ($labels as $key => $label) {
-            Permission::firstOrCreate(['name' => $key], ['label' => $label]);
-        }
-        $view = array_keys(
-            array_filter(
-                $labels,
-                fn ($v, $k) => str_ends_with($k, '.view') && $k !== 'audit.view',
-                ARRAY_FILTER_USE_BOTH,
-            ),
-        );
-        foreach (
-            [
-                'Admin' => array_keys($labels),
-                'Staff RMC' => array_keys(
-                    array_filter($labels, fn ($v, $k) => $k !== 'audit.view', ARRAY_FILTER_USE_BOTH),
-                ),
-                'Viewer' => $view,
-            ] as $name => $permissions
-        ) {
-            $role = Role::firstOrCreate(['name' => $name], ['is_system' => true]);
-            // Preserve deliberate permission edits after the initial seed.
-            if (! $role->permissions()->exists()) {
-                $role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        DB::transaction(function () {
+            foreach (Permission::LABELS as $key => $label) {
+                Permission::updateOrCreate(['name' => $key], ['label' => $label]);
             }
-        }
+
+            $legacy = Role::where('name', 'Staff RMC')->where('is_system', true)->first();
+            if ($legacy) {
+                $warehouse = Role::where('name', 'Warehouse')->first();
+                if (! $warehouse) {
+                    $legacy->update(['name' => 'Warehouse']);
+                } else {
+                    foreach ($legacy->users()->get() as $user) {
+                        $user->roles()->syncWithoutDetaching([$warehouse->id]);
+                    }
+                    $legacy->users()->detach();
+                    $legacy->permissions()->detach();
+                    $legacy->delete();
+                }
+            }
+
+            foreach (['Admin', 'Warehouse', 'Viewer'] as $name) {
+                $role = Role::updateOrCreate(['name' => $name], ['name' => $name, 'is_system' => true]);
+                $role->permissions()->sync(Permission::whereIn('name', Role::systemPermissions($name))->pluck('id'));
+            }
+        });
     }
 }

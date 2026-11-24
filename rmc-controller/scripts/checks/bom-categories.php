@@ -37,10 +37,10 @@ try {
     $comboToken = function ($response) use ($comboXpath) {
         return $comboXpath($response)->query('//input[@name="token"]')->item(0)?->getAttribute('value');
     };
-    $comboFields = [
+    $comboFields = completeBomFixture([
         'part_no_fg_erp' => 'SYNTH-CATEGORY-COMBO-FG', 'part_no_erp' => 'SYNTH-CATEGORY-COMBO-MAT',
         'source' => 'LOCAL', 'supplier_raw' => 'SYNTH-CATEGORY-COMBO-SUPPLIER', 'use' => '1', 'category' => ' typed new ',
-    ];
+    ]);
     $comboCreate = $comboHttp('GET', route('bom.create'));
     $comboDom = $comboXpath($comboCreate);
     $check($comboCreate->getStatusCode() === 200 &&

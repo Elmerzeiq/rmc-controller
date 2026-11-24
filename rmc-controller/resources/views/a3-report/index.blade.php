@@ -29,7 +29,7 @@
         ];
     @endphp
     <x-page-header section="Perencanaan material" title="A3 Report" subtitle="Kontrol harian material LOCAL dan IMPORT berdasarkan BOM aktif dan Calculation Material.">
-        @can('import.manage')
+        @can('a3.manage')
             <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                 <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
             </a>
@@ -108,7 +108,7 @@
                     @foreach ($monthData['holidays'] as $holiday)
                         <span class="badge text-bg-light border">
                             {{ $holiday->date->format('d-m') }} · {{ $holiday->name }}
-                            @can('import.manage')
+                            @can('a3.manage')
                                 <form method="POST" action="{{ route('a3-report.holidays.destroy', [$monthData['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}" class="d-inline">
                                     @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
@@ -228,7 +228,7 @@
                                                     <div class="mb-2">
                                                         @if ($reports->count() > 1)<small class="d-block text-secondary">{{ $monthData['period']->month->format('M-Y') }}</small>@endif
                                                         <span class="a3-stock-indicator {{ $statusClass }}">{{ $monthRow['status'] === 'empty' ? 'Belum diatur' : ucfirst($monthRow['status']) }}</span>
-                                                        @can('import.manage')
+                                                        @can('a3.manage')
                                                             <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
                                                                 data-bs-toggle="modal" data-bs-target="#a3MaterialModal"
                                                                 data-action="{{ route('a3-report.material-settings', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
@@ -283,7 +283,7 @@
                                             $dailyStockClass,
                                         ])>
                                             @if ($isEditable)
-                                                @can('import.manage')
+                                                @can('a3.manage')
                                                     <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3DailyModal"
                                                         data-action="{{ route('a3-report.daily-values', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
                                                         data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
@@ -318,7 +318,7 @@
             </x-table-column-filters>
             <x-pagination :records="$rangeRows" />
         </div>
-        @can('import.manage')
+        @can('a3.manage')
             <script type="application/json" id="a3-report-contexts">@json($reportContexts)</script>
             <div class="modal fade" id="a3DailyModal" tabindex="-1" aria-labelledby="a3DailyTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">

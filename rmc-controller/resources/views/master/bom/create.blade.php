@@ -20,40 +20,35 @@
                         name="div"
                         label="Div"
                         :options="$referenceOptions['div']"
-                        :value="$bom->div"
-                    />
+                        :value="$bom->div" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.master-input
                         name="customer"
                         label="CUSTOMER"
                         :options="$referenceOptions['customer']"
-                        :value="$bom->customer"
-                    />
+                        :value="$bom->customer" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
                         name="model_name"
                         label="MODEL NAME"
                         :value="$bom->model_name"
-                        maxlength="255"
-                    />
+                        maxlength="255" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
                         name="model_code"
                         label="MODEL CODE"
                         :value="$bom->model_code"
-                        maxlength="255"
-                    />
+                        maxlength="255" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
                         name="part_no_fg"
                         label="PART NO FG"
                         :value="$bom->part_no_fg"
-                        maxlength="255"
-                    />
+                        maxlength="255" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -79,19 +74,17 @@
                         name="supplier_raw"
                         label="SUPPLIER"
                         :options="$referenceOptions['supplier_raw']"
-                        :value="$bom->supplier_raw"
-                    />
+                        :value="$bom->supplier_raw" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.master-input
                         name="status"
                         label="STATUS"
                         :options="$referenceOptions['status']"
-                        :value="$bom->status"
-                    />
+                        :value="$bom->status" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.category-input :options="$categories" :value="$bom->category" />
+                    <x-form.category-input :options="$categories" :value="$bom->category" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -108,8 +101,7 @@
                         label="PART NAME"
                         :value="$bom->part_name"
                         maxlength="255"
-                        placeholder="Nama material"
-                    />
+                        placeholder="Nama material" required />
                 </div>
                 <div class="col-md-12 col-xl-6">
                     <x-form.textarea
@@ -118,8 +110,7 @@
                         :value="$bom->specification"
                         rows="2"
                         maxlength="1000"
-                        placeholder="Ukuran, bahan, tipe, atau spesifikasi material"
-                    />
+                        placeholder="Ukuran, bahan, tipe, atau spesifikasi material" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -130,8 +121,7 @@
                         maxlength="13"
                         data-integer-group="10"
                         :value="$bom->ukuran_material"
-                        help="Bilangan bulat positif dengan pemisah ribuan otomatis; digunakan untuk perhitungan forecast."
-                    />
+                        help="Bilangan bulat positif dengan pemisah ribuan otomatis; digunakan untuk perhitungan forecast." required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -143,8 +133,7 @@
                         maxlength="24"
                         data-bom-price
                         placeholder="1.500,00"
-                        help="Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka."
-                    />
+                        help="Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka." required />
                 </div>
 
                 <div class="col-md-6 col-xl-3">
@@ -152,8 +141,7 @@
                         name="part_no_old"
                         label="PART NO OLD"
                         :value="$bom->part_no_old"
-                        maxlength="255"
-                    />
+                        maxlength="255" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -161,8 +149,7 @@
                         label="SNP"
                         inputmode="decimal"
                         pattern="[0-9]+([.,][0-9]{1,6})?"
-                        :value="$bom->snp"
-                    />
+                        :value="$bom->snp" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -173,8 +160,7 @@
                         maxlength="21"
                         data-grouped-decimal="12"
                         :value="$bom->use"
-                        help="Kosong dianggap 0; kebutuhan material untuk baris ini menjadi 0."
-                    />
+                        help="Wajib diisi. Isi 0 jika tidak ada kebutuhan material." required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
@@ -182,8 +168,7 @@
                         label="RASIO NG"
                         inputmode="decimal"
                         pattern="[0-9]+([.,][0-9]{1,6})?"
-                        :value="$bom->rasio_ng"
-                    />
+                        :value="$bom->rasio_ng" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.select
@@ -191,9 +176,8 @@
                         label="UNIT"
                         :options="$units"
                         :value="$bom->unit"
-                        placeholder="Pilih unit (opsional)"
-                        help="Kelola satuan melalui Master data > Unit."
-                    />
+                        placeholder="Pilih unit"
+                        help="Kelola satuan melalui Master data > Unit." required />
                 </div>
             </div>
         </x-card>

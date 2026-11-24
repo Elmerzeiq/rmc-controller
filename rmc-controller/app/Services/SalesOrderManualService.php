@@ -54,7 +54,7 @@ class SalesOrderManualService
         $fields = [];
         $errors = [];
         foreach (ExcelHeaderMapper::SO as $label => $field) {
-            $fields[$field] = $this->validator->text($data[$field] ?? null, $label, $errors, in_array($field, ['customer_code', 'customer_name', 'erp_no'], true));
+            $fields[$field] = $this->validator->text($data[$field] ?? null, $label, $errors, true);
         }
         if ($errors) {
             throw ValidationException::withMessages(['sales_order' => $errors]);
@@ -77,23 +77,26 @@ class SalesOrderManualService
             throw ValidationException::withMessages(['mode' => 'SO belum memiliki data untuk direvisi. Gunakan Tambah/perbarui SO.']);
         }
         $old ??= $rowIds ? SalesOrderRow::find(max($rowIds)) : null;
-        $quantities = [];
-        foreach ($data['quantities'] as $month => $value) {
+        $incoming = $data['quantities'] ?? [];
+        if (! is_array($incoming)) {
+            throw ValidationException::withMessages(['quantities' => 'Format qty bulanan tidak valid.']);
+        }
+        foreach (array_keys($incoming) as $month) {
             if (! in_array((string) $month, $allowed, true)) {
                 throw ValidationException::withMessages(['quantities' => 'Qty memuat bulan di luar rentang yang dipilih.']);
             }
-            if ($value === null || $value === '') {
-                continue;
-            }
+        }
+        $quantities = [];
+        foreach ($allowed as $month) {
             $numberErrors = [];
-            $quantity = $this->validator->number($value, 'Qty', $numberErrors, false, true);
+            $quantity = $this->validator->number(
+                $this->validator->normalizeSoQuantity($incoming[$month] ?? null),
+                'Qty', $numberErrors, false, true,
+            );
             if ($numberErrors) {
                 throw ValidationException::withMessages(['quantities.'.$month => $numberErrors]);
             }
             $quantities[$month] = $quantity;
-        }
-        if (! $quantities || ($mode !== 'upsert' && count($quantities) !== count($allowed))) {
-            throw ValidationException::withMessages(['quantities' => $mode === 'upsert' ? 'Isi sedikitnya satu qty. Kosong dilewati; isi 0 untuk qty nol.' : 'Isi qty seluruh bulan terpilih. Isi 0 jika qty nol.']);
         }
         ksort($quantities);
 

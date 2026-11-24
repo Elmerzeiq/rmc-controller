@@ -10,9 +10,9 @@ Enam kolom teknis menyimpan ID, batch import, versi/status aktif, dan waktu peru
 
 Baris import dengan identitas dan seluruh nilai input BOM yang sama setelah normalisasi digabung menjadi satu baris master. USE tidak dijumlahkan. Preview menampilkan jumlah baris yang akan disimpan dan rincian baris duplikat yang digabung; seluruh baris sumber tetap valid dan diarsipkan. Identitas yang sama dengan perbedaan data lain seperti harga, status, SNP, RASIO NG, atau UNIT tetap ditolak agar tidak ada nilai yang dibuang. Perbedaan MODEL CODE atau MODEL NAME tetap membentuk identitas terpisah. Penggabungan hanya berlaku pada file yang sedang diimpor; data master yang sudah ada diperbarui melalui mekanisme versi biasa.
 
-Import dan form manual menggunakan 20 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. UKURAN MATERIAL adalah bilangan bulat opsional (0–4294967295); file lama tanpa kolom ini mempertahankan nilai yang sudah tersimpan. Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
+Import dan form manual menggunakan 20 kolom input. VALIDASI SO merupakan kolom hasil otomatis, sehingga tidak ada input manualnya dan tidak disertakan pada template baru. File lama yang masih memiliki kolom VALIDASI SO tetap diterima; nilainya diarsipkan dan diabaikan. UKURAN MATERIAL wajib berupa bilangan bulat positif (1–4294967295). Tidak perlu planning cycle, bulan, master FG/material/supplier lain, atau opsi pembentukan master. Import menambah atau memperbarui identitas yang ada; identitas lain tetap tersimpan. Gunakan nonaktifkan untuk menghentikan baris yang tidak dipakai.
 
-USE kosong dinormalisasi menjadi 0 saat import maupun input manual, sehingga kebutuhan material pada bulan dengan qty SO menjadi 0. Input manual menerima USE nonnegatif dengan maksimal empat desimal; saat import, nilai USE dengan desimal berlebih dibulatkan ke empat desimal. USE ditampilkan dengan pemisah ribuan serta koma desimal. SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. HARGA pada form manual memformat pemisah ribuan otomatis; gunakan koma untuk desimal, maksimal enam angka. Angka negatif dan format angka yang tidak valid ditolak. Kode ERP mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi ERP yang membingungkan ditolak pada validasi. DIV, CUSTOMER, SUPPLIER, STATUS, dan CATEGORY otomatis menjadi huruf besar. Perbedaan kapitalisasi supplier memakai identitas BOM yang sama.
+USE wajib diisi pada form maupun import; isi 0 jika tidak ada kebutuhan material. Input manual menerima USE nonnegatif dengan maksimal empat desimal; saat import, nilai USE dengan desimal berlebih dibulatkan ke empat desimal. USE ditampilkan dengan pemisah ribuan serta koma desimal. SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. HARGA pada form manual memformat pemisah ribuan otomatis; gunakan koma untuk desimal, maksimal enam angka. Angka negatif dan format angka yang tidak valid ditolak. Kode ERP mempertahankan leading zero dan kapitalisasi; variasi kapitalisasi ERP yang membingungkan ditolak pada validasi. DIV, CUSTOMER, SUPPLIER, STATUS, dan CATEGORY otomatis menjadi huruf besar. Perbedaan kapitalisasi supplier memakai identitas BOM yang sama.
 
 Supplier/FG/material pada satu baris dapat direvisi melalui form BOM. Perubahan nama/kode hanya berlaku pada versi baris tersebut; baris lain mempertahankan nilai sumbernya. Perubahan PART NO FG, USE, supplier, SOURCE, MODEL CODE, atau MODEL NAME melalui file membentuk identitas lain, sehingga nonaktifkan identitas lama bila perubahan itu merupakan penggantian.
 
@@ -20,15 +20,15 @@ VALIDASI SO pada daftar/detail BOM Master, BOM Conversion, dan export dihitung d
 
 ## Detail dan harga material
 
-PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA bersifat opsional. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer positif dan menjadi pembagi kebutuhan material dalam forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
+Seluruh 20 kolom input BOM wajib diisi, termasuk PART NAME, SPESIFIKASI, UKURAN MATERIAL, dan HARGA. VALIDASI SO dihitung otomatis. Spesifikasi menerima sampai 1.000 karakter. Ukuran material disimpan sebagai unsigned integer positif dan menjadi pembagi kebutuhan material dalam forecast. Harga disimpan sebagai angka nonnegatif dengan maksimal enam desimal dalam Rupiah per UNIT, misalnya PCS atau KG. Kolom harga ditampilkan dengan pemisah ribuan dan dapat difilter dari header tabel. Nama dan spesifikasi juga masuk pencarian umum.
 
-File lama tanpa kolom detail tetap mempertahankan nilai yang sudah tersimpan. Kolom detail yang sengaja dikosongkan akan mengosongkan nilainya, kecuali UKURAN MATERIAL yang mengikuti aturan pengisian berdasarkan PART NO OLD di bawah. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
+File import wajib memuat seluruh 20 kolom input dengan nilai lengkap. Kolom atau nilai kosong ditolak saat preview dan commit. Nilai angka 0 diterima untuk HARGA, SNP, USE, dan RASIO NG. Template berisi 20 kolom input; export berisi 21 kolom termasuk VALIDASI SO otomatis.
 
 Untuk database yang sudah terpasang, jalankan php artisan rmc:upgrade-bom-details dari folder aplikasi. Perintah ini hanya menambahkan kolom yang belum ada dan dapat dijalankan ulang. Instalasi baru langsung mendapat kolom tersebut dari migration dasar yang sudah ada.
 
 ## Unit material
 
-UNIT memakai kode aktif dari **Master data → Unit** dan disimpan pada `bom_master.unit` dengan foreign key ke `units.code`. Kolom ini boleh kosong untuk data lama. Template baru menambahkan UNIT setelah RASIO NG. File lama tanpa header UNIT tetap diterima dan mempertahankan unit BOM yang sudah ada; UNIT kosong pada file baru mengosongkan unit. Kode tidak terdaftar atau nonaktif ditolak saat preview dan commit.
+UNIT memakai kode aktif dari **Master data → Unit** dan disimpan pada `bom_master.unit` dengan foreign key ke `units.code`. Kolom ini boleh kosong untuk data lama. Template baru menambahkan UNIT setelah RASIO NG. UNIT wajib diisi untuk input atau revisi baru. File tanpa header UNIT atau dengan UNIT kosong ditolak. Kode tidak terdaftar atau nonaktif ditolak saat preview dan commit.
 
 Master Unit menyimpan kode unik, nama, dan status aktif. Admin/Staff dapat menambah dan mengedit; Viewer hanya melihat. Kode yang sudah digunakan BOM atau riwayatnya tidak dapat diganti maupun dihapus. Unit yang dipakai BOM aktif tidak dapat dinonaktifkan. Penghapusan unit yang belum dipakai hanya untuk Admin. Perubahan unit dicatat pada audit dan membatalkan preview lama.
 
@@ -60,14 +60,10 @@ Database lokal telah dipindahkan setelah backup. Seluruh 11 baris BOM mempertaha
 
 `php scripts/check-bom-master.php` memeriksa migration/rollback, import, versi manual, pencocokan ERP, perhitungan dan export, stale preview, transaksi, permission, serta halaman menggunakan SQLite di memori. Named lock MySQL pada pengujian ini diganti callback; pemeriksaan MySQL dilakukan terpisah.
 
-## Pengisian otomatis ukuran berdasarkan PART NO OLD
+## Ukuran material dan data lama
 
-Ukuran material yang kosong diisi berdasarkan seluruh teks PART NO OLD yang sama, termasuk kapitalisasi, leading zero, dan spasi di dalam teks. PART NO OLD kosong tidak menjadi kelompok. Baris nonaktif dan versi lama tidak diubah.
+UKURAN MATERIAL dan PART NO OLD wajib diisi pada input manual dan setiap baris import. Nilai yang dikosongkan tidak diganti diam-diam dengan nilai master. Data lama tetap dapat dibaca tanpa diubah secara massal; sebelum direvisi, seluruh inputnya perlu dilengkapi.
 
-Pada input manual, ukuran yang dimasukkan mengisi baris BOM aktif lain yang masih kosong. Setiap baris tetap dapat diedit sendiri; ukuran yang sudah terisi tidak ditimpa. Jika ukuran dibiarkan kosong, satu ukuran yang konsisten dari master aktif dapat dipakai sebagai nilai awal.
+Ukuran eksplisit pada input baru yang lengkap masih dapat mengisi ukuran pada baris BOM aktif lama dengan teks PART NO OLD yang persis sama. Ukuran yang sudah terisi, baris nonaktif, dan versi historis tetap dipertahankan. Preview menampilkan baris lama yang akan ikut diperbarui; seluruh perubahan memakai transaksi yang sama dan dibatalkan jika commit gagal.
 
-Import memeriksa seluruh file sebelum mengisi ukuran, sehingga ukuran boleh diisi pada baris mana pun. Ukuran eksplisit tetap dipertahankan; sel kosong pada identitas yang sudah tersimpan juga mempertahankan ukuran sebelumnya selama PART NO OLD tetap sama. Jika terdapat beberapa ukuran berbeda untuk PART NO OLD yang sama, sel kosong tetap kosong dan preview memberi peringatan. Baris invalid tidak menjadi sumber ukuran.
-
-Preview menampilkan ukuran hasil pengisian dan jumlah baris master lain di luar file yang akan ikut diisi. Perubahan baru disimpan setelah konfirmasi, membuat versi BOM baru dan audit dalam transaksi yang sama. File sumber tetap utuh. Sel kosong untuk UKURAN MATERIAL dengan PART NO OLD yang sama dapat terisi kembali; untuk pengecualian, masukkan ukuran yang diinginkan secara eksplisit.
-
-Jalankan php scripts/check-bom-master.php untuk memeriksa pencocokan persis, override per baris, preview, import tanpa ketergantungan urutan, konflik, reimport, histori, rollback, dan revisi memakai SQLite di memori.
+Uji aturan wajib: php scripts/check-bom-master.php --required-inputs. Regresi lengkap: php scripts/check-bom-master.php.

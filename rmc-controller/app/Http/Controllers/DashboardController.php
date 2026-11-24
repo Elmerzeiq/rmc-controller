@@ -13,6 +13,12 @@ class DashboardController extends Controller
 {
     public function __invoke(Request $request, BomConversionService $conversion)
     {
+        if (! $request->user()->can('dashboard.view')) {
+            abort_unless($request->user()->can('a3.view'), 403);
+
+            return redirect()->route('a3-report.index');
+        }
+
         $planning = PlanningState::current();
         $periods = $planning->periods()->orderBy('month')->get();
         $bom = BomMaster::currentMaster()->get();

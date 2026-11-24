@@ -4,19 +4,19 @@ Buka **Data SO → Input SO → Import Excel**, pilih bulan awal, bulan akhir, d
 
 | Mode | Perilaku |
 | --- | --- |
-| Tambah/perbarui SO | Tambah identitas baru atau ganti qty identitas yang sama hanya pada bulan yang diisi. Sel kosong dilewati; angka 0 disimpan sebagai nol. SO lain tetap aktif. |
+| Tambah/perbarui SO | Tambah identitas baru atau ganti qty identitas yang sama pada seluruh bulan terpilih. Sel kosong atau kolom bulan terpilih yang tidak tersedia otomatis disimpan sebagai 0. SO lain tetap aktif. |
 | Tambah bulan | Isi bulan yang belum memiliki SO aktif. Bulan boleh berada sebelum atau sesudah periode yang tersedia; tidak wajib langsung berurutan dengan impor sebelumnya. |
 | Revisi bulan | Ganti seluruh SO pada rentang terpilih. Identitas yang tidak ada di file berhenti aktif pada bulan itu. Bulan lain dan riwayat tetap tersimpan. |
 
-Identitas SO memakai Customer Code, Destination, Erp No, PART NO., dan Model Code. Customer Code, Customer Name, dan Erp No wajib diisi. Erp No harus cocok persis dengan PART NO FG ERP pada master BOM aktif.
+Identitas SO memakai Customer Code, Destination, Erp No, PART NO., dan Model Code. Ketujuh kolom identitas wajib diisi. Erp No harus cocok persis dengan PART NO FG ERP pada master BOM aktif.
 
-Rentang per unggahan maksimal 120 bulan. Hanya kolom bulan dalam rentang yang diproses; sumber asli tetap tersimpan. Angka negatif ditolak. Baris valid dengan identitas yang sama dikelompokkan: setiap kombinasi qty seluruh bulan terpilih yang sama dihitung sekali, lalu kombinasi qty yang berbeda dijumlahkan per bulan. Sel kosong berbeda dari angka 0. Dua baris yang sama pada satu bulan tetapi berbeda pada bulan lain tetap merupakan dua kontribusi; qty tidak dideduplikasi per sel.
+Rentang per unggahan maksimal 120 bulan. Hanya kolom bulan dalam rentang yang diproses; sumber asli tetap tersimpan. Angka negatif ditolak. Baris valid dengan identitas yang sama dikelompokkan: setiap kombinasi qty seluruh bulan terpilih yang sama dihitung sekali, lalu kombinasi qty yang berbeda dijumlahkan per bulan. Qty kosong dinormalisasi menjadi 0 sebelum pengelompokan, sehingga sel kosong dan angka 0 dianggap sama. Dua baris yang sama pada satu bulan tetapi berbeda pada bulan lain tetap merupakan dua kontribusi; qty tidak dideduplikasi per sel.
 
 Preview tidak membuat periode atau mengubah SO. Setelah konfirmasi, periode bulanan dibuat otomatis dan qty aktif diperbarui sesuai mode. Perubahan SO atau master setelah preview membatalkan preview lama; gunakan Reprocess untuk meninjau ulang.
 
 File dan rentang yang pernah dikonfirmasi memerlukan pilihan penggunaan ulang file pada Tambah/perbarui SO atau Revisi bulan. Reprocess selalu membuat preview baru. Batch Tambah bulan yang sudah dikonfirmasi diproses ulang sebagai Tambah/perbarui SO agar SO tambahan tetap tersimpan.
 
-Input manual memakai rentang dan mode yang sama. Revisi manual hanya memperbarui identitas SO yang sedang diisi; penggantian seluruh dataset bulan dilakukan melalui Revisi bulan pada impor Excel. Qty manual yang kosong dilewati pada Tambah/perbarui SO. Pilih **Tampilkan bulan**, isi identitas dan qty, lalu periksa preview sebelum konfirmasi.
+Input manual memakai rentang dan mode yang sama. Revisi manual hanya memperbarui identitas SO yang sedang diisi; penggantian seluruh dataset bulan dilakukan melalui Revisi bulan pada impor Excel. Qty manual yang kosong otomatis menjadi 0 pada seluruh mode. Saat edit, mengosongkan qty mengganti nilai sebelumnya menjadi 0; bulan di luar rentang pilihan tidak diubah. Pilih **Tampilkan bulan**, isi identitas dan qty, lalu periksa preview sebelum konfirmasi.
 
 Data SO, BOM Conversion, dan Akumulasi Material membaca periode global yang sama. Menghapus SO tidak menghapus periodenya. Tidak ada menu atau tabel planning cycle pada skema akhir.
 

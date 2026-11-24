@@ -135,12 +135,12 @@ try {
             $label.' missing records return 404.');
     }
 
-    $referenceFields = [
+    $referenceFields = completeBomFixture([
         'part_no_fg_erp' => 'SYNTH-REF-FG', 'part_no_erp' => 'SYNTH-REF-MAT',
         'source' => 'LOCAL', 'use' => '1',
         'div' => 'Ref Typed Division', 'customer' => 'Ref Typed Customer',
         'supplier_raw' => 'Ref Typed Supplier', 'status' => 'Ref Typed Status',
-    ];
+    ]);
     $referenceFields = $referenceUppercase($referenceFields);
     $create = $referenceHttp('GET', route('bom.create'));
     $dom = $referenceDom($create);
@@ -268,8 +268,8 @@ try {
         'div' => '', 'customer' => null, 'supplier_raw' => '', 'status' => '   ',
     ]);
     $blankCommit = $referenceHttp('POST', route('bom.commit'), ['token' => $referenceToken($blankPreview), 'confirmed' => 1]);
-    $check($blankPreview->getStatusCode() === 200 && $blankCommit->getStatusCode() === 302,
-        'All four reference fields remain optional.');
+    $check($blankPreview->getStatusCode() === 422 && $blankCommit->getStatusCode() === 422,
+        'All four reference fields are required.');
     foreach (BomReference::definitions() as $field => $model) {
         $check($blankCounts[$field] === $model::count(), 'Blank '.$field.' does not create a master name.');
     }
@@ -299,10 +299,10 @@ try {
 
     DB::beginTransaction();
     try {
-        $legacy = app(BomManagementService::class)->save([
+        $legacy = app(BomManagementService::class)->save(completeBomFixture([
             ...$referenceFields, 'part_no_fg_erp' => 'SYNTH-REF-LEGACY-FG',
             'part_no_erp' => 'SYNTH-REF-LEGACY-MAT', 'supplier_raw' => 'REF LEGACY SUPPLIER',
-        ], app(BomMasterService::class)->revision());
+        ]), app(BomMasterService::class)->revision());
         // Simulate data written before automatic capitals existed.
         DB::table('bom_master')->where('id', $legacy->id)->update(['supplier_raw' => 'Ref Legacy Supplier']);
         $legacyName = Supplier::where('name', 'REF LEGACY SUPPLIER')->firstOrFail();
@@ -314,7 +314,7 @@ try {
             'Legacy names appear in uppercase in the dropdown.');
         $legacyFields = $legacy->fresh()->only(array_values(ExcelHeaderMapper::bomInputFields()));
         $reject(fn () => app(BomManagementService::class)->save(
-            [...$legacyFields, 'supplier_raw' => 'ref legacy supplier'],
+            completeBomFixture([...$legacyFields, 'supplier_raw' => 'ref legacy supplier']),
             app(BomMasterService::class)->revision(),
         ), 'Capitalization alone cannot bypass duplicate manual BOM validation.');
         $legacyBatch = $imports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM), [

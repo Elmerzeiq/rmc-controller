@@ -426,8 +426,8 @@ try {
     $app->instance(AuditLogService::class, $ciAudit);
 }
 for ($index = 0; $index < 22; $index++) {
-    BomMaster::create([...$ciFields, 'import_batch_id' => $ciBom->import_batch_id,
-        'part_no_erp' => 'CI-PAD-'.str_pad($index, 3, '0', STR_PAD_LEFT), 'is_current' => true, 'is_active' => true]);
+    BomMaster::create(completeBomFixture([...$ciFields, 'import_batch_id' => $ciBom->import_batch_id,
+        'part_no_erp' => 'CI-PAD-'.str_pad($index, 3, '0', STR_PAD_LEFT), 'is_current' => true, 'is_active' => true]));
 }
 $ciFirst = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-']);
 $ciLast = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2]);

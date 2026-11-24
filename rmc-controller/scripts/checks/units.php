@@ -111,8 +111,8 @@ try {
         'Admin may delete an unused Unit.',
     );
 
-    $unitFields = ['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'UNIT-CHECK-MAT', 'source' => 'LOCAL', 'use' => '2', 'unit' => 'kg'];
-    $unitBom = app(BomManagementService::class)->save($unitFields, app(BomMasterService::class)->revision());
+    $unitFields = completeBomFixture(['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'UNIT-CHECK-MAT', 'source' => 'LOCAL', 'use' => '2', 'unit' => 'kg']);
+    $unitBom = app(BomManagementService::class)->save(completeBomFixture($unitFields), app(BomMasterService::class)->revision());
     $kg = Unit::where('code', 'KG')->firstOrFail();
     $check(
         $unitBom->unit === 'KG' && $unitBom->unitDefinition->id === $kg->id &&
@@ -121,7 +121,7 @@ try {
     );
     foreach (['NOT_REGISTERED', 'PCS'] as $invalidCode) {
         $reject(
-            fn () => app(BomMasterService::class)->values([...$unitFields, 'unit' => $invalidCode]),
+            fn () => app(BomMasterService::class)->values(completeBomFixture([...$unitFields, 'unit' => $invalidCode])),
             'Unknown or inactive Unit codes must be rejected by BOM services.',
         );
         $check(
@@ -155,10 +155,10 @@ try {
     $legacyRow = array_slice($unitRow($unitFields), 0, -1);
     $legacyUnitBatch = $imports->preview('BOM', [], $workbook($legacyHeaders, [$legacyRow]));
     $check(
-        $legacyUnitBatch->status === 'preview' && $legacyUnitBatch->rows()->first()->normalized_values['unit'] === 'KG',
-        'Legacy imports without UNIT must preserve the existing BOM Unit.',
+        $legacyUnitBatch->status === 'invalid',
+        'Imports without UNIT are invalid under the required-field policy.',
     );
-    $imports->commit($legacyUnitBatch);
+    $reject(fn () => $imports->commit($legacyUnitBatch), 'An import without the required UNIT header cannot commit.');
     $check(
         BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->firstOrFail()->unit === 'KG',
         'Committing a legacy workbook must not erase an assigned Unit.',
@@ -230,13 +230,13 @@ try {
     $detailMaster = app(BomMasterService::class);
     $detailManager = app(BomManagementService::class);
     $detailImports = app(ImportService::class);
-    $detailFields = [
+    $detailFields = completeBomFixture([
         'part_no_fg_erp' => 'TEST-DETAIL-FG', 'part_no_erp' => 'TEST-DETAIL-MATERIAL',
         'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1234567,1234', 'unit' => 'PCS',
         'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm",
         'ukuran_material' => '1234567', 'price' => '1500,50',
-    ];
-    $detailItem = $detailManager->save($detailFields, $detailMaster->revision());
+    ]);
+    $detailItem = $detailManager->save(completeBomFixture($detailFields), $detailMaster->revision());
     $check($detailItem->part_name === 'Baut M10' && $detailItem->specification === $detailFields['specification'] &&
         $detailItem->use === '1234567.123400' && $detailItem->ukuran_material === 1234567 &&
         $detailItem->price === '1500.500000',
@@ -294,29 +294,30 @@ try {
         'HTTP requests must reject fractional material sizes.');
     $check(Validator::make([...$detailFields, 'use' => '1.12345'], $detailRequestRules->rules())->fails(),
         'HTTP requests must reject USE values with more than four decimal places.');
-    $check($detailMaster->values([...$detailFields, 'use' => '1.2345'])['use'] === '1.234500',
+    $check($detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.2345']))['use'] === '1.234500',
         'Manual BOM validation must accept USE values with four decimal places.');
-    $reject(fn () => $detailMaster->values([...$detailFields, 'use' => '1.12345']),
+    $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.12345'])),
         'Manual BOM validation must reject USE values with more than four decimal places.');
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
-        $reject(fn () => $detailMaster->values([...$detailFields, 'price' => $badPrice]), 'Malformed or negative prices must be rejected.');
+        $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'price' => $badPrice])), 'Malformed or negative prices must be rejected.');
     }
     foreach (['0', '-1', '1.5', '4294967296'] as $badSize) {
-        $reject(fn () => $detailMaster->values([...$detailFields, 'ukuran_material' => $badSize]),
+        $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'ukuran_material' => $badSize])),
             'Material size must reject negative, fractional, and out-of-range values.');
     }
-    $check($detailMaster->values([...$detailFields, 'ukuran_material' => '4294967295'])['ukuran_material'] === 4294967295 &&
-        $detailMaster->values([...$detailFields, 'ukuran_material' => null])['ukuran_material'] === null,
-        'Material size must accept the unsigned integer limit and allow an empty value.');
-    $check($detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1000)])['specification'] === str_repeat('S', 1000),
+    $check($detailMaster->values([...$detailFields, 'ukuran_material' => '4294967295'])['ukuran_material'] === 4294967295,
+        'Material size accepts the unsigned integer limit.');
+    $reject(fn () => $detailMaster->values([...$detailFields, 'ukuran_material' => null]),
+        'Material size cannot be empty.');
+    $check($detailMaster->values(completeBomFixture([...$detailFields, 'specification' => str_repeat('S', 1000)]))['specification'] === str_repeat('S', 1000),
         'Specifications must support one thousand characters.');
-    $reject(fn () => $detailMaster->values([...$detailFields, 'specification' => str_repeat('S', 1001)]),
+    $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'specification' => str_repeat('S', 1001)])),
         'Specifications above one thousand characters must be rejected.');
     $detailLegacy = array_filter(ExcelHeaderMapper::BOM, fn ($field) => ! in_array($field, ['part_name', 'specification', 'ukuran_material', 'price'], true));
     $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys($detailLegacy),
         [array_map(fn ($field) => $detailFields[$field] ?? null, array_values($detailLegacy))]));
-    $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1500.500000',
-        'Legacy Excel must retain the existing material price.');
+    $check($detailPreview->status === 'invalid',
+        'Legacy Excel without required detail columns is rejected.');
     $fractionalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.12345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
     $check($fractionalUse->status === 'preview' &&
@@ -342,7 +343,7 @@ try {
     $check($groupedDecimalUse->status === 'preview' &&
         $groupedDecimalUse->rows()->first()->normalized_values['use'] === '1234567.123400',
         'BOM import must normalize grouped Indonesian USE values with four decimal places.');
-    $detailImports->commit($detailPreview);
+    $reject(fn () => $detailImports->commit($detailPreview), 'Incomplete legacy detail imports cannot commit.');
     $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
         $detailCurrent->specification === $detailFields['specification'] && $detailCurrent->ukuran_material === 1234567,
@@ -395,12 +396,13 @@ try {
     $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null, 'ukuran_material' => null];
     $detailBlank = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => $detailBlankFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $detailImports->commit($detailBlank);
+    $check($detailBlank->status === 'invalid', 'Explicit empty material details are rejected.');
+    $reject(fn () => $detailImports->commit($detailBlank), 'A blank detail import cannot clear required fields.');
     $detailCleared = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
-    $check($detailCleared->price === null && $detailCleared->part_name === null &&
-        $detailCleared->specification === null && $detailCleared->ukuran_material === null,
-        'Explicit empty fields in new workbooks must clear optional material details.');
-    $detailZero = $detailManager->save([...$detailFields, 'bom_id' => $detailCleared->id, 'price' => '0'], $detailMaster->revision());
+    $check($detailCleared->price === '1750.250000' && $detailCleared->part_name === 'Baut M10 baru'
+        && $detailCleared->specification === $detailFields['specification'] && $detailCleared->ukuran_material === 1234567,
+        'Rejected empty detail imports preserve all existing material values.');
+    $detailZero = $detailManager->save(completeBomFixture([...$detailFields, 'bom_id' => $detailCleared->id, 'price' => '0']), $detailMaster->revision());
     $check($detailZero->price === '0.000000', 'Zero must be preserved as a valid price.');
 } finally {
     DB::rollBack();

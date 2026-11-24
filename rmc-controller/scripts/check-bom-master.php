@@ -5,6 +5,7 @@ use App\Models\BomMaster;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
+use App\Models\Permission;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
@@ -38,6 +39,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 // Integration checks never connect to the operational database.
 require dirname(__DIR__).'/vendor/autoload.php';
+require_once __DIR__.'/checks/input-fixtures.php';
 $app = require dirname(__DIR__).'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
@@ -127,7 +129,11 @@ try {
     $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
     auth()->guard('web')->setUser($user->fresh());
     $staff = new User(['name' => 'Staff', 'is_active' => true]);
-    $staff->setRelation('roles', Role::where('name', 'Staff RMC')->get());
+    $editorRole = Role::create(['name' => 'Test Master Editor', 'is_system' => false]);
+    $editorRole->permissions()->sync(Permission::whereIn('name', [
+        'dashboard.view', 'master.view', 'master.manage', 'import.view', 'import.manage', 'a3.view', 'a3.manage',
+    ])->pluck('id'));
+    $staff->setRelation('roles', collect([$editorRole->load('permissions')]));
     $viewer = new User(['name' => 'Viewer', 'is_active' => true]);
     $viewer->setRelation('roles', Role::where('name', 'Viewer')->get());
     $denied = new User(['name' => 'Denied', 'is_active' => true]);
@@ -144,6 +150,18 @@ try {
 
         return $response;
     };
+    if (in_array('--access-roles', $argv, true)) {
+        require __DIR__.'/checks/access-roles.php';
+        echo 'Access roles: '.$checks." checks passed.\n";
+
+        return;
+    }
+    if (in_array('--required-inputs', $argv, true)) {
+        require __DIR__.'/checks/required-inputs.php';
+        echo 'Required BOM / SO inputs: '.$checks." checks passed.\n";
+
+        return;
+    }
     if (in_array('--bom-references', $argv, true)) {
         require __DIR__.'/checks/bom-references.php';
         echo 'BOM reference masters: '.$checks." checks passed.\n";
@@ -183,7 +201,7 @@ try {
         ! str_contains($removedModuleDashboard->getContent(), 'stock-transactions'),
         'Dashboard includes Calculation Import and excludes removed modules.');
     $master = app(BomMasterService::class);
-    $bom = app(BomManagementService::class)->save(['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'MAT-A', 'source' => 'LOCAL', 'supplier_raw' => 'SUP', 'use' => 2, 'snp' => 4, 'unit' => 'PCS'], $master->revision());
+    $bom = app(BomManagementService::class)->save(completeBomFixture(['part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'MAT-A', 'source' => 'LOCAL', 'supplier_raw' => 'SUP', 'use' => 2, 'snp' => 4, 'unit' => 'PCS']), $master->revision());
     $imports = app(ImportService::class);
     $headers = array_keys(ExcelHeaderMapper::SO);
     $soRow = fn ($dest, $values) => ['001', 'Customer', $dest, 'Model', 'MODEL', 'PART', 'FG-A', ...$values];
@@ -203,11 +221,11 @@ try {
     $check(PlanningPeriod::count() === 3 && SalesOrderQuantity::current()->count() === 6, 'First commit creates global monthly periods and SO.');
     $blocked = $import('continue', '2027-01', '2027-01', [['A', [5]]]);
     $check($blocked->status === 'invalid', 'Tambah bulan rejects an existing active SO month.');
-    $upsert = $import('upsert', '2026-12', '2027-02', [['A', [null, 0, 44]]]);
-    $check($upsert->status === 'preview', 'Upsert accepts blank cells and explicit zero.');
+    $upsert = $import('upsert', '2026-12', '2027-02', [['A', [10, 0, 44]]]);
+    $check($upsert->status === 'preview', 'Upsert accepts complete monthly cells and explicit zero.');
     $imports->commit($upsert);
-    $check($qty('A', '2026-12-01') === '10.000000' && $qty('A', '2027-01-01') === '0.000000' && $qty('A', '2027-02-01') === '44.000000', 'Upsert skips blanks, preserves zero and updates selected values.');
-    $check($qty('B', '2027-02-01') === '7.000000' && SalesOrderQuantity::whereNotNull('superseded_at')->count() === 2, 'Upsert preserves other identities and previous versions.');
+    $check($qty('A', '2026-12-01') === '10.000000' && $qty('A', '2027-01-01') === '0.000000' && $qty('A', '2027-02-01') === '44.000000', 'Upsert preserves explicit zero and updates all selected values.');
+    $check($qty('B', '2027-02-01') === '7.000000' && SalesOrderQuantity::whereNotNull('superseded_at')->count() === 3, 'Upsert preserves other identities and previous versions.');
     $newMonth = $import('continue', '2027-04', '2027-04', [['A', [50]]]);
     $imports->commit($newMonth);
     $check($qty('A', '2027-04-01') === '50.000000', 'Tambah bulan accepts a new month after a calendar gap.');
@@ -231,21 +249,21 @@ try {
     $reject(fn () => app(PlanningPeriodService::class)->range('2027-01', '2037-01'), 'A selection cannot exceed 120 months.');
 
     $manual = app(SalesOrderManualService::class);
-    $manualData = ['mode' => 'upsert', 'base_month' => '2027-02', 'end_month' => '2027-03', 'revision' => PlanningState::current()->revision,
+    $manualData = completeSoFixture(['mode' => 'upsert', 'base_month' => '2027-02', 'end_month' => '2027-03', 'revision' => PlanningState::current()->revision,
         'customer_code' => '001', 'customer_name' => 'Customer', 'destination' => 'A', 'model_name' => 'Model', 'model_code' => 'MODEL', 'part_no' => 'PART', 'erp_no' => 'FG-A',
-        'quantities' => ['2027-02-01' => null, '2027-03-01' => 11]];
-    $context = $manual->validate($manualData);
-    $check(! PlanningPeriod::where('month', '2027-03-01')->exists() && count($context['quantities']) === 1, 'Manual preview skips blank cells without creating periods.');
+        'quantities' => ['2027-02-01' => 45, '2027-03-01' => 11]]);
+    $context = $manual->validate(completeSoFixture($manualData));
+    $check(! PlanningPeriod::where('month', '2027-03-01')->exists() && count($context['quantities']) === 2, 'Manual preview validates every selected month without creating periods.');
     $previewPage = $http('POST', '/sales-orders/preview', $manualData);
-    $check($previewPage->getStatusCode() === 200 && str_contains($previewPage->getContent(), 'Dilewati'), 'Manual preview renders skipped months: '.$previewPage->getStatusCode().' '.substr($previewPage->getContent(), 0, 500));
-    $saved = $manual->save($manualData, $master->revision());
-    $check($qty('A', '2027-03-01') === '11.000000' && $qty('A', '2027-02-01') === '45.000000', 'Manual save adds a month and preserves skipped existing values.');
+    $check($previewPage->getStatusCode() === 200 && ! str_contains($previewPage->getContent(), 'Dilewati'), 'Manual preview renders all required monthly quantities: '.$previewPage->getStatusCode().' '.substr($previewPage->getContent(), 0, 500));
+    $saved = $manual->save(completeSoFixture($manualData), $master->revision());
+    $check($qty('A', '2027-03-01') === '11.000000' && $qty('A', '2027-02-01') === '45.000000', 'Manual save adds a month and retains explicitly supplied existing quantities.');
     $check(array_keys($manual->editData($saved)['quantities']) === ['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01'], 'Manual edit combines the active identity across all batches.');
-    $reject(fn () => $manual->save($manualData, $master->revision()), 'Manual stale submissions are rejected.');
+    $reject(fn () => $manual->save(completeSoFixture($manualData), $master->revision()), 'Manual stale submissions are rejected.');
     $outOfRange = [...$manualData, 'revision' => PlanningState::current()->revision, 'quantities' => ['2028-01-01' => 1]];
-    $reject(fn () => $manual->validate($outOfRange), 'Manual quantities outside the selected dates are rejected.');
+    $reject(fn () => $manual->validate(completeSoFixture($outOfRange)), 'Manual quantities outside the selected dates are rejected.');
     $staleBom = $import('upsert', '2027-02', '2027-02', [['A', [80]]]);
-    $bom = app(BomManagementService::class)->save([...$bom->only(array_values(ExcelHeaderMapper::bomInputFields())), 'bom_id' => $bom->id, 'use' => 2], $master->revision());
+    $bom = app(BomManagementService::class)->save(completeBomFixture([...$bom->only(array_values(ExcelHeaderMapper::bomInputFields())), 'bom_id' => $bom->id, 'use' => 2]), $master->revision());
     $reject(fn () => $imports->commit($staleBom), 'A BOM change invalidates earlier SO previews.');
 
     $planning = PlanningState::current();
@@ -266,7 +284,7 @@ try {
     DB::beginTransaction();
     try {
         for ($i = 1; $i <= 32; $i++) {
-            BomMaster::create([
+            BomMaster::create(completeBomFixture([
                 'part_no_fg_erp' => sprintf('FILTER-%02d', $i),
                 'part_no_erp' => sprintf('FILTER-MAT-%02d', $i),
                 'part_name' => 'Filter fixture',
@@ -274,7 +292,7 @@ try {
                 'supplier_raw' => $i === 31 ? 'OTHER' : 'GLOBAL-SUP',
                 'use' => '1.25', 'price' => $i === 32 ? null : 1250,
                 'import_batch_id' => $bom->import_batch_id,
-            ]);
+            ]));
         }
         $filteredPage = function (array $filters = [], array $extra = []) use ($http, $check) {
             $response = $http('GET', '/bom', [
@@ -330,19 +348,19 @@ try {
     DB::beginTransaction();
     try {
         for ($i = 1; $i <= 45; $i++) {
-            BomMaster::create([
+            BomMaster::create(completeBomFixture([
                 'part_no_fg_erp' => 'FG-A', 'part_no_erp' => sprintf('REPORT-MAT-%02d', $i),
                 'part_name' => 'Report filter fixture', 'source' => $i === 45 ? 'IMPORT' : 'LOCAL',
                 'supplier_raw' => 'REPORT-SUP', 'use' => (string) ($i * 2), 'unit' => $i === 44 ? null : 'PCS',
                 'price' => '1250.25', 'import_batch_id' => $bom->import_batch_id,
-            ]);
+            ]));
         }
         // Another supplier contributes to the same accumulated material.
-        BomMaster::create([
+        BomMaster::create(completeBomFixture([
             'part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'REPORT-MAT-45', 'source' => 'IMPORT',
             'supplier_raw' => 'REPORT-SUP-2', 'use' => '0.5', 'unit' => 'PCS',
             'import_batch_id' => $bom->import_batch_id,
-        ]);
+        ]));
         $reportPage = function ($uri, array $filters = [], array $extra = []) use ($http, $check) {
             $response = $http('GET', $uri, ['q' => 'REPORT-MAT-', 'filters' => json_encode($filters), ...$extra]);
             $check($response->getStatusCode() === 200, 'Global report filter renders: '.$uri.' '.substr($response->getContent(), 0, 200));
@@ -515,12 +533,12 @@ try {
                 'filename' => 'Size fixtures', 'file_hash' => hash('sha256', 'Size fixtures'),
                 'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now(),
             ]);
-            $seed = fn ($code, $part, $size = null, $extra = []) => BomMaster::create([
+            $seed = fn ($code, $part, $size = null, $extra = []) => BomMaster::create(completeBomFixture([
                 'part_no_fg_erp' => 'SIZE-FG-'.$code, 'part_no_erp' => 'SIZE-MAT-'.$code,
                 'source' => 'LOCAL', 'supplier_raw' => 'SIZE-SUP', 'use' => '1',
                 'part_no_old' => $part, 'ukuran_material' => $size, 'import_batch_id' => $batch->id,
                 'is_current' => true, 'is_active' => true, ...$extra,
-            ]);
+            ]));
             $fields = fn ($item, $changes = []) => [
                 ...$item->only(array_values(ExcelHeaderMapper::bomInputFields())), 'use' => '1', ...$changes,
             ];
@@ -582,77 +600,45 @@ try {
                 AuditLog::where('action', 'bom.material_size_autofill')->count() === $autofillAuditCount + 8,
                 'Autofill creates audited new versions and preserves all historical blank values.');
             $override = $current($manual[1]);
-            $manager->save($fields($override, ['bom_id' => $override->id, 'ukuran_material' => 4600]), $master->revision());
+            $manager->save(completeBomFixture($fields($override, ['bom_id' => $override->id, 'ukuran_material' => 4600])), $master->revision());
             $check($current($override)->ukuran_material === 4600 && $current($manual[2])->ukuran_material === 4800 &&
                 $exception->fresh()->ukuran_material === 4700,
                 'An automatically filled row remains independently editable.');
 
             $blankPartA = $seed('BLANK-PART-A', null);
-            $blankPartB = $seed('BLANK-PART-B', null);
-            $manager->save($fields($blankPartA, ['bom_id' => $blankPartA->id, 'ukuran_material' => 123]), $master->revision());
-            $check($blankPartB->fresh()->ukuran_material === null, 'An empty PART NO OLD never groups unrelated materials.');
+            $reject(fn () => $manager->save($fields($blankPartA, ['bom_id' => $blankPartA->id, 'ukuran_material' => 123]), $master->revision()),
+                'A legacy BOM must fill PART NO OLD before a manual revision can be saved.');
             $donor = $seed('LOOKUP-DONOR', 'LOOKUP X 5500', 5500);
-            $lookup = $manager->validate($fields($donor, ['part_no_fg_erp' => 'NEW-LOOKUP-FG',
-                'part_no_erp' => 'NEW-LOOKUP-MAT', 'ukuran_material' => null]));
-            $check($lookup['fields']['ukuran_material'] === 5500 && count($lookup['materialSizeWarnings']) === 1,
-                'A new manual row with an empty size inherits a single known matching size in preview.');
+            $reject(fn () => $manager->validate($fields($donor, ['part_no_fg_erp' => 'NEW-LOOKUP-FG',
+                'part_no_erp' => 'NEW-LOOKUP-MAT', 'ukuran_material' => null])),
+                'New manual input requires an explicit material size even when a legacy donor exists.');
 
             $outside = $seed('OUTSIDE-IMPORT', 'IMPORT X 4800');
-            $template = $fields($outside);
+            $template = $fields($outside, ['ukuran_material' => 4800]);
             $importRows = array_map(fn ($n) => [
                 ...$template, 'part_no_fg_erp' => 'IMPORT-FG-'.$n, 'part_no_erp' => 'IMPORT-MAT-'.$n,
-                'ukuran_material' => $n === 10 ? 4800 : null,
+                'ukuran_material' => 4800,
             ], range(1, 10));
             $importBatch = $imports->preview('BOM', [], $file($importRows));
-            $previewRows = $importBatch->rows()->orderBy('line_number')->get();
-            $sizeIndex = array_search('ukuran_material', array_values(ExcelHeaderMapper::bomInputFields()), true);
-            $check($importBatch->status === 'preview' && $previewRows->every(fn ($row) => $row->normalized_values['ukuran_material'] === 4800) &&
-                $previewRows->first()->raw_values[$sizeIndex] === null && count($previewRows->first()->warnings) === 1,
-                'A donor in the last workbook row fills earlier blank rows without altering source cells.');
-            $check($outside->fresh()->ukuran_material === null && count($importBatch->summary['material_size_updates']) === 1,
-                'Import preview records an outside-file update without writing the master.');
-            $importPage = $http('GET', '/imports/bom/'.$importBatch->id);
-            $check($importPage->getStatusCode() === 200 && str_contains($importPage->getContent(), 'Diisi otomatis') &&
-                str_contains($importPage->getContent(), '1 baris BOM aktif lainnya'),
-                'Import preview displays inferred sizes and the additional matching master row.');
+            $check($importBatch->status === 'preview' && count($importBatch->summary['material_size_updates']) === 1,
+                'Complete import rows can still fill a matching legacy master size.');
             $imports->commit($importBatch);
-            $check(BomMaster::currentMaster()->where('part_no_old', 'IMPORT X 4800')->where('ukuran_material', 4800)->count() === 11 &&
-                $outside->fresh()->ukuran_material === null && ! $outside->fresh()->is_current,
-                'Import commit saves all ten workbook rows and versions the outside-file blank.');
-
+            $check(BomMaster::currentMaster()->where('part_no_old', 'IMPORT X 4800')->where('ukuran_material', 4800)->count() === 11
+                && ! $outside->fresh()->is_current && $outside->fresh()->ukuran_material === null,
+                'Size propagation preserves legacy history while committing complete new rows.');
             $importException = BomMaster::currentMaster()->where('part_no_erp', 'IMPORT-MAT-1')->firstOrFail();
             $manager->save($fields($importException, ['bom_id' => $importException->id, 'ukuran_material' => 4700]), $master->revision());
-            $reimport = $imports->preview('BOM', [], $file([
-                [...$importRows[0], 'ukuran_material' => null],
-                [...$template, 'part_no_fg_erp' => 'IMPORT-NEW-FG', 'part_no_erp' => 'IMPORT-NEW-MAT'],
-            ]));
-            $reimportRows = $reimport->rows()->orderBy('line_number')->get();
-            $check($reimportRows[0]->normalized_values['ukuran_material'] === 4700 &&
-                $reimportRows[1]->normalized_values['ukuran_material'] === null && $reimportRows[1]->warnings,
-                'Reimport keeps a saved per-row exception and warns instead of choosing between conflicting master sizes.');
-            $imports->commit($reimport);
-            $check($current($importException)->ukuran_material === 4700,
-                'Committing an empty Excel size preserves its matching saved exception.');
-
-            $conflictTemplate = [...$template, 'part_no_old' => 'CONFLICT X 4800'];
-            $conflictBatch = $imports->preview('BOM', [], $file(array_map(fn ($n, $size) => [
-                ...$conflictTemplate, 'part_no_fg_erp' => 'CONFLICT-FG-'.$n, 'part_no_erp' => 'CONFLICT-MAT-'.$n,
-                'ukuran_material' => $size,
-            ], [1, 2, 3], [4800, 4700, null])));
-            $conflictRows = $conflictBatch->rows()->orderBy('line_number')->get();
-            $check($conflictBatch->status === 'preview' && $conflictRows[0]->normalized_values['ukuran_material'] === 4800 &&
-                $conflictRows[1]->normalized_values['ukuran_material'] === 4700 &&
-                $conflictRows[2]->normalized_values['ukuran_material'] === null && $conflictRows[2]->warnings,
-                'Conflicting explicit Excel sizes remain editable and blanks receive a warning without a guessed value.');
+            $reimport = $imports->preview('BOM', [], $file([[...$importRows[0], 'ukuran_material' => null]]));
+            $check($reimport->status === 'invalid', 'Reimporting a blank material size is rejected.');
+            $reject(fn () => $imports->commit($reimport), 'An incomplete reimport cannot replace a saved exception.');
+            $check($current($importException)->ukuran_material === 4700, 'Rejected imports preserve the saved per-row material size.');
             $invalidBatch = $imports->preview('BOM', [], $file([
-                [...$conflictTemplate, 'part_no_old' => 'INVALID X 99', 'part_no_erp' => 'INVALID-A', 'use' => '-1', 'ukuran_material' => 99],
-                [...$conflictTemplate, 'part_no_old' => 'INVALID X 99', 'part_no_erp' => 'INVALID-B', 'ukuran_material' => null],
+                [...$template, 'part_no_erp' => 'INVALID-A', 'use' => '-1'],
+                [...$template, 'part_no_erp' => 'INVALID-B', 'ukuran_material' => null],
             ]));
-            $check($invalidBatch->status === 'invalid' &&
-                $invalidBatch->rows()->orderBy('line_number')->get()[1]->normalized_values['ukuran_material'] === null,
-                'Invalid workbook rows cannot provide an inferred material size.');
+            $check($invalidBatch->status === 'invalid' && $invalidBatch->failed_rows === 2,
+                'Negative USE and a missing material size are both rejected.');
             $reject(fn () => $imports->commit($invalidBatch), 'Invalid imports remain blocked.');
-
             $rollbackPeer = $seed('ROLLBACK-PEER', 'ROLLBACK X 4200');
             $rollbackBatch = $imports->preview('BOM', [], $file([
                 $fields($rollbackPeer, ['part_no_fg_erp' => 'ROLLBACK-DONOR-FG',
@@ -684,11 +670,11 @@ try {
             } finally {
                 $app->instance(AuditLogService::class, $audit);
             }
-            $variantBase = [
+            $variantBase = completeBomFixture([
                 ...$template, 'part_no_fg_erp' => 'VARIANT-ERP-FG', 'part_no_erp' => 'VARIANT-MATERIAL',
                 'part_no_fg' => '16302-78060', 'part_no_old' => 'VARIANT X 4800',
-                'ukuran_material' => 4800, 'rasio_ng' => '1.05', 'unit' => 'PCS', 'use' => null,
-            ];
+                'ukuran_material' => 4800, 'rasio_ng' => '1.05', 'unit' => 'PCS', 'use' => 0,
+            ]);
             $variantRows = [
                 $variantBase,
                 [...$variantBase, 'part_no_fg' => '16302-E0050', 'use' => 5088],
@@ -699,10 +685,10 @@ try {
             $variantBatch = $imports->preview('BOM', [], $file($variantRows));
             $check($variantBatch->status === 'preview' && $variantBatch->valid_rows === 5 &&
                 $variantBatch->rows()->orderBy('line_number')->first()->normalized_values['use'] === '0.000000',
-                'Different PART NO FG or USE values form valid BOM variants and an empty USE becomes zero.');
+                'Different PART NO FG or explicit USE values form valid BOM variants, including zero.');
             $variantPage = $http('GET', '/imports/bom/'.$variantBatch->id);
-            $check($variantPage->getStatusCode() === 200 && str_contains($variantPage->getContent(), 'USE kosong dianggap 0'),
-                'Import preview discloses the zero used for an empty source cell.');
+            $check($variantPage->getStatusCode() === 200 && ! str_contains($variantPage->getContent(), 'USE kosong dianggap 0'),
+                'Import preview does not suggest that an empty USE is accepted.');
             $imports->commit($variantBatch);
             $variants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->get();
             $check($variants->count() === 5 && $variants->where('use', '2256.000000')->count() === 2 &&
@@ -730,10 +716,10 @@ try {
             ]));
             $check($zeroDuplicate->status === 'preview' && $zeroDuplicate->summary['bom_grouping']['effective_rows'] === 1,
                 'Empty USE and explicit zero represent the same normalized BOM and merge without adding usage.');
-            $reject(fn () => $manager->validate($variantRows[2]),
+            $reject(fn () => $manager->validate(completeBomFixture($variantRows[2])),
                 'Manual validation rejects an existing full BOM identity.');
-            $check($master->values([...$variantBase, 'use' => '  '])['use'] === '0.000000',
-                'Whitespace-only USE also normalizes to zero.');
+            $reject(fn () => $master->values([...$variantBase, 'use' => '  ']),
+                'Whitespace-only USE is rejected.');
 
             $variantPeriod = PlanningPeriod::firstOrCreate(['month' => '2042-01-01']);
             $variantSoBatch = ImportBatch::create([
@@ -768,39 +754,38 @@ try {
                 'Material accumulation sums all variant requirements after their individual calculations.');
 
             $manualZero = $http('POST', '/bom/preview', [...$variantBase, 'part_no_fg' => 'MANUAL-ZERO', 'use' => '']);
-            $check($manualZero->getStatusCode() === 200 &&
-                $manualZero->original->getData()['fields']['use'] === '0.000000',
-                'Manual HTTP input accepts and previews an empty USE as zero.');
+            $check($manualZero->getStatusCode() === 422,
+                'Manual HTTP input rejects an empty USE instead of silently converting it to zero.');
             $createPage = $http('GET', '/bom/create');
             $dom = new DOMDocument;
             @$dom->loadHTML($createPage->getContent());
             $xpath = new DOMXPath($dom);
-            $check($xpath->query('//input[@name="use" and @required]')->length === 0,
-                'The browser permits an empty USE input.');
+            $check($xpath->query('//input[@name="use" and @required]')->length === 1,
+                'The browser requires a USE value.');
             $manualVariant = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
                 ->where('part_no_fg', '16302-78060')->firstOrFail();
             $unchangedVariants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
                 ->whereKeyNot($manualVariant->id)->pluck('id')->all();
-            $manager->save([...$variantBase, 'bom_id' => $manualVariant->id, 'use' => '10'], $master->revision());
+            $manager->save(completeBomFixture([...$variantBase, 'bom_id' => $manualVariant->id, 'use' => '10']), $master->revision());
             $check(! $manualVariant->fresh()->is_current &&
                 BomMaster::currentMaster()->whereKey($unchangedVariants)->count() === 4 &&
                 BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5,
                 'Editing a targeted variant versions only that row while all other variants remain active.');
 
-            $modelBase = [
+            $modelBase = completeBomFixture([
                 ...$variantBase, 'part_no_fg_erp' => 'MODEL-IDENTITY-FG', 'part_no_erp' => 'MODEL-IDENTITY-MAT',
-                'part_no_old' => null, 'ukuran_material' => 1, 'rasio_ng' => 1, 'use' => 1,
+                'part_no_old' => 'FIXTURE-OLD', 'ukuran_material' => 1, 'rasio_ng' => 1, 'use' => 1,
                 'model_code' => 'MODEL-A', 'model_name' => 'Model A',
-            ];
+            ]);
             $modelRows = [
                 $modelBase,
                 [...$modelBase, 'model_code' => 'MODEL-B'],
                 [...$modelBase, 'model_name' => 'Model B'],
-                [...$modelBase, 'model_code' => null, 'model_name' => null],
+                [...$modelBase, 'model_code' => 'MODEL-D', 'model_name' => 'Model D'],
             ];
             $modelBatch = $imports->preview('BOM', [], $file($modelRows));
             $check($modelBatch->status === 'preview' && $modelBatch->valid_rows === 4,
-                'MODEL CODE and MODEL NAME each independently distinguish an otherwise identical BOM row; empty models remain optional.');
+                'MODEL CODE and MODEL NAME each independently distinguish an otherwise identical BOM row; all model fields are filled.');
             $imports->commit($modelBatch);
             $modelVariants = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->get();
             $check($modelVariants->count() === 4,
@@ -832,12 +817,12 @@ try {
             $blankModels = $imports->preview('BOM', [], $file([
                 $modelRows[3], [...$modelRows[3], 'model_code' => '', 'model_name' => '  '],
             ]));
-            $check($blankModels->status === 'preview' && $blankModels->summary['bom_grouping']['effective_rows'] === 1,
-                'Null, empty and whitespace-only model cells normalize to one valid BOM identity.');
-            $reject(fn () => $manager->validate($modelBase),
+            $check($blankModels->status === 'invalid' && $blankModels->failed_rows === 1,
+                'Empty and whitespace-only model cells are rejected.');
+            $reject(fn () => $manager->validate(completeBomFixture($modelBase)),
                 'Manual validation also rejects an existing identity including both model fields.');
-            $check($manager->validate([...$modelBase, 'model_code' => 'MODEL-C'])['fields']['model_code'] === 'MODEL-C' &&
-                $manager->validate([...$modelBase, 'model_name' => 'Model C'])['fields']['model_name'] === 'Model C',
+            $check($manager->validate(completeBomFixture([...$modelBase, 'model_code' => 'MODEL-C']))['fields']['model_code'] === 'MODEL-C' &&
+                $manager->validate(completeBomFixture([...$modelBase, 'model_name' => 'Model C']))['fields']['model_name'] === 'Model C',
                 'Manual validation accepts a new MODEL CODE or MODEL NAME independently.');
             $modelOrder = SalesOrderRow::create([
                 'import_batch_id' => $variantSoBatch->id, 'source_line' => 3, 'customer_code' => 'MODEL-IDENTITY',
@@ -926,7 +911,7 @@ try {
                 $invalidDuplicates->summary['bom_grouping']['duplicate_rows'] === 0,
                 'Repeated invalid input remains invalid and cannot be hidden by duplicate consolidation.');
 
-            $manager->save($fields($donor, ['bom_id' => $donor->id, 'price' => '1']), $master->revision());
+            $manager->save(completeBomFixture($fields($donor, ['bom_id' => $donor->id, 'price' => '1'])), $master->revision());
             $reject(fn () => $imports->commit($rollbackBatch), 'A BOM change invalidates an earlier size propagation preview.');
             $check($rollbackPeer->fresh()->ukuran_material === null, 'A stale preview cannot modify related rows.');
         } finally {
@@ -951,12 +936,12 @@ try {
             $master = app(BomMasterService::class);
             $manager = app(BomManagementService::class);
             foreach ([['IMPORT', 2], ['IMPORT', 3], ['IMPORT', 0], ['LOCAL', 4]] as [$source, $use]) {
-                $manager->save([
+                $manager->save(completeBomFixture([
                     'part_no_fg_erp' => 'SO-GROUP-FG', 'part_no_fg' => 'SO-GROUP-PART',
                     'part_no_erp' => 'SO-GROUP-MATERIAL', 'source' => $source,
                     'supplier_raw' => 'SO-GROUP-SUP', 'use' => $use, 'unit' => 'PCS',
                     'ukuran_material' => 1, 'rasio_ng' => 1,
-                ], $master->revision());
+                ]), $master->revision());
             }
             $imports = app(ImportService::class);
             $row = fn ($destination, $quantities) => [
@@ -1056,13 +1041,12 @@ try {
             $sourceBook->disconnectWorksheets();
 
             $patchPath = $makeFile([
-                $row('A', [null, 0, null]), $row('A', [null, 0, null]), $row('A', [null, 5, null]),
-            ]);
-            $patch = $imports->preview('SO', $data, $patchPath);
-            $check($patch->summary['totals']['2045-01-01']['after'] === '17.000000' &&
-                $patch->summary['totals']['2045-02-01']['before'] === '3.000000' &&
+                $row('A', [0]), $row('A', [0]), $row('A', [5]),
+            ], ['Feb-45']);
+            $patch = $imports->preview('SO', [...$data, 'base_month' => '2045-02', 'end_month' => '2045-02'], $patchPath);
+            $check($patch->summary['totals']['2045-02-01']['before'] === '3.000000' &&
                 $patch->summary['totals']['2045-02-01']['after'] === '7.000000',
-                'Grouped upsert subtracts the prior identity quantity once and skips empty months.');
+                'Grouped upsert subtracts the prior identity quantity once within the selected month.');
             $imports->commit($patch);
             $check($quantity('A', '2045-01-01') == 10 && $quantity('A', '2045-02-01') == 5 &&
                 $quantity('A', '2045-03-01') == 10 && $quantity('B', '2045-02-01') == 2,
@@ -1075,9 +1059,8 @@ try {
             $partial = $imports->preview('SO', $data, $makeFile([
                 $row('A', [10, null, null]), $row('A', [10, 0, null]),
             ]));
-            $check($partial->summary['so_grouping']['duplicate_rows'] === 0 &&
-                $partial->summary['so_grouping']['groups'][0]['values']['months']['2045-01-01']['quantity'] === '20.000000',
-                'Missing months and zero differ; a shared single-month quantity does not deduplicate different vectors.');
+            $check($partial->status === 'preview' && $partial->summary['so_grouping']['duplicate_rows'] === 1,
+                'Blank and explicit zero monthly quantities normalize to the same vector and deduplicate.');
             $bad = $imports->preview('SO', $data, $makeFile([
                 $row('A', [4, 0, 8]), $row('A', [-4, 0, 8]),
             ]));
@@ -1100,9 +1083,9 @@ try {
                 $quantity('B', '2045-01-01') == 7,
                 'Revise mode commits one grouped total and supersedes omitted identities only in its selected month.');
 
-            $rollback = $imports->preview('SO', $data, $makeFile([
-                $row('A', [40, null, null]), $row('A', [60, null, null]), $row('B', [30, null, null]),
-            ]));
+            $rollback = $imports->preview('SO', [...$data, 'base_month' => '2045-01', 'end_month' => '2045-01'], $makeFile([
+                $row('A', [40]), $row('A', [60]), $row('B', [30]),
+            ], ['Jan-45']));
             $snapshotRows = DB::table('sales_order_rows')->orderBy('id')->get()->toJson();
             $snapshotQuantities = DB::table('sales_order_quantities')->orderBy('id')->get()->toJson();
             $revision = PlanningState::current()->revision;
@@ -1135,7 +1118,9 @@ try {
     require __DIR__.'/checks/bom-categories.php';
     require __DIR__.'/checks/bom-references.php';
     require __DIR__.'/checks/units.php';
+    require __DIR__.'/checks/required-inputs.php';
     require __DIR__.'/checks/calculation-import.php';
+    require __DIR__.'/checks/access-roles.php';
     echo 'Single active planning / BOM: '.$checks." checks passed.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, get_class($e).': '.$e->getMessage()."\n".$e->getTraceAsString()."\n");

@@ -14,6 +14,13 @@ class ImportValidationService
         return $allowDecimalComma ? str_replace(',', '.', $value) : $value;
     }
 
+    public function normalizeSoQuantity(mixed $value): mixed
+    {
+        $value = $this->normalizeDecimal($value, true);
+
+        return $value === null || $value === '' ? '0' : $value;
+    }
+
     public function number(
         mixed $value,
         string $header,
@@ -67,7 +74,7 @@ class ImportValidationService
             $value = number_format((float) $value, 4, '.', '');
         }
 
-        return $this->number($value === null || $value === '' ? '0' : $value, $header, $errors, false, true, 4);
+        return $this->number($value, $header, $errors, false, true, 4);
     }
 
     public function integer(

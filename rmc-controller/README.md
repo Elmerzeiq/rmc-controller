@@ -76,7 +76,7 @@ ZIP baru yang dibuat dengan `php scripts/package.php` menyertakan vendor dan pub
 
 ## Akun awal dan seeder
 
-Seeder membuat role **Admin**, **Staff RMC**, **Viewer**, permission modul, dan unit dasar. AdminSeeder membuat **satu akun Admin awal** dari konfigurasi `.env`; tidak memerlukan `php artisan rmc:admin`.
+Seeder membuat role **Admin**, **Warehouse**, **Viewer**, permission modul, dan unit dasar. AdminSeeder membuat **satu akun Admin awal** dari konfigurasi `.env`; tidak memerlukan `php artisan rmc:admin`.
 
 Sebelum pemasangan database baru, isi konfigurasi berikut pada `.env` server:
 
@@ -102,6 +102,18 @@ Password awal untuk database baru disiapkan pada `RMC_ADMIN_PASSWORD` di `.env` 
 
 Pemeriksaan terisolasi: `php scripts/check-admin-seeder.php` (SQLite di memori, termasuk seed pertama, seed ulang, validasi, login, dan pemeliharaan akun yang sudah ada).
 
+Profil akses bawaan:
+
+- **Admin**: akses seluruh modul, termasuk pengelolaan pengguna dan role.
+- **Warehouse**: hanya A3 Report; dapat mengisi stok, mengatur hari libur, serta mengimpor barang keluar dan Schedule Receipt. Login langsung membuka A3.
+- **Viewer**: melihat seluruh modul, termasuk audit, daftar pengguna, dan daftar role; tidak dapat menambah, mengedit, menghapus, atau melakukan import data.
+
+Pilih role pada menu **Pengguna** saat membuat atau mengedit akun. Permission ketiga profil sistem tetap; role tambahan dapat disesuaikan. Jika akun diberi beberapa role, izinnya digabungkan.
+
+Pengaturan role memakai `RolePermissionSeeder` yang sudah ada, tanpa migration role tambahan. Pada instalasi lama jalankan `php artisan db:seed --class=RolePermissionSeeder --force`. Seeder mengganti profil sistem Staff RMC menjadi Warehouse sambil mempertahankan akun, password, dan keanggotaan. Seeder ulang menerapkan kembali permission profil sistem.
+
+Pemeriksaan akses terisolasi: `php scripts/check-bom-master.php --access-roles` (akses URL, penolakan aksi, navigasi, login Warehouse, dan pembaruan profil melalui seeder).
+
 ## Satu rencana aktif
 
 Seluruh SO memakai satu rencana aktif dengan periode bulanan global. Tidak ada menu untuk membuat atau memilih planning cycle. Bulan ditambahkan otomatis ketika SO disimpan, baik melalui input manual maupun impor. Setiap pilihan rentang maksimal 120 bulan.
@@ -112,11 +124,11 @@ Migration `2026_11_05_000005_use_single_active_planning.php` mempertahankan SO, 
 
 Buka **Sales order → Input SO → Input manual**. Pilih rentang bulan dan mode, lalu **Tampilkan bulan**. Isi tujuh kolom identitas dan qty. Customer Code, Customer Name, dan Erp No wajib diisi; Erp No harus cocok persis dengan PART NO FG ERP pada BOM aktif.
 
-Pada **Tambah/perbarui SO**, isi sedikitnya satu qty; kolom kosong dilewati dan angka 0 disimpan sebagai nol. Tambah bulan memerlukan bulan tanpa SO aktif dan qty lengkap. Revisi manual memperbarui identitas SO yang sedang diisi pada bulan terpilih. Untuk mengganti seluruh dataset pada suatu bulan, gunakan Revisi bulan pada impor Excel.
+Pada seluruh mode input SO, ketujuh kolom identitas wajib diisi. Qty kosong atau kolom bulan terpilih yang tidak tersedia di Excel otomatis menjadi 0; bulan yang tidak ingin diperbarui perlu dikeluarkan dari rentang pilihan. Tambah bulan memerlukan bulan tanpa SO aktif; qty kosong juga menjadi 0. Revisi manual memperbarui identitas SO yang sedang diisi pada bulan terpilih. Untuk mengganti seluruh dataset pada suatu bulan, gunakan Revisi bulan pada impor Excel.
 
 Qty menerima titik atau koma desimal tanpa pemisah ribuan, maksimal enam desimal. Klik **Periksa & preview**, tinjau, lalu **Konfirmasi & simpan**. Preview berlaku 30 menit. Perubahan SO atau master setelah preview memerlukan preview baru.
 
-Edit menggabungkan qty aktif dari seluruh batch untuk identitas yang sama. Admin dan Staff RMC dengan izin `import.manage` dapat menyimpan. Penghapusan hanya tersedia untuk Admin aktif.
+Edit menggabungkan qty aktif dari seluruh batch untuk identitas yang sama. Admin atau role tambahan dengan izin `import.manage` dapat menyimpan. Penghapusan hanya tersedia untuk Admin aktif.
 
 ## Akumulasi Material
 
@@ -124,15 +136,15 @@ Buka **Sales order → Akumulasi Material** untuk melihat total kebutuhan per PA
 
 ## Master Unit
 
-Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan status satuan. Admin dan Staff RMC memakai izin `master.manage`; Viewer dapat melihat daftar dengan izin `master.view`. Hapus hanya tersedia bagi Admin untuk unit yang belum dipakai BOM maupun riwayatnya. Kode unit yang sudah dipakai tidak dapat diganti; unit yang masih dipakai BOM aktif tidak dapat dinonaktifkan.
+Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan status satuan. Admin atau role tambahan memakai izin `master.manage`; Viewer dapat melihat daftar dengan izin `master.view`. Hapus hanya tersedia bagi Admin untuk unit yang belum dipakai BOM maupun riwayatnya. Kode unit yang sudah dipakai tidak dapat diganti; unit yang masih dipakai BOM aktif tidak dapat dinonaktifkan.
 
-Dropdown **UNIT** pada tambah/edit BOM memakai unit aktif. Kolom UNIT berada setelah RASIO NG pada tabel, detail, preview, template, export BOM, dan BOM Conversion. UNIT opsional agar BOM lama tetap dapat dibaca. Import dengan kolom UNIT memeriksa kode pada Master Unit; file lama tanpa kolom UNIT mempertahankan unit identitas BOM yang sudah ada. Kolom UNIT kosong pada file baru berarti mengosongkan unit.
+Dropdown **UNIT** pada tambah/edit BOM memakai unit aktif. Kolom UNIT berada setelah RASIO NG pada tabel, detail, preview, template, export BOM, dan BOM Conversion. UNIT wajib diisi menggunakan kode aktif dari Master Unit. File import wajib memuat seluruh kolom input BOM; header atau nilai kosong ditolak. Data lama tetap dapat dibaca, tetapi harus dilengkapi saat direvisi.
 
 Jalankan `php artisan migrate` lalu `php artisan db:seed --class=UnitSeeder` pada instalasi yang sudah ada. Seeder menyediakan PCS, KG, M, L, dan SET tanpa menimpa perubahan unit yang sudah ada. BOM lama tidak diberi unit secara otomatis.
 
 ## Tampilan Data SO
 
-Buka **Sales order → Data SO** untuk melihat SO yang sudah dikonfirmasi. Tabel berisi 7 kolom identitas sumber diikuti qty setiap bulan forecast, dengan filter bulan, pencarian, pagination, dan export Excel seluruh hasil. Admin, Staff RMC, dan Viewer dapat membukanya sesuai izin `import.view`.
+Buka **Sales order → Data SO** untuk melihat SO yang sudah dikonfirmasi. Tabel berisi 7 kolom identitas sumber diikuti qty setiap bulan forecast, dengan filter bulan, pencarian, pagination, dan export Excel seluruh hasil. Admin dan Viewer dapat membukanya sesuai izin `import.view`.
 
 Satu identitas SO (customer code, destination, ERP FG, part no, dan model code) tampil satu kali; bulan dari beberapa impor digabungkan dan hanya kuantitas aktif yang digunakan. Revisi sebagian bulan langsung tercermin tanpa menghitung ulang versi lama. Nama customer/model mengikuti baris aktif terbaru pada periode yang ditampilkan. Nilai 0 tetap nol, sedangkan tanda — berarti bulan tersebut belum memiliki data.
 
@@ -153,7 +165,7 @@ Blade halaman berada di `resources/views/sales-orders/index.blade.php`, controll
 
 Gunakan worksheet pertama dengan header pada baris 1. SO memiliki tepat 7 kolom identitas: Customer Code, Customer Name, Destination, Model Name, Model Code, PART NO., dan Erp No. Template menambahkan kolom qty setelah Erp No untuk setiap bulan forecast yang dipilih. File wajib memuat qty untuk bulan tersebut. FG yang sama boleh muncul pada destination berbeda; kuantitasnya dijumlahkan untuk kebutuhan material.
 
-SO hanya memproses kolom bulan dalam rentang forecast yang dipilih, termasuk bulan akhirnya. Jika bulan akhir Februari 2027 sementara Excel memuat data hingga April 2027, kolom Maret dan April diabaikan dalam preview, validasi kuantitas, penyimpanan SO bulanan, dan BOM Conversion. Kolom bulan sebelum awal forecast juga diabaikan. Sel kosong, formula bermasalah, dan header duplikat pada bulan di luar rentang tidak menghambat impor; bulan terpilih tetap wajib lengkap dan valid. File asli serta seluruh nilai sumber tetap tersimpan untuk audit dan export sumber.
+SO hanya memproses kolom bulan dalam rentang forecast yang dipilih, termasuk bulan akhirnya. Jika bulan akhir Februari 2027 sementara Excel memuat data hingga April 2027, kolom Maret dan April diabaikan dalam preview, validasi kuantitas, penyimpanan SO bulanan, dan BOM Conversion. Kolom bulan sebelum awal forecast juga diabaikan. Sel kosong, formula bermasalah, dan header duplikat pada bulan di luar rentang tidak menghambat impor; qty kosong atau kolom bulan terpilih yang tidak tersedia otomatis menjadi 0, sedangkan angka tidak valid tetap ditolak. File asli serta seluruh nilai sumber tetap tersimpan untuk audit dan export sumber.
 
 Master BOM berlaku untuk seluruh periode hingga direvisi atau dinonaktifkan. Kolom bulan/FORECAST dari workbook BOM lama diabaikan dalam pembentukan master, tetapi seluruh nilai sumber tetap disimpan untuk audit dan export. Form manual menerima kolom yang sama dengan template, dalam urutan yang sama. Nonaktifkan baris BOM untuk menghentikan pemakaiannya; import baru yang dikonfirmasi membentuk versi aktif baru.
 
@@ -163,7 +175,7 @@ Bulan SO dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tangg
 
 | Mode | Hasil |
 | --- | --- |
-| Tambah/perbarui SO | Tambah identitas atau perbarui bulan yang diisi; kosong dilewati dan 0 tetap nol. |
+| Tambah/perbarui SO | Tambah identitas atau perbarui seluruh bulan terpilih; qty kosong otomatis menjadi 0. |
 | Tambah bulan | Isi bulan yang belum memiliki SO aktif. |
 | Revisi bulan | Ganti seluruh SO pada rentang terpilih, termasuk mengeluarkan identitas yang tidak ada di file. |
 
@@ -193,7 +205,7 @@ Lihat [daftar migration](docs/migrations.md) untuk relasi dan perubahan skema.
 
 ## Pengamanan dan batas operasional
 
-Semua route bisnis memerlukan auth dan permission; halaman pengguna/role juga mewajibkan role Admin di backend. CSRF aktif, session diregenerasi saat login, dan password Laravel-hashed. Tombol Hapus pada daftar/detail BOM menghapus satu baris secara permanen dan hanya dapat digunakan Admin aktif, dengan konfirmasi dan pemeriksaan revision. Penghapusan memengaruhi BOM Conversion aktif; snapshot sebelum hapus dicatat pada audit, sedangkan sumber dan riwayat impor tetap tersimpan. Opsi nonaktifkan tetap tersedia untuk menghentikan pemakaian master. Audit tidak memiliki route hapus.
+Semua route bisnis memerlukan auth dan permission; daftar/detail pengguna dan daftar role memakai permission lihat tersendiri, sedangkan pengelolaannya mewajibkan Admin di backend. CSRF aktif, session diregenerasi saat login, dan password Laravel-hashed. Tombol Hapus pada daftar/detail BOM menghapus satu baris secara permanen dan hanya dapat digunakan Admin aktif, dengan konfirmasi dan pemeriksaan revision. Penghapusan memengaruhi BOM Conversion aktif; snapshot sebelum hapus dicatat pada audit, sedangkan sumber dan riwayat impor tetap tersimpan. Opsi nonaktifkan tetap tersedia untuk menghentikan pemakaian master. Audit tidak memiliki route hapus.
 
 Input .xlsx/.xls dibatasi MIME, ekstensi, workbook type, ukuran upload (default 10 MB), baris (default 5000), kolom (200), serta ukuran XML terkompresi (100 MB setelah ekstraksi). Pilihan rentang per impor maksimal 120 bulan; jumlah kolom file tetap mengikuti batas 200. Import sinkron dengan batas tersebut; tidak ada tombol/progress queue yang belum terhubung.
 

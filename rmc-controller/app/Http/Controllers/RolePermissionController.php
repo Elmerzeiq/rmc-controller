@@ -52,10 +52,13 @@ class RolePermissionController extends Controller
             if ($role->is_system && $role->name !== $data['name']) {
                 throw ValidationException::withMessages(['name' => 'Nama role sistem tidak dapat diubah.']);
             }
-            if ($role->name === 'Admin' && Permission::available()->whereNotIn('id', $data['permissions'])->exists()) {
-                throw ValidationException::withMessages([
-                    'permissions' => 'Admin harus mempertahankan seluruh permission.',
-                ]);
+            $systemPermissions = Role::systemPermissions($role->name ?? $data['name']);
+            if ($role->is_system && $systemPermissions !== null) {
+                $expected = Permission::whereIn('name', $systemPermissions)->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+                $submitted = collect($data['permissions'])->map(fn ($id) => (int) $id)->sort()->values()->all();
+                if ($expected !== $submitted) {
+                    throw ValidationException::withMessages(['permissions' => 'Permission role '.$role->name.' mengikuti profil sistem dan tidak dapat diubah.']);
+                }
             }
             $role->fill(['name' => $data['name']])->save();
             $role->permissions()->sync($data['permissions']);

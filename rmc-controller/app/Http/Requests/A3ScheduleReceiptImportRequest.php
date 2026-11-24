@@ -6,7 +6,7 @@ class A3ScheduleReceiptImportRequest extends BaseRequest
 {
     public function authorize(): bool
     {
-        return (bool) $this->user()?->hasPermission('import.manage');
+        return (bool) $this->user()?->hasPermission('a3.manage');
     }
 
     public function rules(): array

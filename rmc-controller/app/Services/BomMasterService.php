@@ -120,16 +120,16 @@ class BomMasterService
         $validator = app(ImportValidationService::class);
         foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
             $fields[$field] = $field === 'ukuran_material'
-                ? $validator->integer($data[$field] ?? null, $label, $errors, true)
+                ? $validator->integer($data[$field] ?? null, $label, $errors, false)
                 : ($field === 'use'
                     ? $validator->bomUse($data[$field] ?? null, $label, $errors)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                        ? $validator->number($data[$field] ?? null, $label, $errors, true, true)
+                        ? $validator->number($data[$field] ?? null, $label, $errors, false, true)
                     : $validator->text(
                         $data[$field] ?? null,
                         $label,
                         $errors,
-                        in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                        true,
                         match ($field) {
                             'specification' => 1000,
                             'category' => 100,
@@ -228,13 +228,28 @@ class BomMasterService
                     .'). Ukuran yang kosong tidak diisi otomatis; tentukan ukurannya sendiri.';
             }
         }
+        $incompletePeers = [];
         foreach ($peers as $peer) {
             $key = 'part:'.$peer->part_no_old;
             if ($peer->ukuran_material === null && isset($sizes[$key])) {
+                $missing = array_filter(ExcelHeaderMapper::bomInputFields(), fn ($field) => $field !== 'ukuran_material'
+                    && ($peer->$field === null || trim((string) $peer->$field) === ''));
+                if ($missing) {
+                    $incompletePeers[$key] = ($incompletePeers[$key] ?? 0) + 1;
+
+                    continue;
+                }
                 $result['updates'][] = [
                     ...$peer->only(['id', 'part_no_old', 'part_no_fg_erp', 'part_no_erp', 'source', 'supplier_raw']),
                     'ukuran_material' => $sizes[$key],
                 ];
+            }
+        }
+
+        foreach ($items as $index => $values) {
+            $count = $incompletePeers['part:'.($values['part_no_old'] ?? '')] ?? 0;
+            if ($count > 0) {
+                $result['warnings'][$index][] = $count.' baris BOM lama belum lengkap dan tidak ikut diperbarui otomatis. Lengkapi seluruh field wajib saat merevisi baris tersebut.';
             }
         }
 

@@ -85,7 +85,7 @@ class ImportService
             }
         }
         foreach ($book['rows'] as $row) {
-            $values = [];
+            $values = ['months' => array_fill_keys($months, ['quantity' => '0.000000'])];
             $rowErrors = array_values(array_filter(
                 $row['errors_by_column'],
                 fn ($column) => ! ($header['mapping'][$column]['ignored'] ?? false),
@@ -106,17 +106,14 @@ class ImportService
                             : $value,
                         $label,
                         $rowErrors,
-                        in_array(
-                            $field,
-                            $type === 'SO' ? ['customer_code', 'customer_name', 'erp_no'] : ['part_no_fg_erp'],
-                        ),
+                        true,
                     );
                 } elseif (isset($map['month']) && in_array($map['month'], $months, true)) {
                     $quantity = $this->validator->number(
-                        $value,
+                        $this->validator->normalizeSoQuantity($value),
                         $label,
                         $rowErrors,
-                        $data['mode'] === 'upsert' && $map['group'] === 'quantity',
+                        false,
                     );
                     if ($quantity !== null) {
                         $values['months'][$map['month']][$map['group']] = $quantity;
@@ -129,7 +126,7 @@ class ImportService
                     fn ($quantity) => isset($quantity['quantity']),
                 );
                 if (! $values['months']) {
-                    $rowErrors[] = 'Isi qty untuk sedikitnya satu bulan. Sel kosong dilewati; isi 0 untuk qty nol.';
+                    $rowErrors[] = 'Qty seluruh bulan terpilih wajib diisi. Isi 0 jika qty nol.';
                 }
             }
             if ($type === 'SO') {
@@ -318,6 +315,19 @@ class ImportService
                         throw ValidationException::withMessages(['import' => $errors]);
                     }
                     $months = $batch->summary['months'];
+                    $requiredErrors = [];
+                    foreach ($batch->rows()->get() as $sourceRow) {
+                        $values = $sourceRow->normalized_values;
+                        foreach (ExcelHeaderMapper::SO as $label => $field) {
+                            $this->validator->text($values[$field] ?? null, $label, $requiredErrors, true);
+                        }
+                        foreach ($months as $month) {
+                            $this->validator->number($values['months'][$month]['quantity'] ?? null, 'Qty '.$month, $requiredErrors);
+                        }
+                    }
+                    if ($requiredErrors) {
+                        throw ValidationException::withMessages(['import' => $requiredErrors]);
+                    }
                     $this->periods->extend($months);
                     $periods = $planning
                         ->periods()

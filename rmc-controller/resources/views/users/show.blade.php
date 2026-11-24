@@ -3,7 +3,9 @@
 @section('content')
     <x-page-header :title="$user->name" section="Pengguna" :subtitle="$user->email">
         <a class="btn btn-light" href="{{ route('users.index') }}">Kembali</a>
-        <a class="btn btn-primary" href="{{ route('users.edit', $user) }}">Edit pengguna</a>
+        @can('admin')
+            <a class="btn btn-primary" href="{{ route('users.edit', $user) }}">Edit pengguna</a>
+        @endcan
     </x-page-header>
     <div class="row g-4">
         <div class="col-lg-5">

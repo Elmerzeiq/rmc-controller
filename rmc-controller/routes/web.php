@@ -53,7 +53,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/{notification}/open', [NotificationController::class, 'open'])->whereUuid('notification')->name('open');
         Route::delete('/{notification}', [NotificationController::class, 'destroy'])->whereUuid('notification')->name('destroy');
     });
-    Route::get('/', DashboardController::class)->middleware('can:dashboard.view')->name('dashboard');
+    Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('units', UnitController::class)
         ->parameters(['units' => 'unit'])
         ->only(['index'])
@@ -140,7 +140,7 @@ Route::middleware('auth')->group(function () {
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::post('calculation-import', [ImportCalculationController::class, 'store'])
         ->middleware('can:import.manage')->name('calculation-import.store');
-    Route::middleware('can:import.manage')->prefix('a3-report/import-out')->name('a3-report.out-import.')->group(function () {
+    Route::middleware('can:a3.manage')->prefix('a3-report/import-out')->name('a3-report.out-import.')->group(function () {
         Route::get('/', [A3ReportController::class, 'importOut'])->name('index');
         Route::get('template', [A3ReportController::class, 'outImportTemplate'])->name('template');
         Route::post('preview', [A3ReportController::class, 'previewOutImport'])->name('preview');
@@ -148,7 +148,7 @@ Route::middleware('auth')->group(function () {
         Route::post('{batch}/commit', [A3ReportController::class, 'commitOutImport'])->name('commit');
         Route::get('{batch}/source', [A3ReportController::class, 'outImportSource'])->name('source');
     });
-    Route::middleware('can:import.manage')->prefix('a3-report/import-schedule-receipt')->name('a3-report.schedule-import.')->group(function () {
+    Route::middleware('can:a3.manage')->prefix('a3-report/import-schedule-receipt')->name('a3-report.schedule-import.')->group(function () {
         Route::get('/', [A3ReportController::class, 'scheduleReceiptImport'])->name('index');
         Route::get('template', [A3ReportController::class, 'scheduleReceiptImportTemplate'])->name('template');
         Route::post('preview', [A3ReportController::class, 'previewScheduleReceiptImport'])->name('preview');
@@ -157,8 +157,8 @@ Route::middleware('auth')->group(function () {
         Route::get('{batch}/source', [A3ReportController::class, 'scheduleReceiptImportSource'])->whereNumber('batch')->name('source');
     });
     Route::get('a3-report', [A3ReportController::class, 'index'])
-        ->middleware('can:import.view')->name('a3-report.index');
-    Route::middleware('can:import.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {
+        ->middleware('can:a3.view')->name('a3-report.index');
+    Route::middleware('can:a3.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {
         Route::post('material-settings', [A3ReportController::class, 'saveMaterialSettings'])->name('material-settings');
         Route::post('daily-values', [A3ReportController::class, 'saveDailyValue'])->name('daily-values');
         Route::post('holidays', [A3ReportController::class, 'storeHoliday'])->name('holidays.store');
@@ -202,8 +202,10 @@ Route::middleware('auth')->group(function () {
     Route::get('audit-logs', [AuditLogController::class, 'index'])
         ->middleware('can:audit.view')
         ->name('audit.index');
+    Route::resource('users', UserController::class)->only(['index', 'show'])->where(['user' => '[0-9]+'])->middleware('can:users.view');
+    Route::resource('roles', RolePermissionController::class)->only(['index'])->middleware('can:roles.view');
     Route::middleware('can:admin')->group(function () {
-        Route::resource('users', UserController::class)->except('destroy');
-        Route::resource('roles', RolePermissionController::class)->except(['show', 'destroy']);
+        Route::resource('users', UserController::class)->only(['create', 'store', 'edit', 'update']);
+        Route::resource('roles', RolePermissionController::class)->only(['create', 'store', 'edit', 'update']);
     });
 });

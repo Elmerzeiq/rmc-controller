@@ -60,18 +60,18 @@ class BomMasterImportService
                 $field = $map['field'];
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
                 $values[$field] = $field === 'ukuran_material'
-                    ? $this->validator->integer($value, $map['header'], $errors, true)
+                    ? $this->validator->integer($value, $map['header'], $errors, false)
                     : ($field === 'use'
                         ? $this->validator->bomUse($value, $map['header'], $errors, true)
                         : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                            ? $this->validator->number($value, $map['header'], $errors, true, true)
+                            ? $this->validator->number($value, $map['header'], $errors, false, true)
                         : $this->validator->text(
                             is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
                                 ? $row['formatted'][$i] ?? $value
                                 : $value,
                             $map['header'],
                             $errors,
-                            in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true),
+                            true,
                             match ($field) {
                                 'specification' => 1000,
                                 'category' => 100,
@@ -100,24 +100,7 @@ class BomMasterImportService
             $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
             $key = $this->diff->identity('BOM', $values);
             $old = $existing[$key] ?? null;
-            // Older files may omit material details already entered in the master.
-            foreach (['part_name', 'specification', 'ukuran_material', 'price'] as $field) {
-                if (! array_key_exists($field, $values)) {
-                    $values[$field] = $old?->$field;
-                }
-            }
-            // Reimporting an empty size must not replace a previously entered per-row exception.
-            if (($values['ukuran_material'] ?? null) === null
-                && ($values['part_no_old'] ?? null) !== null && $values['part_no_old'] !== ''
-                && $old?->is_active && $old->part_no_old === $values['part_no_old']
-                && $old->ukuran_material !== null) {
-                $values['ukuran_material'] = $old->ukuran_material;
-                $warnings[] = 'UKURAN MATERIAL '.$old->ukuran_material.' dipertahankan dari master BOM.';
-            }
-            // Legacy workbooks without UNIT retain the unit already assigned to this identity.
-            $values['unit'] = array_key_exists('unit', $values)
-                ? ($values['unit'] === null ? null : strtoupper($values['unit']))
-                : $old?->unit;
+            $values['unit'] = isset($values['unit']) ? strtoupper($values['unit']) : null;
             $errors = [...$errors, ...$this->master->unitErrors($values['unit'])];
             $before = $old ? collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all() : null;
             $rows[] = [

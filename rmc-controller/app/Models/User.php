@@ -57,6 +57,10 @@ class User extends Authenticatable
             return false;
         }
 
+        if ($this->hasRole('Admin')) {
+            return true;
+        }
+
         return $this->roles->contains(fn ($role) => $role->permissions->contains('name', $permission));
     }
 

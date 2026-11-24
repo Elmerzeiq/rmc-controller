@@ -17,11 +17,7 @@ class BomRequest extends BaseRequest
     {
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
-            $required = in_array($field, ['part_no_fg_erp', 'part_no_erp', 'source'], true);
-            $presenceRule = 'nullable';
-            if ($required) {
-                $presenceRule = 'required';
-            }
+            $presenceRule = 'required';
             if ($field === 'ukuran_material') {
                 $minimum = 1;
                 $maximum = 4294967295;
@@ -52,9 +48,9 @@ class BomRequest extends BaseRequest
                 ];
             }
         }
-        $rules['category'] = ['nullable', 'string', 'max:100'];
+        $rules['category'] = ['required', 'string', 'max:100'];
         $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
-        $rules['unit'] = ['nullable', 'string', 'max:32', Rule::exists('units', 'code')->where('is_active', true)];
+        $rules['unit'] = ['required', 'string', 'max:32', Rule::exists('units', 'code')->where('is_active', true)];
 
         return $rules;
     }
@@ -76,10 +72,7 @@ class BomRequest extends BaseRequest
             }
         }
         $use = $this->input('use');
-        if ($use === null || $use === '') {
-            $use = '0';
-            $this->merge(['use' => $use]);
-        }
+
         if (is_string($use)) {
             $use = trim($use);
             if (preg_match('/^\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,4})?$/D', $use)) {

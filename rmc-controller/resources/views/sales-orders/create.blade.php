@@ -29,21 +29,21 @@
             <div class="row g-3">
                 @foreach (\App\Services\ExcelHeaderMapper::SO as $label => $field)
                     <div class="col-md-6 col-xl-3">
-                        <x-form.input :name="$field" :label="$label" :value="$order->$field" maxlength="255" :required="in_array($field, ['customer_code', 'customer_name', 'erp_no'], true)" />
+                        <x-form.input :name="$field" :label="$label" :value="$order->$field" maxlength="255" required />
                     </div>
                 @endforeach
             </div>
         </x-card>
         <x-card title="Qty per bulan forecast" class="mb-4">
             <p class="small text-secondary">
-                Pada Tambah/perbarui SO, kosongkan qty yang ingin dipertahankan. Isi 0 untuk qty nol.
-                Tambah bulan dan Revisi SO memerlukan qty seluruh bulan terpilih. Versi sebelumnya tetap tersimpan.
+                Qty yang kosong pada bulan terpilih otomatis disimpan sebagai 0.
+                Saat edit, mengosongkan qty berarti mengganti nilainya menjadi 0. Bulan di luar rentang pilihan tetap tersimpan.
             </p>
             <div class="row g-3">
                 @foreach ($periods as $period)
                     @php $month = $period->month->format('Y-m-d'); @endphp
                     <div class="col-md-6 col-xl-3">
-                        <x-form.input :name="'quantities[' . $month . ']'" :label="$period->month->translatedFormat('F Y')" :value="$quantities[$month] ?? null" inputmode="decimal" placeholder="Belum ada data" />
+                        <x-form.input :name="'quantities[' . $month . ']'" :label="$period->month->translatedFormat('F Y')" :value="$quantities[$month] ?? 0" inputmode="decimal" placeholder="Kosong menjadi 0" />
                     </div>
                 @endforeach
             </div>

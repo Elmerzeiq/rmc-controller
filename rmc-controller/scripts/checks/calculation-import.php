@@ -57,10 +57,10 @@ try {
 
         return new DOMXPath($dom);
     };
-    $ciFields = ['part_no_fg_erp' => 'CI-FG-A', 'part_no_erp' => '000-CI-MAT', 'part_no_old' => '000009',
+    $ciFields = completeBomFixture(['part_no_fg_erp' => 'CI-FG-A', 'part_no_erp' => '000-CI-MAT', 'part_no_old' => '000009',
         'part_name' => 'CI material', 'specification' => "CI 50% steel\nM10", 'source' => 'IMPORT', 'status' => 'MASS',
-        'supplier_raw' => 'CI-SUP-A', 'category' => 'CI BOLT', 'snp' => 25, 'unit' => 'PCS', 'use' => 2, 'price' => '1500.500001'];
-    $saveCiBom = fn ($data) => app(BomManagementService::class)->save($data, app(BomMasterService::class)->revision());
+        'supplier_raw' => 'CI-SUP-A', 'category' => 'CI BOLT', 'snp' => 25, 'unit' => 'PCS', 'use' => 2, 'price' => '1500.500001']);
+    $saveCiBom = fn ($data) => app(BomManagementService::class)->save(completeBomFixture($data), app(BomMasterService::class)->revision());
     $ciBom = $saveCiBom($ciFields);
     $saveCiBom([...$ciFields, 'part_no_fg_erp' => 'CI-FG-B', 'supplier_raw' => 'CI-SUP-B', 'use' => 1]);
     $saveCiBom([...$ciFields, 'supplier_raw' => 'CI-KG', 'unit' => 'KG', 'snp' => 10, 'use' => 1, 'price' => 0]);

@@ -38,7 +38,7 @@
                         'Perencanaan',
                         [
                             ['calculation-import.index', 'import.view', 'globe2', 'Calculation Material'],
-                            ['a3-report.index', 'import.view', 'table', 'A3 Report'],
+                            ['a3-report.index', 'a3.view', 'table', 'A3 Report'],
                         ],
                     ],
                     [
@@ -57,6 +57,7 @@
                 ];
             @endphp
             @foreach ($navigation as [$section, $links])
+                @continue(! collect($links)->contains(fn ($link) => auth()->user()->canAny((array) $link[1])))
                 <div class="nav-section">{{ $section }}</div>
                 @foreach ($links as [$name, $permission, $icon, $label])
                     @canany((array) $permission)
@@ -101,8 +102,9 @@
                     @endcanany
                 @endforeach
             @endforeach
-            @if (auth()->user()->hasRole('Admin'))
+            @canany(['users.view', 'roles.view'])
                 <div class="nav-section">Administrasi</div>
+                @can('users.view')
                 <a
                     class="nav-link {{ request()->routeIs('users.*') ? 'active' : '' }}"
                     href="{{ route('users.index') }}"
@@ -110,6 +112,8 @@
                     <i class="bi bi-people"></i>
                     Pengguna
                 </a>
+                @endcan
+                @can('roles.view')
                 <a
                     class="nav-link {{ request()->routeIs('roles.*') ? 'active' : '' }}"
                     href="{{ route('roles.index') }}"
@@ -117,7 +121,8 @@
                     <i class="bi bi-shield-lock"></i>
                     Role & permission
                 </a>
-            @endif
+                @endcan
+            @endcanany
         </nav>
         <div class="sidebar-bottom">
             <span class="d-inline-block rounded-circle bg-success me-2" style="width: 6px; height: 6px"></span>

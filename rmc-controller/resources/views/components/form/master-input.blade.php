@@ -1,6 +1,6 @@
-@props(['name', 'label', 'options' => [], 'value' => null])
+@props(['name', 'label', 'options' => [], 'value' => null, 'required' => false])
 <div class="mb-3">
-    <label class="form-label" for="{{ $name }}">{{ $label }}</label>
+    <label class="form-label" for="{{ $name }}">{{ $label }} @if ($required)<span class="text-danger">*</span>@endif</label>
     <div class="input-group" data-master-combobox>
         <input
             @class(['form-control', 'is-invalid' => $errors->has($name)])
@@ -13,6 +13,7 @@
             autocomplete="off"
             aria-describedby="{{ $name }}-help"
             data-uppercase
+            @required($required)
         />
         <button
             class="btn btn-outline-secondary dropdown-toggle"

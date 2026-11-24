@@ -166,7 +166,7 @@
                     {{ $grouping['merged_rows'] }} baris dengan qty berbeda dijumlahkan;
                     {{ $grouping['duplicate_rows'] }} baris dengan qty seluruh bulan terpilih yang sama dihitung sekali.</p>
                 <p class="small text-secondary mb-0">Pengelompokan memakai Customer Code, Destination, Erp No, PART NO., dan Model Code.
-                    Sel kosong tetap berbeda dari 0. Hasil ini dipakai oleh Data SO, BOM Conversion, dan Akumulasi Material setelah konfirmasi. Semua baris sumber tetap diarsipkan.</p>
+                    Qty kosong dan angka 0 diperlakukan sama. Hasil ini dipakai oleh Data SO, BOM Conversion, dan Akumulasi Material setelah konfirmasi. Semua baris sumber tetap diarsipkan.</p>
             </div>
             @if ($grouping['groups'])
                 <x-table>
@@ -200,7 +200,7 @@
     @if ($batch->mode === 'upsert')
         <x-alert type="info">
             Hanya SO dan bulan dengan qty yang diisi pada file ini yang ditambah atau diperbarui.
-            SO lain dan bulan yang kosong tetap tersimpan. Qty 0 disimpan sebagai nol.
+            SO lain dan bulan di luar rentang terpilih tetap tersimpan. Qty 0 disimpan sebagai nol.
         </x-alert>
     @endif
     @if (in_array($batch->mode, ['upsert', 'revise'], true))
@@ -349,7 +349,7 @@
                                 <td>
                                     @if ($zeroUse)
                                         0
-                                        <small class="text-secondary d-block">USE kosong dianggap 0</small>
+                                        <small class="text-secondary d-block">USE wajib diisi</small>
                                     @elseif ($autoSize)
                                         @integer($row->normalized_values['ukuran_material'])
                                         <small class="text-secondary d-block">Diisi otomatis</small>

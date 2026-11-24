@@ -33,6 +33,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 // All application data stays in memory; generated workbooks live in a unique temp directory.
 require dirname(__DIR__).'/vendor/autoload.php';
+require_once __DIR__.'/checks/input-fixtures.php';
 $app = require dirname(__DIR__).'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
@@ -97,28 +98,28 @@ try {
     $batch = ImportBatch::create(['user_id' => $admin->id, 'type' => 'BOM', 'mode' => 'manual', 'status' => 'committed',
         'filename' => 'notification-fixture', 'file_hash' => str_repeat('a', 64), 'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now()]);
     foreach (['IMPORT', 'LOCAL'] as $source) {
-        BomMaster::create(['import_batch_id' => $batch->id, 'part_no_fg_erp' => 'FG-1', 'part_no_erp' => 'MAT-1',
-            'source' => $source, 'unit' => 'KG', 'use' => '1', 'snp' => '1', 'is_current' => true, 'is_active' => true]);
+        BomMaster::create(completeBomFixture(['import_batch_id' => $batch->id, 'part_no_fg_erp' => 'FG-1', 'part_no_erp' => 'MAT-1',
+            'source' => $source, 'unit' => 'KG', 'use' => '1', 'snp' => '1', 'is_current' => true, 'is_active' => true]));
     }
     $notifications = app(WorkspaceNotificationService::class);
     $manual = app(SalesOrderManualService::class);
     $master = app(BomMasterService::class);
-    $data = ['revision' => PlanningState::current()->revision, 'mode' => 'upsert', 'base_month' => '2026-11', 'end_month' => '2026-12',
+    $data = completeSoFixture(['revision' => PlanningState::current()->revision, 'mode' => 'upsert', 'base_month' => '2026-11', 'end_month' => '2026-12',
         'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1',
-        'quantities' => ['2026-11-01' => '10', '2026-12-01' => '20']];
-    $manual->validate($data);
+        'quantities' => ['2026-11-01' => '10', '2026-12-01' => '20']]);
+    $manual->validate(completeSoFixture($data));
     $check(DB::table('notifications')->count() === 0, 'Manual preview sends no notification.');
-    $order = $manual->save($data, $master->revision());
+    $order = $manual->save(completeSoFixture($data), $master->revision());
     $check($admin->notifications()->count() === 2 && $viewer->notifications()->count() === 2, 'Manual input sends one notification per changed month to eligible users.');
     $check($denied->notifications()->count() === 0 && $inactive->notifications()->count() === 0, 'Ineligible and inactive users receive nothing.');
     $count = DB::table('notifications')->count();
     $data['revision'] = PlanningState::current()->revision;
-    $order = $manual->save($data, $master->revision());
+    $order = $manual->save(completeSoFixture($data), $master->revision());
     $check(DB::table('notifications')->count() === $count, 'Identical manual save stays quiet despite new batch IDs.');
-    $reject(fn () => $manual->save($data, $master->revision()), 'Stale manual input is rejected.');
+    $reject(fn () => $manual->save(completeSoFixture($data), $master->revision()), 'Stale manual input is rejected.');
     $check(DB::table('notifications')->count() === $count, 'Rejected save leaves no notification.');
     $data = [...$data, 'revision' => PlanningState::current()->revision, 'end_month' => '2026-11', 'quantities' => ['2026-11-01' => '8.123456']];
-    $order = $manual->save($data, $master->revision());
+    $order = $manual->save(completeSoFixture($data), $master->revision());
     $check(DB::table('notifications')->count() === $count + 2, 'Only the changed month is announced.');
     $item = $admin->notifications()->latest()->get()->first(fn ($item) => $item->data['updated'] === 1);
     $check($item !== null && $item->data['month'] === '2026-11-01', 'SO summary identifies changed identities and period.');
@@ -132,8 +133,8 @@ try {
 
     // Exercise the real Excel commit path, including identical import and whole-month revision.
     $imports = app(ImportService::class);
-    $fields = array_fill_keys(array_values(ExcelHeaderMapper::SO), null);
-    $fields = [...$fields, 'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1'];
+    $fields = array_replace(array_fill_keys(array_values(ExcelHeaderMapper::SO), null), completeSoFixture(['erp_no' => 'FG-1']));
+    $fields = completeSoFixture([...$fields, 'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1']);
     $soBook = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Nov-26'], [[...array_values($fields), '8.123456']]);
     $preview = $imports->preview('SO', ['base_month' => '2026-11', 'end_month' => '2026-11', 'mode' => 'upsert', 'reuse_file' => true], $soBook);
     $count = DB::table('notifications')->count();
@@ -255,16 +256,16 @@ try {
     DB::beginTransaction();
     try {
         Carbon::setTestNow(Carbon::parse('2026-11-25 12:01:00', config('app.timezone')));
-        BomMaster::create(['import_batch_id' => $batch->id, 'part_no_fg_erp' => '000-FG-2', 'part_no_erp' => 'MAT-2',
-            'source' => 'IMPORT', 'unit' => 'KG', 'use' => '1', 'is_current' => true, 'is_active' => true]);
+        BomMaster::create(completeBomFixture(['import_batch_id' => $batch->id, 'part_no_fg_erp' => '000-FG-2', 'part_no_erp' => 'MAT-2',
+            'source' => 'IMPORT', 'unit' => 'KG', 'use' => '1', 'is_current' => true, 'is_active' => true]));
         $marchData = [...$data, 'base_month' => '2027-03', 'end_month' => '2027-03', 'mode' => 'upsert'];
         foreach (['T-1' => '10', 'T-2' => '20', 'T-3' => '7', 'T-REMOVE' => '0'] as $customer => $quantity) {
-            $manual->save([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => $customer,
-                'erp_no' => $customer === 'T-REMOVE' ? '000-FG-2' : 'FG-1', 'quantities' => ['2027-03-01' => $quantity]], $master->revision());
+            $manual->save(completeSoFixture([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => $customer,
+                'erp_no' => $customer === 'T-REMOVE' ? '000-FG-2' : 'FG-1', 'quantities' => ['2027-03-01' => $quantity]]), $master->revision());
         }
         $revisionRows = [];
         foreach (['T-1' => '11.000001', 'T-2' => '18.999999', 'T-3' => '7', 'T-NEW' => '0'] as $customer => $quantity) {
-            $row = [...$fields, 'customer_code' => $customer, 'erp_no' => $customer === 'T-NEW' ? '000-FG-2' : 'FG-1'];
+            $row = completeSoFixture([...$fields, 'customer_code' => $customer, 'erp_no' => $customer === 'T-NEW' ? '000-FG-2' : 'FG-1']);
             $revisionRows[] = [...array_values($row), $quantity];
         }
         $file = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Mar-27'], $revisionRows);
@@ -286,8 +287,8 @@ try {
         $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1,000001') &&
             str_contains($page->getContent(), '-1,000001') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
         $storedChanges = $event->data['changes'];
-        $manual->save([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => 'T-1',
-            'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000001']], $master->revision());
+        $manual->save(completeSoFixture([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => 'T-1',
+            'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000001']]), $master->revision());
         $metadata = $admin->notifications()->get()->first(fn ($n) => collect($n->data['changes'] ?? [])->contains(fn ($c) => ($c['changed_fields'] ?? []) === ['Customer Name']));
         $check($metadata !== null && $metadata->data['changes'][0]['difference'] === '0.000000', 'Metadata-only revision explains changed columns with zero qty difference.');
         $check($event->fresh()->data['changes'] === $storedChanges, 'Later SO edits do not rewrite stored historical differences.');

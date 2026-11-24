@@ -4,7 +4,7 @@ Menu Master data menyediakan empat master terpisah, masing-masing dengan pencari
 
 Admin/Staff dengan izin master.manage dapat menambah/mengedit; pengguna dengan master.view dapat membaca. Hapus hanya untuk Admin aktif dan memerlukan konfirmasi. Semua perubahan dicatat di audit dan memakai lock master serta transaksi.
 
-Pada tambah/edit BOM, DIV, CUSTOMER, SUPPLIER, dan STATUS dapat diketik atau dipilih melalui tombol Pilih seperti CATEGORY. Field tetap opsional. Nama baru masuk master hanya ketika BOM disimpan atau import dikonfirmasi, termasuk import Excel; preview tidak menambah master. Nama yang sudah terdaftar dipakai ulang. Kegagalan simpan membatalkan seluruh pembuatan master, audit, dan BOM.
+Pada tambah/edit BOM, DIV, CUSTOMER, SUPPLIER, dan STATUS dapat diketik atau dipilih melalui tombol Pilih seperti CATEGORY. Keempat field wajib diisi pada form maupun import Excel. Nama baru masuk master hanya ketika BOM disimpan atau import dikonfirmasi, termasuk import Excel; preview tidak menambah master. Nama yang sudah terdaftar dipakai ulang. Kegagalan simpan membatalkan seluruh pembuatan master, audit, dan BOM.
 
 Jalankan php artisan migrate untuk menambahkan tabel. Migration memasukkan nama yang sudah ada pada BOM sebagai pilihan awal tanpa mengubah baris atau riwayat BOM. Rollback hanya menghapus empat tabel master tersebut.
 

@@ -22,6 +22,11 @@
                         maxlength="100"
                         :readonly="$role->is_system"
                     />
+                    @if ($role->is_system)
+                        @foreach ($role->permissions as $permission)
+                            <input type="hidden" name="permissions[]" value="{{ $permission->id }}" />
+                        @endforeach
+                    @endif
                     <div class="form-label mb-3">Permission</div>
                     <div class="row">
                         @foreach ($permissions as $permission)
@@ -33,7 +38,8 @@
                                         id="permission_{{ $permission->id }}"
                                         name="permissions[]"
                                         value="{{ $permission->id }}"
-                                        @checked(in_array( $permission->id, old('permissions', $role->exists ? $role->permissions->pluck('id')->all() : []) ))
+                                        @checked(in_array($permission->id, $role->is_system ? $role->permissions->pluck('id')->all() : old('permissions', $role->exists ? $role->permissions->pluck('id')->all() : [])))
+                                        @disabled($role->is_system)
                                     />
                                     <label class="form-check-label small" for="permission_{{ $permission->id }}">
                                         {{ $permission->label }}
@@ -43,8 +49,8 @@
                         @endforeach
                     </div>
                     <div class="panel-note mb-4">
-                        Admin harus mempertahankan seluruh izin. Nama role sistem tidak dapat diubah. Berikan izin lihat
-                        yang sesuai saat mengaktifkan izin kelola.
+                        Profil Admin, Warehouse, dan Viewer ditetapkan sistem. Nama dan permission role sistem tidak dapat diubah.
+                        Role tambahan dapat memakai permission yang disesuaikan.
                     </div>
                     <button class="btn btn-primary" type="submit">Simpan role</button>
                     <a class="btn btn-light" href="{{ route('roles.index') }}">Batal</a>
