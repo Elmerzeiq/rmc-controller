@@ -28,21 +28,9 @@
             ['type' => 'actual_stock', 'label' => 'On Hand Stock'],
         ];
     @endphp
-    <x-page-header section="Perencanaan material" title="A3 Report" subtitle="Kontrol harian material LOCAL dan IMPORT berdasarkan BOM aktif dan Calculation Material.">
-        @can('a3.manage')
-            <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
-                <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
-            </a>
-            <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
-                <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Schedule Receipt
-            </a>
-            @if ($data)
-                <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#a3HolidayModal">
-                    <i class="bi bi-calendar-plus" aria-hidden="true"></i>Tambah hari libur
-                </button>
-            @endif
-        @endcan
-    </x-page-header>
+    @can('a3.manage')
+        
+    @endcan
     <div class="card mb-4">
         <form method="GET" action="{{ route('a3-report.index') }}" class="filter-bar border-0">
             @if ($columnFilters)
@@ -72,6 +60,19 @@
             <button class="btn btn-primary" type="submit" @disabled($periods->isEmpty())>
                 <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
             </button>
+            <div class="d-flex gap-2 flex wrap ms-auto">
+            <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
+                <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
+            </a>
+            <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
+                <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Schedule Receipt
+            </a>
+            @if ($data)
+                <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#a3HolidayModal">
+                    <i class="bi bi-calendar-plus" aria-hidden="true"></i>Tambah hari libur
+                </button>
+            @endif
+        </div>
         </form>
     </div>
     <script>
@@ -92,11 +93,7 @@
     @if (! $period)
         <x-alert type="info">Belum ada bulan forecast. Tambahkan atau impor data SO terlebih dahulu melalui Calculation Material.</x-alert>
     @else
-        <div class="d-flex flex-wrap gap-3 align-items-center mb-3 a3-legend">
-            <span><i class="a3-day-legend-swatch a3-day-legend-working" aria-hidden="true"></i>Biru: hari kerja</span>
-            <span><i class="a3-day-legend-swatch a3-day-legend-holiday" aria-hidden="true"></i>Merah: akhir pekan / libur custom</span>
-            <span class="text-secondary">Tanggal merah tidak dapat diinput. Hari libur nasional dapat ditambahkan sebagai hari libur custom.</span>
-        </div>
+        
 
         @foreach ($reports as $monthData)
         <div data-a3-holidays-month="{{ $monthData['period']->month->format('Y-m') }}">
