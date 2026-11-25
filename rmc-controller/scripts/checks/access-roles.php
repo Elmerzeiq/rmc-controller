@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\Route;
 
             return new DOMXPath($document);
         };
+        $managementControls = '//a[contains(@href,"/a3-report/import-out") or contains(@href,"/a3-report/import-schedule-receipt")] | //button[@data-bs-target="#a3HolidayModal"]';
         $check(Role::where('is_system', true)->orderBy('name')->pluck('name')->all() === ['Admin', 'Viewer', 'Warehouse'],
             'The three built-in profiles are Admin, Warehouse and Viewer.');
         foreach (['Admin', 'Warehouse', 'Viewer'] as $name) {
@@ -86,8 +87,10 @@ use Illuminate\Support\Facades\Route;
             'Warehouse home redirects to A3 instead of a forbidden dashboard.');
         $page = $http('GET', '/a3-report', ['date_from' => '2088-01-01', 'date_to' => '2088-01-31']);
         $check($page->getStatusCode() === 200 && $dom($page)->query('//a[contains(@class,"nav-link")]')->length === 1
-            && $dom($page)->query('//a[contains(@class,"nav-link") and normalize-space(.)="A3 Report"]')->length === 1,
-            'Warehouse navigation exposes only A3 Report.');
+            && $dom($page)->query('//a[contains(@class,"nav-link") and normalize-space(.)="A3 Report"]')->length === 1
+            && $dom($page)->query($managementControls)->length === 3
+            && $dom($page)->query('//*[@id="a3HolidayModal"]')->length === 1,
+            'Warehouse navigation exposes only A3 Report and all three A3 management controls remain available.');
         foreach (array_slice($readPages, 1) as $url) {
             $check($http('GET', $url)->getStatusCode() === 403, 'Warehouse cannot read another module: '.$url);
         }
@@ -131,7 +134,9 @@ use Illuminate\Support\Facades\Route;
             $check($response->getStatusCode() === 200, 'Viewer can read '.$url.'.');
         }
         $page = $http('GET', '/a3-report', ['date_from' => '2088-01-01', 'date_to' => '2088-01-31']);
-        $check($page->getStatusCode() === 200 && $dom($page)->query('//*[@data-action] | //form[contains(@action,"a3-report") and @method="POST"]')->length === 0,
+        $check($page->getStatusCode() === 200 && $dom($page)->query('//*[@data-action] | //form[contains(@action,"a3-report") and @method="POST"]')->length === 0
+            && $dom($page)->query($managementControls)->length === 0
+            && $dom($page)->query('//*[@id="a3HolidayModal"]')->length === 0,
             'Viewer sees A3 values without editing controls.');
         foreach ($writePages as $url) {
             $check($http('GET', $url)->getStatusCode() === 403, 'Viewer cannot open a write form: '.$url);
@@ -150,6 +155,10 @@ use Illuminate\Support\Facades\Route;
             'Viewer cannot delete a BOM through a direct request.');
 
         auth()->guard('web')->setUser($admin->fresh());
+        $page = $http('GET', '/a3-report', ['date_from' => '2088-01-01', 'date_to' => '2088-01-31']);
+        $check($page->getStatusCode() === 200 && $dom($page)->query($managementControls)->length === 3
+            && $dom($page)->query('//*[@id="a3HolidayModal"]')->length === 1,
+            'Admin retains both import links and the working holiday modal on A3 Report.');
         foreach (['/users/create', '/roles/create', '/a3-report/import-out', '/a3-report/import-schedule-receipt'] as $url) {
             $check($http('GET', $url)->getStatusCode() === 200, 'Admin retains access to '.$url.'.');
         }

@@ -410,6 +410,7 @@ class A3ReportService
                     ]);
                 }
                 $line->beginning_stock = $this->decimal($data['beginning_stock']);
+                $this->assertNonNegativeActualStock($line, 'beginning_stock');
             }
             if ($line->minimum_stock !== null && $line->maximum_stock !== null &&
                 bccomp($line->minimum_stock, $line->maximum_stock, self::SCALE) > 0) {
@@ -421,7 +422,7 @@ class A3ReportService
             $report->increment('revision');
             $this->audit->record('a3.material.settings', $line, $before, $line->fresh()->toArray());
             if (array_key_exists('beginning_stock', $data)) {
-                $this->refreshFutureBeginnings($line);
+                $this->refreshFutureBeginnings($line, 'beginning_stock');
             }
             app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
@@ -471,7 +472,7 @@ class A3ReportService
         return ! $date->isWeekend() && ! A3Holiday::whereDate('date', $date->format('Y-m-d'))->exists();
     }
 
-    private function assertNonNegativeActualStock(A3ReportLine $line): void
+    private function assertNonNegativeActualStock(A3ReportLine $line, string $field = 'quantity'): void
     {
         $month = CarbonImmutable::parse($line->report->month);
         $days = $this->actualAmounts(
@@ -480,18 +481,23 @@ class A3ReportService
             $month->endOfMonth()->format('Y-m-d'),
         );
         $stock = $line->beginning_stock ?? '0';
+        if (bccomp($stock, '0', self::SCALE) < 0) {
+            throw ValidationException::withMessages([
+                $field => 'Perubahan membuat actual stock negatif pada '.$month->format('Y-m-d').'.',
+            ]);
+        }
         foreach ($days as $date => $amounts) {
             $stock = bcadd($stock, $amounts['actual_receipt'] ?? '0', self::SCALE);
             $stock = bcsub($stock, $amounts['actual_out'] ?? '0', self::SCALE);
             if (bccomp($stock, '0', self::SCALE) < 0) {
                 throw ValidationException::withMessages([
-                    'quantity' => 'Transaksi membuat actual stock negatif pada '.$date.'.',
+                    $field => 'Perubahan membuat actual stock negatif pada '.$date.'.',
                 ]);
             }
         }
     }
 
-    private function refreshFutureBeginnings(A3ReportLine $line): void
+    private function refreshFutureBeginnings(A3ReportLine $line, string $field = 'quantity'): void
     {
         $month = CarbonImmutable::parse($line->report->month)->format('Y-m-d');
         $futureLines = A3ReportLine::query()->where('material_key', $line->material_key)
@@ -504,6 +510,7 @@ class A3ReportService
             }
             $before = $futureLine->toArray();
             $futureLine->beginning_stock = $previous['quantity'];
+            $this->assertNonNegativeActualStock($futureLine, $field);
             $futureLine->save();
             $futureLine->report->increment('revision');
             $this->audit->record(

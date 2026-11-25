@@ -230,6 +230,104 @@ try {
         'quantity' => '1',
     ]), 'Stale A3 revisions cannot overwrite a report.');
 
+    (function () use ($service, $jan, $feb, $key, $check) {
+        DB::beginTransaction();
+        try {
+            $january = A3Report::whereDate('month', $jan->month)->firstOrFail();
+            $february = A3Report::whereDate('month', $feb->month)->firstOrFail();
+            $revision = fn (A3Report $report) => [
+                'revision' => $report->fresh()->revision,
+                'planning_revision' => PlanningState::current()->revision,
+                'line_id' => $report->lines()->where('material_key', $key)->firstOrFail()->id,
+            ];
+            $beginning = fn (string $quantity) => $service->saveMaterialSettings($january, [
+                ...$revision($january), 'beginning_stock' => $quantity,
+            ]);
+            $daily = fn (A3Report $report, string $date, string $type, string $quantity) => $service->saveDailyValue($report, [...$revision($report),
+                'date' => $date, 'type' => $type, 'quantity' => $quantity]);
+            $stock = fn (A3Report $report, string $date) => $report->lines()->where('material_key', $key)->firstOrFail()->actualStockAt($date);
+            $snapshot = fn () => collect(['a3_reports', 'a3_report_lines', 'a3_daily_values', 'audit_logs', 'planning_state'])
+                ->mapWithKeys(fn ($table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()])->all();
+            $rejectChange = function (callable $action, string $field, string $date) use ($check, $snapshot) {
+                $before = $snapshot();
+                try {
+                    $action();
+                } catch (ValidationException $exception) {
+                    $check(isset($exception->errors()[$field]) &&
+                        str_contains(implode(' ', $exception->errors()[$field]), $date),
+                        'Negative stock identifies the submitted field and the affected date '.$date.'.');
+                    $check($snapshot() === $before,
+                        'Rejected stock changes preserve every daily value, beginning, report revision, planning revision and audit entry.');
+
+                    return;
+                }
+                throw new RuntimeException('A change creating negative actual stock on '.$date.' was accepted.');
+            };
+            $isolated = function (callable $scenario) {
+                DB::beginTransaction();
+                try {
+                    $scenario();
+                } finally {
+                    DB::rollBack();
+                }
+            };
+
+            $beginning('100');
+            $daily($january, '2027-01-04', 'actual_receipt', '0');
+            $daily($january, '2027-01-05', 'actual_out', '0');
+
+            $isolated(function () use ($january, $daily, $beginning, $rejectChange) {
+                $daily($january, '2027-01-04', 'actual_receipt', '50');
+                $daily($january, '2027-01-05', 'actual_out', '120');
+                $daily($january, '2027-01-07', 'actual_receipt', '100');
+                // The final balance would stay positive, but January 5 would be negative.
+                $rejectChange(fn () => $beginning('50'), 'beginning_stock', '2027-01-05');
+            });
+
+            $isolated(function () use ($january, $february, $daily, $rejectChange) {
+                $daily($february, '2027-02-01', 'actual_out', '80');
+                $daily($february, '2027-02-02', 'actual_receipt', '80');
+                // February recovers later; its first day's deficit must still reject the January edit.
+                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_out', '30'),
+                    'quantity', '2027-02-01');
+            });
+
+            $isolated(function () use ($january, $february, $daily, $rejectChange) {
+                $daily($january, '2027-01-04', 'actual_receipt', '50');
+                $daily($february, '2027-02-01', 'actual_out', '130');
+                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_receipt', '0'),
+                    'quantity', '2027-02-01');
+            });
+
+            $isolated(function () use ($service, $january, $february, $daily, $rejectChange) {
+                $daily($february, '2027-02-01', 'actual_out', '10');
+                $marchPeriod = PlanningPeriod::create(['month' => '2027-03-01']);
+                $march = $service->report($marchPeriod)['report'];
+                $daily($march, '2027-03-01', 'actual_out', '80');
+                // February can be updated safely; a failure in March must roll February back too.
+                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_out', '30'),
+                    'quantity', '2027-03-01');
+            });
+
+            $isolated(function () use ($february, $daily, $beginning, $rejectChange) {
+                $daily($february, '2027-02-01', 'actual_out', '80');
+                $rejectChange(fn () => $beginning('70'), 'beginning_stock', '2027-02-01');
+            });
+
+            $isolated(function () use ($january, $february, $daily, $stock, $check, $rejectChange) {
+                $daily($february, '2027-02-01', 'actual_out', '80');
+                $daily($january, '2027-01-04', 'actual_out', '20');
+                $check($stock($january, '2027-01-31') === '80.000000' &&
+                    $stock($february, '2027-02-28') === '0.000000',
+                    'Valid backdated changes roll forward and an exact zero balance remains allowed.');
+                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_out', '20.000001'),
+                    'quantity', '2027-02-01');
+            });
+        } finally {
+            DB::rollBack();
+        }
+    })();
+
     app(RolePermissionSeeder::class)->run();
     $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
     $user = $user->fresh();
