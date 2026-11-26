@@ -389,19 +389,32 @@ if (notificationBell) {
                 const button = node('button', `notification-item${item.read ? '' : ' notification-unread'}`);
                 button.type = 'submit';
                 const title = node('span', 'd-flex align-items-center gap-2');
-                const icon = node('i', item.kind === 'a3.minimum' ? 'bi bi-exclamation-triangle text-danger' : 'bi bi-file-earmark-text text-primary');
+                const icon = node('i', item.kind === 'a3.minimum'
+                    ? 'bi bi-exclamation-triangle text-danger'
+                    : (item.kind.startsWith('a3.') ? 'bi bi-box-seam text-primary' : 'bi bi-file-earmark-text text-primary'));
                 icon.setAttribute('aria-hidden', 'true');
                 title.append(icon, node('strong', 'small', item.title));
                 if (!item.read) title.append(node('span', 'badge bg-primary', 'Baru'));
                 button.append(title, node('span', 'notification-message', item.message));
                 for (const change of item.changes ?? []) {
                     const detail = node('span', 'notification-so-preview');
-                    detail.append(node('strong', 'd-block', `ERP No ${change.erp_no} - ${change.status}`));
-                    detail.append(node('span', 'd-block text-secondary', change.context));
-                    detail.append(node('span', 'd-block', `Qty ${change.quantity_before} \u2192 ${change.quantity_after}`));
-                    const tone = change.direction < 0 ? 'text-danger' : change.direction > 0 ? 'text-success' : 'text-secondary';
-                    detail.append(node('strong', `d-block ${tone}`, `Selisih ${change.difference}`));
-                    if (change.changed_fields) detail.append(node('span', 'd-block text-secondary', `Data berubah: ${change.changed_fields}`));
+                    if (item.kind === 'a3.changed') {
+                        const material = [change.part_no_erp, change.source, change.unit].filter(Boolean).join(' · ');
+                        detail.append(node('strong', 'd-block', material || change.field));
+                        detail.append(node('span', 'd-block text-secondary', `${change.field}${change.date ? ` · ${change.date}` : ''}`));
+                        detail.append(node('span', 'd-block', `Nilai ${change.before} \u2192 ${change.after}`));
+                        if (change.quantity_change) {
+                            const tone = change.direction < 0 ? 'text-danger' : change.direction > 0 ? 'text-success' : 'text-secondary';
+                            detail.append(node('strong', `d-block ${tone}`, `Selisih ${change.difference}`));
+                        }
+                    } else {
+                        detail.append(node('strong', 'd-block', `ERP No ${change.erp_no} - ${change.status}`));
+                        detail.append(node('span', 'd-block text-secondary', change.context));
+                        detail.append(node('span', 'd-block', `Qty ${change.quantity_before} \u2192 ${change.quantity_after}`));
+                        const tone = change.direction < 0 ? 'text-danger' : change.direction > 0 ? 'text-success' : 'text-secondary';
+                        detail.append(node('strong', `d-block ${tone}`, `Selisih ${change.difference}`));
+                        if (change.changed_fields) detail.append(node('span', 'd-block text-secondary', `Data berubah: ${change.changed_fields}`));
+                    }
                     button.append(detail);
                 }
                 const remaining = (item.changes_count ?? 0) - (item.changes?.length ?? 0);

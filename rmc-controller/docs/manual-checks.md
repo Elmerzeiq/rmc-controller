@@ -1,3 +1,48 @@
+# Lanjutan pengujian skenario - 26 November 2026
+
+Pengujian dijalankan pada commit `0f7d7e4` menggunakan PHP 8.3.33, tanggal 26 November 2026 (Asia/Jakarta). Seluruh skrip berikut selesai dengan exit code 0.
+
+| Perintah | Hasil aktual |
+| --- | --- |
+| `php scripts/check-bom-master.php` | 1.399 pemeriksaan lulus |
+| `php scripts/check-a3-report.php` | 84 pemeriksaan lulus |
+| `php scripts/check-notifications.php` | 69 pemeriksaan lulus |
+| `php scripts/check-admin-seeder.php` | 24 pemeriksaan lulus |
+| Syntax PHP pada app, bootstrap, config, database, routes, scripts, dan artisan | 168 file valid; 0 gagal |
+| Syntax hasil kompilasi Blade yang tersedia setelah pengujian | 122 file valid; 0 gagal |
+
+Total: **1.576 pemeriksaan integrasi lulus; tidak ada skrip yang gagal**.
+
+Cakupan skenario yang dijalankan:
+
+- SO/BOM: migration dan rollback, import/manual/revisi, validasi wajib, preview lama, transaksi, export, kategori, referensi master, Unit, Calculation Material, serta akses Admin/Warehouse/Viewer.
+- Master Unit: normalisasi kode, duplikasi, validasi, CRUD sesuai izin, relasi UNIT pada BOM, perlindungan unit yang dipakai, dan header UNIT pada import/export.
+- Fixture 500 material: proyeksi dihitung untuk 20 baris pada halaman dan 1 baris setelah filter; SO dibaca sekali lintas chunk BOM Conversion. Ini pemeriksaan pola pemrosesan, bukan benchmark waktu atau kapasitas maksimum.
+- A3: saldo harian dan rollover lintas bulan; perubahan mundur ditolak bila membuat saldo negatif pada hari mana pun di bulan berjalan atau berikutnya, termasuk saat saldo akhir kembali positif. Penolakan mempertahankan nilai harian, stok awal, revision, dan audit. Saldo tepat nol diterima, sedangkan kelebihan pengeluaran 0,000001 ditolak.
+- A3 lintas bulan/tahun: rentang terbalik dan bulan forecast yang hilang ditolak, tanggal 29 Februari ditampilkan, serta material yang baru muncul di bulan berikutnya tetap selaras. Pengujian SO/BOM juga menjalankan impor Actual Out dan Schedule Receipt.
+- Notifikasi: pemicu SO/BOM/A3, akses pengguna, feed/riwayat, baca/hapus, serta pencegahan muncul kembali alert aktif setelah penghapusan.
+- Admin awal: instalasi dengan seed, login, password hash, validasi konfigurasi, serta seed ulang yang mempertahankan akun, password, dan status aktif/nonaktif.
+
+## Rencana UAT: Adjustment STO sebagai basis PO
+
+Skenario ini merupakan kebutuhan verifikasi berikutnya dan **belum dinyatakan terimplementasi atau teruji**:
+
+- Input Adjustment STO di A3 harus menyimpan tanggal dan alasan, tercatat pada audit, serta menghasilkan ON HAND terkoreksi.
+- Setelah bulan ditutup, Calculation Material menggunakan ON HAND A3 terkoreksi sebagai stok awal untuk menghitung ulang PO periode berikutnya. Tampilkan penanda **Basis Stok: Proyeksi/Aktual STO** agar basis yang dipakai jelas.
+- Verifikasi rumus PO: kebutuhan = (Target Level × USE bulan berikutnya) + USE bulan berjalan − ON HAND terkoreksi; Plan PO dibulatkan ke atas sesuai SNP.
+- Verifikasi estimasi stok end = ON HAND terkoreksi + Plan PO − USE bulan berjalan; Level Stock = estimasi stok end ÷ USE bulan berikutnya; Level Aktual = ON HAND A3 ÷ USE bulan berikutnya.
+- Uji perubahan adjustment bertanggal, saldo terkoreksi, audit, dan hasil PO; pastikan periode yang masih terbuka tetap memakai proyeksi.
+
+Data sintetis memakai SQLite `:memory:`; workbook uji memakai direktori sementara. Database operasional tidak dipakai oleh skrip pengujian. Named lock MySQL diganti callback dalam pengujian ini. Browser interaktif, workbook produksi, dan konkurensi MySQL belum diverifikasi pada sesi ini.
+
+## Verifikasi notifikasi perubahan A3 - 26 November 2026
+
+- `php scripts/check-notifications.php`: **92 pemeriksaan lulus**, mencakup pembuatan dan perubahan report A3, pengaturan material, nilai harian, import Actual Out/Schedule Receipt, hari libur, rollover stok, detail PART NO ERP dan qty sebelum/sesudah/selisih pada feed dan riwayat, penerima berizin A3 (termasuk role Warehouse), tautan ke report, perubahan identik, dan rollback transaksi.
+- `php scripts/check-a3-report.php`: **84 pemeriksaan lulus**; `php scripts/check-bom-master.php`: **1.399 pemeriksaan lulus**.
+- Pint memvalidasi format PHP, `php artisan view:cache` berhasil dan cache view dibersihkan, serta `npm.cmd run build` berhasil menerbitkan aset lokal.
+
+---
+
 # Calculation Import dengan migration pada database aplikasi - 6 November 2026
 
 - Calculation Import memakai migration standar `database/migrations/2026_11_06_000001_create_import_calculation_inputs.php`, dijalankan lewat `php artisan migrate`.

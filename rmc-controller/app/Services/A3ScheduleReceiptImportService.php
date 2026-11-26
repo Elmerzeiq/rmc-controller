@@ -297,6 +297,7 @@ class A3ScheduleReceiptImportService
             }
 
             $changedReports = [];
+            $notificationChanges = [];
             foreach ($entries as $entry) {
                 $line = $lines->get($entry['material_key']);
                 if (! $materials->has($entry['material_key']) || ! $line ||
@@ -337,6 +338,19 @@ class A3ScheduleReceiptImportService
                         $changedReports[$beforeReportId] = true;
                     }
                     $changedReports[$line->a3_report_id] = true;
+                    $change = WorkspaceNotification::a3Change([
+                        'part_no_erp' => $line->part_no_erp,
+                        'source' => $entry['source'],
+                        'unit' => $line->unit,
+                        'date' => $date,
+                        'field' => 'Schedule Receipt',
+                        'before' => $before['quantity'] ?? '0.000000',
+                        'after' => $entry['quantity'],
+                    ]);
+                    $notificationChanges[$line->a3_report_id][] = $change;
+                    if ($beforeReportId !== null && $beforeReportId !== $line->a3_report_id) {
+                        $notificationChanges[$beforeReportId][] = $change;
+                    }
                     $this->audit->record('a3.daily.schedule_receipt', $value, $before, $value->fresh()->toArray());
                 }
             }
@@ -347,6 +361,13 @@ class A3ScheduleReceiptImportService
             $this->audit->record('a3.schedule_receipt_import.commit', $batch, null, [
                 'date' => $date, 'rows' => count($entries),
             ]);
+            foreach (A3Report::whereIn('id', array_keys($changedReports))->get() as $changedReport) {
+                app(WorkspaceNotificationService::class)->a3Changed(
+                    $changedReport,
+                    'import Schedule Receipt tanggal '.$date,
+                    $notificationChanges[$changedReport->id] ?? [],
+                );
+            }
 
             return $batch->fresh();
         }));

@@ -46,7 +46,7 @@ Route::middleware('guest')->group(function () {
 });
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
-    Route::middleware('can:import.view')->prefix('notifications')->name('notifications.')->group(function () {
+    Route::middleware('can:notifications.view')->prefix('notifications')->name('notifications.')->group(function () {
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::get('/feed', [NotificationController::class, 'feed'])->name('feed');
         Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');

@@ -48,6 +48,37 @@ class WorkspaceNotification extends Notification
         ];
     }
 
+    public static function a3Change(array $change): array
+    {
+        $before = $change['before'] ?? null;
+        $after = $change['after'] ?? null;
+        $change['difference'] = ! in_array($change['field'] ?? '', ['alamat material', 'Hari libur'], true) &&
+            is_numeric($before) && is_numeric($after)
+            ? bcsub((string) $after, (string) $before, 6)
+            : null;
+
+        return $change;
+    }
+
+    public static function a3ChangeDetails(array $change): array
+    {
+        $difference = $change['difference'] ?? null;
+        $quantityChange = $difference !== null;
+
+        return [
+            'part_no_erp' => $change['part_no_erp'] ?? null,
+            'source' => $change['source'] ?? null,
+            'unit' => $change['unit'] ?? null,
+            'date' => $change['date'] ?? null,
+            'field' => $change['field'] ?? 'Data A3',
+            'before' => $quantityChange ? self::formatQuantity((string) $change['before']) : ($change['before'] ?? '—'),
+            'after' => $quantityChange ? self::formatQuantity((string) $change['after']) : ($change['after'] ?? '—'),
+            'difference' => $quantityChange ? self::formatQuantity((string) $difference, true) : null,
+            'direction' => $quantityChange ? bccomp((string) $difference, '0', 6) : 0,
+            'quantity_change' => $quantityChange,
+        ];
+    }
+
     public function __construct(private array $data) {}
 
     public function via(object $notifiable): array

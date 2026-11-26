@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\A3Report;
 use App\Models\A3ReportLine;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
@@ -52,6 +53,20 @@ class WorkspaceNotificationService
                 'added' => $added, 'updated' => $updated, 'removed' => $removed, 'changes' => $changes,
             ]);
         }
+    }
+
+    public function a3Changed(A3Report $report, string $action, array $changes = []): void
+    {
+        $month = $report->month->translatedFormat('F Y');
+        $actor = auth()->user()?->name ?? 'Sistem';
+        $this->send([
+            'kind' => 'a3.changed',
+            'title' => 'A3 Report '.$month.' berubah',
+            'message' => $actor.' memperbarui data A3: '.$action.'.',
+            'report_id' => $report->id,
+            'month' => $report->month->format('Y-m-d'),
+            'changes' => array_values($changes),
+        ], 'a3.view');
     }
 
     private function soChanges(array $before, array $after): array
@@ -168,10 +183,10 @@ class WorkspaceNotificationService
         return $whole.($fraction === '' ? '' : ','.$fraction);
     }
 
-    private function send(array $data): void
+    private function send(array $data, string $permission = 'import.view'): void
     {
         User::where('is_active', true)
-            ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', 'import.view'))
+            ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', $permission))
             ->orderBy('id')->chunkById(100, function ($users) use ($data) {
                 foreach ($users as $user) {
                     $user->notify(new WorkspaceNotification($data));

@@ -27,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
         foreach (array_keys(Permission::LABELS) as $permission) {
             Gate::define($permission, fn ($user) => $user->hasPermission($permission));
         }
+        Gate::define('notifications.view', fn ($user) => $user->hasPermission('import.view') || $user->hasPermission('a3.view'));
         Gate::define('admin', fn ($user) => $user->is_active && $user->hasRole('Admin'));
         Blade::directive(
             'integer',

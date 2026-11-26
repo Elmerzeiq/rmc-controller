@@ -27,7 +27,7 @@ class A3ReportService
         $sourceRows = $this->calculations->rows($period, null, null, $source);
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
-        [$report, $previousKeys] = DB::transaction(function () use ($sourceRows, $monthDate) {
+        [$report, $previousKeys, $reportChanged, $created, $notificationChanges] = DB::transaction(function () use ($sourceRows, $monthDate) {
             $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
             $before = $report?->toArray();
             $changed = false;
@@ -41,6 +41,7 @@ class A3ReportService
             }
 
             $existingLines = $report->lines()->get()->keyBy('material_key');
+            $notificationChanges = [];
             $latestMonths = DB::table('a3_report_lines as history')
                 ->join('a3_reports as history_report', 'history_report.id', '=', 'history.a3_report_id')
                 ->whereIn('history.material_key', $sourceRows->pluck('material_key'))
@@ -60,6 +61,7 @@ class A3ReportService
                 $previousLine = $previousLines->get($source['material_key']);
                 $isNew = ! $line;
                 $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
+                $beforeLine = $line->getAttributes();
                 $line->a3_report_id = $report->id;
                 $line->fill($this->sourceAttributes($source));
                 if ($isNew) {
@@ -74,6 +76,25 @@ class A3ReportService
                     $line->beginning_stock = $this->stockAtEnd($previousLine);
                 }
                 if ($isNew || $line->isDirty()) {
+                    $dirtyFields = array_keys($line->getDirty());
+                    foreach ([
+                        'forecast_usage' => 'Forecast USE',
+                        'beginning_stock' => 'Stok awal',
+                        'plan_production' => 'Jumlah FG',
+                        'snp' => 'SNP',
+                    ] as $field => $label) {
+                        if (in_array($field, $dirtyFields, true)) {
+                            $notificationChanges[] = WorkspaceNotification::a3Change([
+                                'part_no_erp' => $line->part_no_erp,
+                                'source' => $source['source'],
+                                'unit' => $line->unit,
+                                'date' => $monthDate,
+                                'field' => $label,
+                                'before' => $beforeLine[$field] ?? null,
+                                'after' => $line->{$field},
+                            ]);
+                        }
+                    }
                     $line->save();
                     $changed = true;
                 }
@@ -89,8 +110,15 @@ class A3ReportService
                 }
             }
 
-            return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true)];
+            return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true), $changed, $before === null, $notificationChanges];
         }, 3);
+        if ($reportChanged) {
+            app(WorkspaceNotificationService::class)->a3Changed(
+                $report,
+                $created ? 'laporan bulan dibuat' : 'data laporan disegarkan dari BOM/forecast',
+                $notificationChanges,
+            );
+        }
 
         $calendar = $this->calendarDates($month);
         $lines = $report->lines()->with('dailyValues')
@@ -418,9 +446,40 @@ class A3ReportService
                     'maximum_stock' => 'MAX harus lebih besar atau sama dengan MIN.',
                 ]);
             }
+            $changed = $line->isDirty();
+            $changedFields = array_keys($line->getDirty());
             $line->save();
             $report->increment('revision');
             $this->audit->record('a3.material.settings', $line, $before, $line->fresh()->toArray());
+            if ($changed) {
+                $labels = [
+                    'beginning_stock' => 'stok awal',
+                    'minimum_stock' => 'MIN',
+                    'maximum_stock' => 'MAX',
+                    'address' => 'alamat material',
+                ];
+                $action = implode(', ', array_map(
+                    fn ($field) => $labels[$field] ?? $field,
+                    array_intersect(array_keys($labels), $changedFields),
+                ));
+                $notificationChanges = [];
+                foreach (array_intersect(array_keys($labels), $changedFields) as $field) {
+                    $notificationChanges[] = WorkspaceNotification::a3Change([
+                        'part_no_erp' => $line->part_no_erp,
+                        'source' => $data['source'] ?? null,
+                        'unit' => $line->unit,
+                        'date' => $report->month->format('Y-m-d'),
+                        'field' => $labels[$field],
+                        'before' => $before[$field] ?? null,
+                        'after' => $line->{$field},
+                    ]);
+                }
+                app(WorkspaceNotificationService::class)->a3Changed(
+                    $report,
+                    'pengaturan material diubah ('.$action.')',
+                    $notificationChanges,
+                );
+            }
             if (array_key_exists('beginning_stock', $data)) {
                 $this->refreshFutureBeginnings($line, 'beginning_stock');
             }
@@ -454,12 +513,30 @@ class A3ReportService
                 'quantity' => $quantity,
                 'reference' => $data['reference'] ?? null,
                 'notes' => $data['notes'] ?? null,
-            ])->save();
+            ]);
+            $changed = $before === null || $value->isDirty();
+            $value->save();
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
                 $this->assertNonNegativeActualStock($line);
             }
             $report->increment('revision');
             $this->audit->record('a3.daily.'.$data['type'], $value, $before, $value->fresh()->toArray());
+            if ($changed) {
+                $action = match ($data['type']) {
+                    'schedule_receipt' => 'Schedule Receipt diubah',
+                    'actual_receipt' => 'Actual Receipt diubah',
+                    'actual_out' => 'Actual Out diubah',
+                };
+                app(WorkspaceNotificationService::class)->a3Changed($report, $action, [WorkspaceNotification::a3Change([
+                    'part_no_erp' => $line->part_no_erp,
+                    'source' => $data['source'] ?? null,
+                    'unit' => $line->unit,
+                    'date' => $date->format('Y-m-d'),
+                    'field' => $action,
+                    'before' => $before['quantity'] ?? '0.000000',
+                    'after' => $value->quantity,
+                ])]);
+            }
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
                 $this->refreshFutureBeginnings($line);
             }
@@ -519,6 +596,18 @@ class A3ReportService
                 $before,
                 $futureLine->fresh()->toArray(),
             );
+            app(WorkspaceNotificationService::class)->a3Changed(
+                $futureLine->report,
+                'stok awal diperbarui otomatis dari bulan sebelumnya',
+                [WorkspaceNotification::a3Change([
+                    'part_no_erp' => $futureLine->part_no_erp,
+                    'unit' => $futureLine->unit,
+                    'date' => $futureLine->report->month->format('Y-m-d'),
+                    'field' => 'Stok awal (rollover)',
+                    'before' => $before['beginning_stock'] ?? null,
+                    'after' => $futureLine->beginning_stock,
+                ])],
+            );
         }
     }
 
@@ -565,6 +654,16 @@ class A3ReportService
             ]);
             $report->increment('revision');
             $this->audit->record('a3.calendar.holiday.create', $holiday, null, $holiday->toArray());
+            app(WorkspaceNotificationService::class)->a3Changed(
+                $report,
+                'hari libur '.$date->format('d-m-Y').' ditambahkan',
+                [WorkspaceNotification::a3Change([
+                    'date' => $date->format('Y-m-d'),
+                    'field' => 'Hari libur',
+                    'before' => null,
+                    'after' => $holiday->name,
+                ])],
+            );
         }, 3));
     }
 
@@ -581,6 +680,16 @@ class A3ReportService
             $holiday->delete();
             $report->increment('revision');
             $this->audit->record('a3.calendar.holiday.delete', $holiday, $before, null);
+            app(WorkspaceNotificationService::class)->a3Changed(
+                $report,
+                'hari libur '.$holiday->date->format('d-m-Y').' dihapus',
+                [WorkspaceNotification::a3Change([
+                    'date' => $holiday->date->format('Y-m-d'),
+                    'field' => 'Hari libur',
+                    'before' => $before['name'],
+                    'after' => null,
+                ])],
+            );
         }, 3));
     }
 

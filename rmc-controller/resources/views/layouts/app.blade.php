@@ -152,7 +152,7 @@
                     {{ now()->translatedFormat('d F Y') }}
                 </span>
                 <div class="vr d-none d-xl-block"></div>
-                @can('import.view')
+                @can('notifications.view')
                     <x-notification-bell />
                 @endcan
                 <span class="user-avatar">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</span>

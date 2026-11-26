@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\WorkspaceNotification;
 use App\Services\WorkspaceNotificationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
@@ -29,7 +30,12 @@ class NotificationController extends Controller
                 'time' => $notification->created_at->format('d/m/Y H:i'),
                 'open_url' => route('notifications.open', $notification->id),
                 'delete_url' => route('notifications.destroy', $notification->id),
-                'changes' => array_map(WorkspaceNotification::soChangeDetails(...), array_slice($notification->data['changes'] ?? [], 0, 3)),
+                'changes' => array_map(
+                    fn ($change) => $notification->data['kind'] === 'a3.changed'
+                        ? WorkspaceNotification::a3ChangeDetails($change)
+                        : WorkspaceNotification::soChangeDetails($change),
+                    array_slice($notification->data['changes'] ?? [], 0, 3),
+                ),
                 'changes_count' => count($notification->data['changes'] ?? []),
             ]),
         ])->header('Cache-Control', 'private, no-store');
@@ -44,6 +50,13 @@ class NotificationController extends Controller
             return redirect()->route('a3-report.index', [
                 'date_from' => $data['month'], 'date_to' => $data['date'], 'source' => $data['source'],
                 'filters' => json_encode(['part_no_erp' => [$data['part_no_erp']]]),
+            ]);
+        }
+        if ($data['kind'] === 'a3.changed') {
+            return redirect()->route('a3-report.index', [
+                'date_from' => $data['month'],
+                'date_to' => CarbonImmutable::parse($data['month'])->endOfMonth()->format('Y-m-d'),
+                'source' => '',
             ]);
         }
 

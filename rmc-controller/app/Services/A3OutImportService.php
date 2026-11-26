@@ -311,6 +311,7 @@ class A3OutImportService
                 throw ValidationException::withMessages(['import' => array_values($simulation['errors']) ?: ['Baris preview tidak lengkap.']]);
             }
             $changedReports = [];
+            $notificationChanges = [];
             foreach ($entries as $entry) {
                 $line = $context['lines']->get($entry['material_key']);
                 $value = $line->dailyValues->first(fn ($value) => $value->type === 'actual_out' && $value->date->format('Y-m-d') === $date);
@@ -321,6 +322,15 @@ class A3OutImportService
                 if (! $value->exists || $value->isDirty()) {
                     $value->save();
                     $changedReports[$line->a3_report_id] = true;
+                    $notificationChanges[$line->a3_report_id][] = WorkspaceNotification::a3Change([
+                        'part_no_erp' => $line->part_no_erp,
+                        'source' => $batch->summary['source'],
+                        'unit' => $line->unit,
+                        'date' => $date,
+                        'field' => 'Actual Out',
+                        'before' => $before['quantity'] ?? '0.000000',
+                        'after' => $entry['quantity'],
+                    ]);
                     $this->audit->record('a3.daily.actual_out', $value, $before, $value->fresh()->toArray());
                 }
             }
@@ -331,6 +341,15 @@ class A3OutImportService
                     $line->beginning_stock = $plan['beginning'];
                     $line->save();
                     $changedReports[$line->a3_report_id] = true;
+                    $notificationChanges[$line->a3_report_id][] = WorkspaceNotification::a3Change([
+                        'part_no_erp' => $line->part_no_erp,
+                        'source' => $batch->summary['source'],
+                        'unit' => $line->unit,
+                        'date' => $line->report->month->format('Y-m-d'),
+                        'field' => 'Stok awal (rollover)',
+                        'before' => $before['beginning_stock'] ?? null,
+                        'after' => $plan['beginning'],
+                    ]);
                     $this->audit->record('a3.beginning_stock.rollover', $line, $before, $line->fresh()->toArray());
                 }
             }
@@ -340,6 +359,13 @@ class A3OutImportService
             $batch->update(['status' => 'committed', 'committed_at' => now()]);
             app(WorkspaceNotificationService::class)->syncLowStock(array_column($entries, 'material_key'));
             $this->audit->record('a3.out_import.commit', $batch, null, ['date' => $date, 'rows' => count($entries)]);
+            foreach (A3Report::whereIn('id', array_keys($changedReports))->get() as $changedReport) {
+                app(WorkspaceNotificationService::class)->a3Changed(
+                    $changedReport,
+                    'import Actual Out tanggal '.$date,
+                    $notificationChanges[$changedReport->id] ?? [],
+                );
+            }
 
             return $batch->fresh();
         }));
