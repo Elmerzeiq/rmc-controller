@@ -6,6 +6,22 @@ class A3ReportLine extends DomainModel
 {
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        $guard = function (self $line) {
+            $month = A3Report::findOrFail($line->a3_report_id)->month->format('Y-m-d');
+            $closingGuard = app(\App\Services\MaterialMonthClosingGuard::class);
+            $closingGuard->assertMaterialWritable($month, $line->material_key,
+                $closingGuard->sourceForMaterial($line->part_no_erp, $line->unit, $line->material_key));
+        };
+        static::saving(function (self $line) use ($guard) {
+            if ($line->isDirty()) {
+                $guard($line);
+            }
+        });
+        static::deleting($guard);
+    }
+
     protected function casts(): array
     {
         return [

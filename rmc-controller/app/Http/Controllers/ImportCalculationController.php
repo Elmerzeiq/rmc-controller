@@ -40,7 +40,7 @@ class ImportCalculationController extends Controller
             ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
             : collect([null]);
         // Select the page before computing projections and carried stock balances.
-        $all = $service->materials($request->input('q'), $source);
+        $all = $service->materialsForPeriod($period, $request->input('q'), $source);
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
             $this->filterTableColumns(
                 $request, $all, ['part_no_erp' => fn ($row) => $row['part_no_erp']],
@@ -178,6 +178,9 @@ class ImportCalculationController extends Controller
         $revision = $service->revision();
         $row = $service->rows($period, null, null, $source)->firstWhere('material_key', $key);
         abort_unless($row, 404);
+        app(\App\Services\MaterialMonthClosingGuard::class)->assertMaterialWritable(
+            $period->month->format('Y-m-d'), $key, $row['source'],
+        );
 
         return view('calculation-import.edit', compact('period', 'row', 'revision', 'planning', 'source'));
     }

@@ -6,6 +6,27 @@ class A3DailyValue extends DomainModel
 {
     protected $guarded = ['id'];
 
+    protected static function booted(): void
+    {
+        $guard = function (self $value) {
+            $ids = array_unique(array_filter([$value->a3_report_line_id, $value->getOriginal('a3_report_line_id')]));
+            foreach ($ids as $id) {
+                $line = A3ReportLine::with('report')->findOrFail($id);
+                $closingGuard = app(\App\Services\MaterialMonthClosingGuard::class);
+                $closingGuard->assertMaterialWritable(
+                    $line->report->month->format('Y-m-d'), $line->material_key,
+                    $closingGuard->sourceForMaterial($line->part_no_erp, $line->unit, $line->material_key),
+                );
+            }
+        };
+        static::saving(function (self $value) use ($guard) {
+            if ($value->isDirty()) {
+                $guard($value);
+            }
+        });
+        static::deleting($guard);
+    }
+
     protected function casts(): array
     {
         return ['date' => 'date:Y-m-d', 'quantity' => 'decimal:6'];

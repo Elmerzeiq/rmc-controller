@@ -13,6 +13,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DivisionController;
 use App\Http\Controllers\ImportCalculationController;
 use App\Http\Controllers\MaterialAccumulationController;
+use App\Http\Controllers\MaterialMonthClosingController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\SalesOrderController;
@@ -135,6 +136,11 @@ Route::middleware('auth')->group(function () {
         Route::get('{batch}', [ImportCalculationController::class, 'showLevels'])->whereNumber('batch')->name('show');
         Route::post('{batch}/commit', [ImportCalculationController::class, 'commitLevels'])->whereNumber('batch')->name('commit');
         Route::get('{batch}/source', [ImportCalculationController::class, 'levelSource'])->whereNumber('batch')->name('source');
+    });
+    Route::middleware('can:import.manage')->prefix('calculation-import/month-closing')->name('calculation-import.closing.')->group(function () {
+        Route::get('/', [MaterialMonthClosingController::class, 'index'])->name('index');
+        Route::post('/', [MaterialMonthClosingController::class, 'close'])->name('close');
+        Route::post('/reopen', [MaterialMonthClosingController::class, 'reopen'])->name('reopen');
     });
     Route::get('calculation-import/{key}/edit', [ImportCalculationController::class, 'edit'])
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');

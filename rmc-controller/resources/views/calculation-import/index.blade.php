@@ -10,6 +10,13 @@
             <i class="bi bi-download" aria-hidden="true"></i>Export Excel
         </a>
         @can('import.manage')
+            @if ($period)
+                @foreach ($source ? [$source] : ['IMPORT', 'LOCAL'] as $closingSource)
+                    <a class="btn btn-outline-primary" href="{{ route('calculation-import.closing.index', ['period' => $period->id, 'source' => $closingSource]) }}">
+                        <i class="bi bi-calendar-check" aria-hidden="true"></i>Tutup bulan {{ $closingSource }}
+                    </a>
+                @endforeach
+            @endif
             <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id, 'source' => $source ?? '']) }}" data-input-stock-level>
                 <i class="bi bi-sliders" aria-hidden="true"></i>Import level stok
             </a>
@@ -143,7 +150,12 @@
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <strong>{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['stock_end']) }}</strong>
                                 @if ($projectionPeriod)
-                                    <small class="ci-cell-note" title="{{ $calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan' }}">Awal {{ $format($calculation['opening_stock']) }}</small>
+                                    <small class="ci-cell-note" title="{{ $calculation['opening_from_actual'] ? 'Mengikuti On Hand A3 dari penutupan bulan sebelumnya' : ($calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan') }}">Awal {{ $format($calculation['opening_stock']) }}</small>
+                                    @if ($calculation['closed_id'])
+                                        <small class="ci-cell-note d-block"><i class="bi bi-lock" aria-hidden="true"></i>Ditutup</small>
+                                    @elseif ($calculation['opening_from_actual'])
+                                        <small class="ci-cell-note d-block">Awal dari tutup bulan A3</small>
+                                    @endif
                                     @can('import.manage')
                                         @if ($loop->first && $calculation['opening_editable'])
                                             <a class="btn btn-outline-primary btn-sm mt-2 d-block" data-input-opening-stock
@@ -197,6 +209,6 @@
     </div>
     <details class="ci-help mt-3">
         <summary><i class="bi bi-info-circle" aria-hidden="true"></i>Dasar perhitungan</summary>
-        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock proyeksi = estimasi stok end ÷ forecast bulan kalender berikutnya. Level aktual = saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini ÷ USE bulan berikutnya. Transaksi bertanggal mendatang belum dihitung. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
+        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock proyeksi = estimasi stok end ÷ forecast bulan kalender berikutnya. Level aktual = saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini ÷ USE bulan berikutnya. Transaksi bertanggal mendatang belum dihitung. Sesudah tutup bulan, stok awal berikutnya memakai On Hand A3 akhir bulan yang disahkan; estimasi dan level bulan tertutup disimpan. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
     </details>
 @endsection

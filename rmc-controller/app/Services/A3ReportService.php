@@ -59,6 +59,9 @@ class A3ReportService
             foreach ($sourceRows as $source) {
                 $line = $existingLines->get($source['material_key']);
                 $previousLine = $previousLines->get($source['material_key']);
+                if ($line && app(MaterialMonthClosingGuard::class)->isMaterialLocked($monthDate, $source['material_key'])) {
+                    continue;
+                }
                 $isNew = ! $line;
                 $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
                 $beforeLine = $line->getAttributes();

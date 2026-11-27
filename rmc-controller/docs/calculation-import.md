@@ -50,10 +50,10 @@ Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat 
 1. Pada bulan pertama perhitungan, klik **Input stok awal** pada material yang dipilih. Isi **Stok akhir bulan sebelumnya** sebagai saldo awal. Contoh: perhitungan November memakai stok akhir Oktober. Isi 0 jika stok nol; kosong berarti belum tersedia.
 2. Isi **Target level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
 3. Klik **Simpan & hitung**. Plan dihitung otomatis dan selalu berupa bilangan bulat kelipatan SNP.
-4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis sehingga tidak perlu input stok lagi. Gunakan **Import level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Input saldo awal hanya tersedia pada bulan pertama tiap material dan UNIT. Jika forecast terputus, lengkapi data sumber agar penerusan stok dapat dilanjutkan.
-5. Untuk mengoreksi saldo awal, kembali ke bulan pertama dan klik **Ubah stok awal**. Perubahan menghitung ulang stok akhir dan saldo awal bulan berikutnya. Untuk mengganti target, gunakan **Import level stok**; import Excel dapat mengatur beberapa bulan sekaligus tanpa mengubah saldo awal.
+4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis; setelah tutup bulan, saldo aktual A3 yang disahkan menjadi dasar stok awal berikutnya. Gunakan **Import level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Input saldo awal hanya tersedia pada bulan pertama tiap material dan UNIT. Jika forecast terputus, lengkapi data sumber agar penerusan stok dapat dilanjutkan.
+5. Untuk mengoreksi saldo awal sebelum ada penutupan, kembali ke bulan pertama dan klik **Ubah stok awal**. Jika sudah terkait penutupan, buka kembali bulan yang diperlukan terlebih dahulu. Perubahan menghitung ulang stok akhir dan saldo awal bulan berikutnya. Untuk mengganti target, gunakan **Import level stok**; import Excel dapat mengatur beberapa bulan sekaligus tanpa mengubah saldo awal.
 6. Target berlaku mulai bulan input sampai ada target baru pada bulan berikutnya. Pada import Excel, isi IKUTI untuk mengikuti target sebelumnya; sel kosong dilewati. Pada form manual satu material, mengosongkan target mengikuti target sebelumnya jika tersedia.
-7. **LEVEL STOCK** adalah proyeksi akhir bulan. **LEVEL AKTUAL** mengikuti stok yang tersedia di A3 dan berubah saat Actual Receipt atau Actual Out disimpan. Proyeksi PO, estimasi stok akhir, dan penerusan saldo proyeksi tidak dikurangi lagi oleh transaksi aktual.
+7. **LEVEL STOCK** adalah proyeksi akhir bulan. **LEVEL AKTUAL** mengikuti stok yang tersedia di A3 dan berubah saat Actual Receipt atau Actual Out disimpan. Transaksi aktual tidak langsung mengubah proyeksi PO dan estimasi stok akhir. Setelah tutup bulan disahkan, saldo aktual akhir bulan menggantikan dasar stok awal bulan berikutnya.
 
 ```text
 Kebutuhan = maks(0, forecast bulan ini
@@ -105,3 +105,30 @@ Migration menyimpan bulan kalender, identitas ERP/UNIT, stok awal manual, target
 Penulisan input dan audit memakai satu transaksi database serta named lock master. Revision input dan revision SO/BOM menolak form lama agar tidak menimpa data baru. Rollback migration menghapus tabel input; pengujian migrate–rollback–migrate memakai SQLite di memori.
 
 Izin `import.view` untuk baca/export dan `import.manage` untuk input stok/target. Pengujian `php scripts/check-bom-master.php` memakai SQLite di memori tanpa menyentuh database operasional.
+
+## Tutup bulan dan rekonsiliasi stok
+
+Pada Calculation Material, klik **Tutup bulan IMPORT** atau **Tutup bulan LOCAL** untuk bulan awal yang dipilih. SOURCE diproses terpisah; pencarian, filter kolom, dan pagination tidak membatasi material penutupan.
+
+1. Penutupan hanya tersedia setelah hari terakhir bulan tersebut berakhir dalam zona waktu aplikasi. Penutupan pertama dapat dimulai pada bulan lampau yang dipilih; setelah itu harus berurutan per bulan kalender dan SOURCE.
+2. Preview membaca saldo On Hand A3 pada akhir bulan, bukan saldo tanggal tombol diklik. Seluruh material aktif pada SOURCE tersebut harus mempunyai laporan dan Beginning A3. Nilai 0 valid; nilai kosong dan saldo harian negatif menahan seluruh penutupan.
+3. Tabel memperlihatkan estimasi akhir, On Hand akhir A3, selisih (aktual dikurangi estimasi), target level, level proyeksi, serta level aktual. Level aktual memakai USE bulan berikutnya sebagai pembagi. Forecast berikutnya kosong/nol menghasilkan level aktual kosong, bukan nol; saldo yang lengkap tetap dapat ditutup meskipun proyeksi belum lengkap.
+4. Verifikasi transaksi dan stok fisik, isi catatan rekonsiliasi/alasan selisih, lalu centang konfirmasi. Preview berlaku 30 menit. Perubahan planning, input, saldo A3, atau penutupan lain meminta preview baru.
+5. Sistem menyimpan snapshot seluruh material, SNP, forecast, target, rencana pembelian, estimasi, level proyeksi, level aktual, serta tanggal acuan. Pembacaan Calculation Material dan export bulan tertutup memakai snapshot tersebut, termasuk material yang kemudian dinonaktifkan pada BOM.
+6. Estimasi bulan yang ditutup tetap menjadi pembanding. On Hand aktual yang disahkan menjadi stok awal bulan berikutnya; PO rencana, estimasi, dan level proyeksi selanjutnya dihitung ulang dengan target yang berlaku dan pembulatan SNP. Override target masa depan tetap berlaku.
+
+Contoh: November mempunyai estimasi akhir 1.500 dan aktual akhir 700. Forecast Desember 1.000, Januari 800, target Desember 1,5, dan SNP 100. November tetap memperlihatkan level proyeksi 1,50 dan level aktual 0,70. Stok awal Desember menjadi 700; kebutuhan penerimaan 1.500, estimasi akhir Desember 1.200, dan level proyeksi Desember 1,50.
+
+Angka PO tetap merupakan rencana kebutuhan penerimaan. Aplikasi belum mempunyai pencatatan PO terbuka yang dapat dikurangkan otomatis; cocokkan rencana dengan pesanan berjalan sebelum membuat PO baru. Penutupan tidak menerbitkan atau mengubah PO.
+
+### Koreksi dan buka kembali
+
+**Buka kembali bulan** memerlukan alasan dan konfirmasi. Lakukan dari bulan tertutup terbaru pada SOURCE tersebut. Penutupan berikutnya harus dibuka terlebih dahulu agar rantai stok tidak berubah diam-diam.
+
+Saat bulan dibuka kembali, snapshot lama tetap ada dalam riwayat dan dasar aktual dari penutupan itu dilepas. Proyeksi kembali mengikuti estimasi sampai penutupan disahkan ulang. Koreksi A3 melalui alur biasa agar Beginning bulan berikutnya ikut diperbarui, kemudian periksa preview dan tutup ulang. Penutupan ulang membuat riwayat baru; snapshot lama tidak ditimpa.
+
+Selama penutupan aktif, perubahan input Calculation Material, Beginning/pengaturan A3, transaksi manual, import Actual Out, dan import Schedule Receipt yang menyentuh material/bulan tertutup ditolak. Transaksi bulan lebih awal yang berpengaruh pada Beginning bulan tertutup juga ditolak. Pemindahan invoice memeriksa bulan asal serta tujuan. Kalender bersama tidak dapat diubah selama IMPORT atau LOCAL bulan tersebut masih ditutup.
+
+Hak akses memakai `import.manage`; Viewer tidak dapat menutup atau membuka kembali bulan. Penutupan, snapshot, revisi planning, dan audit tersimpan dalam satu transaksi dengan penguncian yang sama seperti import.
+
+Migration fitur: `2026_11_27_000001_create_material_month_closings.php`. Tabel `material_month_closings` menyimpan siklus penutupan/buka kembali; `material_month_closing_lines` menyimpan snapshot per material. Tidak ada file baru yang dibuat setiap kali bulan ditutup. Pemeriksaan regresi disertakan pada `scripts/checks/material-month-closing.php` dan dijalankan melalui `php scripts/check-bom-master.php`.

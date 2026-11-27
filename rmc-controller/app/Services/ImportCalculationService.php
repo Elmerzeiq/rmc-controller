@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\A3ReportLine;
 use App\Models\BomMaster;
 use App\Models\ImportCalculationInput;
+use App\Models\MaterialMonthClosing;
+use App\Models\MaterialMonthClosingLine;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use Carbon\CarbonImmutable;
@@ -82,7 +84,36 @@ class ImportCalculationService
 
     public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
     {
-        return $this->calculateRows($this->materials($search, $source), $period, $through, $source);
+        return $this->calculateRows($this->materialsForPeriod($period, $search, $source), $period, $through, $source);
+    }
+
+    public function materialsForPeriod(?PlanningPeriod $period, ?string $search, ?string $source): Collection
+    {
+        $active = $this->materials($search, $source);
+        if (! $period) {
+            return $active;
+        }
+        $closed = MaterialMonthClosing::closed()->whereDate('month', $period->month->format('Y-m-d'))
+            ->when($source, fn ($query) => $query->where('source', $source))->with('lines')->get();
+        $historical = $closed->flatMap(fn ($closing) => $closing->lines->pluck('material_snapshot'))
+            ->filter(function ($row) use ($search) {
+                if ($search === null || $search === '') {
+                    return true;
+                }
+                foreach (array_diff(array_values(self::COLUMNS), ['snp', 'price']) as $field) {
+                    foreach ($row['metadata'][$field] as $value) {
+                        if (mb_stripos($value, $search) !== false) {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            });
+
+        return $active->reject(fn ($row) => $closed->contains('source', $row['source']))
+            ->concat($historical)->sort(fn ($a, $b) => strcmp($a['part_no_erp'], $b['part_no_erp'])
+                ?: strcmp($a['source'], $b['source']) ?: strcmp($a['unit'] ?? '', $b['unit'] ?? ''))->values();
     }
 
     public function calculateRows(Collection $materials, ?PlanningPeriod $period, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
@@ -95,7 +126,14 @@ class ImportCalculationService
         $inputs = $period && $materials->isNotEmpty()
             ? ImportCalculationInput::whereIn('material_key', $materials->pluck('material_key'))
                 ->where('month', '<=', $end)->orderBy('month')->get() : collect();
-        $start = $period ? min($selected, $inputs->map(fn ($input) => $input->month->format('Y-m-d'))->min() ?? $selected) : null;
+        $closedLines = $period ? MaterialMonthClosingLine::whereIn('material_key', $materials->pluck('material_key'))
+            ->whereHas('closing', fn ($query) => $query->closed()->where('month', '<=', $end))
+            ->with('closing')->get() : collect();
+        $closings = $closedLines->groupBy('material_key')->map(fn ($lines) => $lines
+            ->keyBy(fn ($line) => $line->closing->month->format('Y-m-d')));
+        $firstClosing = $closedLines->map(fn ($line) => $line->closing->month->format('Y-m-d'))->min();
+        $start = $period ? min($selected, $inputs->map(fn ($input) => $input->month->format('Y-m-d'))->min() ?? $selected,
+            $firstClosing ?? $selected) : null;
         $forecast = [];
         $counts = [];
         if ($period && $materials->isNotEmpty()) {
@@ -115,11 +153,11 @@ class ImportCalculationService
         $actualStocks = $period ? $this->actualStocks($materials, $selected, $end) : [];
         $byMaterial = $inputs->groupBy('material_key');
 
-        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts, $actualStocks) {
+        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts, $actualStocks, $closings) {
             $row += ['opening_stock' => null, 'opening_auto' => false, 'opening_editable' => true, 'initial_month' => null, 'target_level' => null, 'target_month' => null,
                 'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
                 'stock_level' => null, 'actual_stock' => null, 'actual_stock_level' => null, 'actual_as_of' => null,
-                'error' => null, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
+                'error' => null, 'closed_id' => null, 'opening_from_actual' => false, 'months' => [], 'fg_count' => $counts[$row['material_key']] ?? 0];
             if (! $period) {
                 return $row;
             }
@@ -146,10 +184,21 @@ class ImportCalculationService
                 $calculation['actual_as_of'] = $actual['as_of'] ?? null;
                 $calculation['actual_stock_level'] = $calculation['actual_stock'] !== null && $next !== null && bccomp($next, '0', 6) > 0
                     ? bcdiv($calculation['actual_stock'], $next, 6) : null;
-                $previousEnd = $calculation['stock_end'];
+                $previousClosing = $closings->get($row['material_key'], collect())->get($month->subMonth()->format('Y-m-d'));
                 $result = array_replace($calculation, ['opening_stock' => $opening, 'opening_auto' => $automatic,
                     'opening_editable' => $openingEditable, 'initial_month' => $initialMonth, 'input' => $input, 'target_level' => $target, 'target_month' => $targetMonth,
-                    'forecast' => $current, 'next_forecast' => $next]);
+                    'forecast' => $current, 'next_forecast' => $next,
+                    'closed_id' => null, 'opening_from_actual' => $previousClosing !== null]);
+                $closedLine = $closings->get($row['material_key'], collect())->get($date);
+                if ($closedLine) {
+                    $result = array_replace($result, $closedLine->calculation_snapshot, [
+                        'input' => null, 'opening_editable' => false, 'closed_id' => $closedLine->material_month_closing_id,
+                    ]);
+                    $target = $result['target_level'];
+                    $targetMonth = $result['target_month'];
+                }
+                // Preserve the old estimate for display; carry only the verified actual into the next month.
+                $previousEnd = $closedLine ? $closedLine->actual_stock : $result['stock_end'];
                 if ($date >= $selected) {
                     $row['months'][$date] = $result;
                 }
@@ -211,6 +260,7 @@ class ImportCalculationService
             $input = ImportCalculationInput::firstOrNew(['month' => $period->month->format('Y-m-d'),
                 'material_key' => $data['material_key']]);
             $before = $input->exists ? $input->toArray() : null;
+            app(MaterialMonthClosingGuard::class)->assertMaterialWritable($period->month->format('Y-m-d'), $row['material_key']);
             $values = ['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
                 'target_level' => $this->decimal($data['target_level']), 'revision' => $input->revision + 1];
             if ($row['opening_editable'] && array_key_exists('opening_stock', $data)) {

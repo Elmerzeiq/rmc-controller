@@ -178,6 +178,9 @@ class ImportCalculationLevelImportService
                     if ($value === null || (is_string($value) && trim($value) === '')) {
                         continue;
                     }
+                    if (app(MaterialMonthClosingGuard::class)->isMaterialLocked($month, $key, $values['source'])) {
+                        $rowErrors[] = substr($month, 0, 7).': bulan terkait sudah ditutup. Buka kembali penutupan terlebih dahulu.';
+                    }
                     $reset = is_string($value) && strtoupper(trim($value)) === 'IKUTI';
                     $target = $reset ? null : $this->target($value, substr($month, 0, 7), $rowErrors);
                     $values['targets'][$month] = $target;
@@ -270,6 +273,7 @@ class ImportCalculationLevelImportService
                     if (! in_array($month, $batch->summary['months'], true)) {
                         throw ValidationException::withMessages(['import' => 'Bulan preview tidak sesuai. Upload ulang file.']);
                     }
+                    app(MaterialMonthClosingGuard::class)->assertMaterialWritable($month, $entry['material_key'], $material['source']);
                     $input = ImportCalculationInput::firstOrNew(['month' => $month, 'material_key' => $entry['material_key']]);
                     if ($input->target_level === $target) {
                         continue;

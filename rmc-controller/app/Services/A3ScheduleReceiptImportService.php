@@ -209,6 +209,14 @@ class A3ScheduleReceiptImportService
                     $row['errors'][] = 'Tanggal tujuan sudah memiliki Schedule Receipt dengan NO INVOICE lain.';
                 }
                 $old = $existing ?? $target;
+                $closingGuard = app(MaterialMonthClosingGuard::class);
+                if ($closingGuard->isMaterialLocked($month.'-01', $values['material_key'], $values['source'] ?? null)
+                    || ($old && $closingGuard->isMaterialLocked(
+                        $old->date->copy()->startOfMonth()->format('Y-m-d'), $old->line->material_key,
+                        $closingGuard->sourceForMaterial($old->line->part_no_erp, $old->line->unit, $old->line->material_key),
+                    ))) {
+                    $row['errors'][] = 'Bulan asal atau tujuan terkait penutupan. Buka kembali bulan tersebut sebelum mengubah jadwal.';
+                }
                 $values['existing_value_id'] = $old?->id;
                 $values['previous_date'] = $old?->date->format('Y-m-d');
                 $values['notes'] = $values['notes'] ?? $old?->notes;

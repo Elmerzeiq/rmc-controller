@@ -34,3 +34,11 @@ Calculation Material menampilkan **LEVEL AKTUAL** berdasarkan saldo A3 (Beginnin
 Seluruh kuantitas dihitung memakai BCMath enam desimal. Plan Use dan Simulated Stock ditampilkan sebagai bilangan bulat dengan pembulatan standar, tanpa mengubah presisi perhitungannya. Actual Stock tidak boleh negatif pada hari mana pun. Perubahan tersimpan dalam transaksi database, mengunci revisi laporan dan revisi planning, serta dicatat pada audit log.
 
 Migration A3 `2026_11_10_000001_create_a3_report_tables.php` membuat tabel laporan bulanan, baris material, nilai harian, dan hari libur. Seluruh transaksi aktual baru dicatat langsung di A3 Report.
+
+## Perlindungan bulan yang ditutup
+
+Penutupan dilakukan melalui **Calculation Material → Tutup bulan**, terpisah untuk IMPORT dan LOCAL. Sumber saldo adalah On Hand A3 pada hari terakhir bulan yang dipilih. Saldo yang disahkan menjadi stok awal perencanaan bulan berikutnya; estimasi dan level stok sebelumnya disimpan sebagai snapshot.
+
+Setelah penutupan, Beginning/pengaturan dan transaksi material yang terkait tidak dapat diubah. Pemeriksaan berlaku untuk input manual, import Actual Out, serta import Schedule Receipt, termasuk pemindahan invoice dari bulan tertutup ke bulan terbuka. Perubahan pada bulan sebelumnya yang akan memengaruhi saldo awal bulan tertutup juga ditolak. Kalender bersama terkunci jika salah satu SOURCE pada bulan tersebut masih ditutup. Membuka laporan A3 tidak menyegarkan field material yang sudah dilindungi penutupan.
+
+Untuk koreksi, buka kembali penutupan terbaru per SOURCE dari Calculation Material, isi alasan, koreksi transaksi melalui alur A3, lalu tutup ulang. Riwayat penutupan lama dipertahankan. Lihat [alur tutup bulan](calculation-import.md#tutup-bulan-dan-rekonsiliasi-stok).

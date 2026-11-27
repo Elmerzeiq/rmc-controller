@@ -1218,6 +1218,7 @@ try {
     require __DIR__.'/checks/units.php';
     require __DIR__.'/checks/required-inputs.php';
     require __DIR__.'/checks/calculation-import.php';
+    require __DIR__.'/checks/material-month-closing.php';
     require __DIR__.'/checks/access-roles.php';
     $masterTableChecks();
     echo 'Single active planning / BOM: '.$checks." checks passed.\n";

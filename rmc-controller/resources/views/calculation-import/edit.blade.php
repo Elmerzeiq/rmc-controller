@@ -10,7 +10,7 @@
         <div>Forecast bulan ini: {{ $format($row['forecast']) }} · Forecast bulan berikutnya: {{ $format($row['next_forecast']) }} · SNP: {{ $format($row['snp']) }}</div>
         <div>Contoh target 1,5 berarti stock end minimal mencukupi 1,5 kali forecast bulan berikutnya. Plan dibulatkan ke atas sesuai kelipatan SNP.</div>
         @if ($row['opening_auto'])
-            <div>Stok awal otomatis: {{ $format($row['opening_stock']) }}, mengikuti estimasi stok akhir {{ $period->month->copy()->subMonth()->translatedFormat('F Y') }}. Cukup ubah target level stok di bawah.</div>
+            <div>Stok awal otomatis: {{ $format($row['opening_stock']) }}, mengikuti {{ $row['opening_from_actual'] ? 'On Hand A3 dari penutupan' : 'estimasi stok akhir' }} {{ $period->month->copy()->subMonth()->translatedFormat('F Y') }}. Cukup ubah target level stok di bawah.</div>
         @endif
         @if (! $row['opening_auto'] && ! $row['opening_editable'])
             <div>Saldo awal mengikuti bulan pertama {{ \Carbon\Carbon::parse($row['initial_month'])->translatedFormat('F Y') }}. Lengkapi forecast dan target agar stok akhir dapat diteruskan ke bulan ini.</div>

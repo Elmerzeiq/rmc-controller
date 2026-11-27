@@ -148,6 +148,9 @@ class A3OutImportService
                 $key = $this->calculations->key($values['part_no_erp'] ?? '', $values['unit'], $values['source']);
                 $values['material_key'] = $key;
                 $line = $context['lines']->get($key);
+                if (app(MaterialMonthClosingGuard::class)->isMaterialLocked(substr($date, 0, 7).'-01', $key, $values['source'])) {
+                    $rowErrors[] = 'Bulan terkait sudah ditutup. Buka kembali penutupan sebelum mengubah Actual Out.';
+                }
                 if (! $context['materials']->has($key)) {
                     $rowErrors[] = 'Kombinasi PART NO ERP, UNIT, dan SOURCE tidak ditemukan pada BOM aktif.';
                 }

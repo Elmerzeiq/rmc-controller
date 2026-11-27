@@ -104,3 +104,11 @@ Satu migration `2026_11_10_000001_create_a3_report_tables.php` membuat seluruh t
 Profil akses dikelola oleh `RolePermissionSeeder` yang sudah ada, tanpa migration tambahan. Jalankan `php artisan db:seed --class=RolePermissionSeeder --force` pada instalasi lama atau `php artisan migrate --seed --force` pada database baru.
 
 Seeder menambahkan permission A3 dan pembacaan administrasi serta menyelaraskan tiga profil sistem. Staff RMC sistem menjadi Warehouse; akun, password, dan keanggotaan pengguna dipertahankan. Role tambahan tetap tersedia. Pemeriksaan pembaruan profil dan pembatasan akses tersedia melalui `php scripts/check-bom-master.php --access-roles`.
+
+## Tutup bulan Calculation Material
+
+Migration `2026_11_27_000001_create_material_month_closings.php` menambahkan dua tabel kosong: `material_month_closings` untuk siklus penutupan per bulan/SOURCE dan `material_month_closing_lines` untuk saldo aktual serta snapshot per material.
+
+Kunci aktif unik mencegah dua penutupan aktif untuk bulan/SOURCE yang sama; kunci dilepas ketika bulan dibuka kembali. Setiap penutupan ulang membuat siklus baru. Foreign key mempertahankan hubungan snapshot dengan baris A3 sumbernya. Migration tidak mengubah stok awal, transaksi A3, target, SO, atau BOM yang sudah ada.
+
+Jalankan `php artisan migrate`. Rollback menghapus riwayat penutupan dan snapshot; lakukan hanya jika fitur dan ketergantungan kode sudah ditangani. Pemeriksaan migration dan alur penutupan menggunakan SQLite terisolasi melalui `php scripts/check-bom-master.php`.
