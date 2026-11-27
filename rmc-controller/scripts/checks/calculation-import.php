@@ -202,6 +202,77 @@ try {
     } finally {
         DB::rollBack();
     }
+    DB::beginTransaction();
+    try {
+        $plansBeforeUse = ImportCalculationInput::where('material_key', $ciKey)->orderBy('month')
+            ->get(['month', 'plan_quantity', 'plan_target_level', 'revision'])->toArray();
+        \App\Models\SalesOrderQuantity::current()->where('planning_period_id', $ciDec->id)
+            ->whereHas('row', fn ($query) => $query->where('erp_no', 'CI-FG-A'))->update(['quantity' => 60]);
+        $currentUse = $ciRow($ciDec);
+        $check($currentUse['plan'] === '275' && $currentUse['forecast'] === '130.000000'
+            && $currentUse['stock_end'] === '195.000000' && $currentUse['stock_level'] === '1.444444',
+            'Current-month USE changes projected stock and level while retaining the stored plan.');
+        \App\Models\SalesOrderQuantity::current()->where('planning_period_id', $ciJan->id)
+            ->whereHas('row', fn ($query) => $query->where('erp_no', 'CI-FG-A'))->update(['quantity' => 80]);
+        $nextUse = $ciRow($ciDec);
+        $check($nextUse['plan'] === '275' && $nextUse['next_forecast'] === '175.000000'
+            && $nextUse['stock_level'] === '1.114285' && $nextUse['target_level'] === '1.500000',
+            'Next-month USE changes the projected-level denominator without altering PO or the target.');
+        $check(ImportCalculationInput::where('material_key', $ciKey)->orderBy('month')
+            ->get(['month', 'plan_quantity', 'plan_target_level', 'revision'])->toArray() === $plansBeforeUse,
+            'Reading projections after USE changes never writes plans or revisions.');
+        $livePage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
+        $check($livePage->query('//*[@data-ci-projected-level and normalize-space(.)="1,11"]')->length === 1
+            && $livePage->query('//*[@data-ci-projected-level]/following-sibling::*[@data-ci-target-level and normalize-space(.)="Target 1,50"]')->length >= 1,
+            'Level Stock displays the latest projection above the current target.');
+        $ci->save($ciPayload(['target_level' => '2']));
+        $retargeted = $ciRow($ciDec);
+        $check($retargeted['plan'] === '450' && $retargeted['input']->plan_quantity === '450'
+            && $retargeted['stock_end'] === '370.000000' && $retargeted['stock_level'] === '2.114285'
+            && $retargeted['input']->plan_target_level === '2.000000',
+            'Changing a target recalculates and persists PO using both latest USE values, opening stock and SNP.');
+        \App\Models\SalesOrderQuantity::current()->where('planning_period_id', $ciJan->id)
+            ->whereHas('row', fn ($query) => $query->where('erp_no', 'CI-FG-A'))->update(['quantity' => 70]);
+        $ci->save($ciPayload(['target_level' => '2.000000']));
+        $check($ciRow($ciDec)['plan'] === '450' && $ciRow($ciDec)['stock_level'] === '2.387096',
+            'Saving the same effective target after USE changes keeps the previously stored PO.');
+        $levels = app(\App\Services\ImportCalculationLevelImportService::class);
+        $targetFile = $workbook(['SOURCE', 'PART NO ERP', 'UNIT', '2038-12'], [
+            ['IMPORT', '000-CI-MAT', 'PCS', '1'],
+        ]);
+        $targetBatch = $levels->preview($targetFile, ['period' => $ciDec->id, 'through' => $ciDec->id, 'source' => 'IMPORT']);
+        $levels->commit($targetBatch);
+        $check($ciRow($ciDec)['plan'] === '250' && $ciRow($ciDec)['input']->plan_quantity === '250'
+            && $ciRow($ciDec)['stock_end'] === '170.000000'
+            && $ciRow($ciDec, $kgCiKey)['plan'] === '50',
+            'Imported target changes persist a recalculated PO for only the chosen material and UNIT.');
+        $zeroFile = $workbook(['SOURCE', 'PART NO ERP', 'UNIT', '2039-01'], [
+            ['IMPORT', '000-CI-MAT', 'PCS', '0'],
+        ]);
+        $zeroBatch = $levels->preview($zeroFile, ['period' => $ciJan->id, 'through' => $ciJan->id, 'source' => 'IMPORT']);
+        $levels->commit($zeroBatch);
+        $check($ciRow($ciDec)['plan'] === '250' && $ciRow($ciJan)['plan'] === '0'
+            && $ciRow($ciJan)['input']->plan_quantity === '0',
+            'A month-specific zero target stores a zero plan without changing an earlier month.');
+        \App\Models\SalesOrderQuantity::current()->where('planning_period_id', $ciJan->id)
+            ->whereHas('row', fn ($query) => $query->where('erp_no', 'CI-FG-A'))->update(['quantity' => 100]);
+        $check($ciRow($ciJan)['plan'] === '0' && $ciRow($ciJan)['stock_end'] === '-45.000000',
+            'Zero is a stored PO, not a missing PO; increased USE can expose a projected shortage.');
+    } finally {
+        DB::rollBack();
+    }
+    DB::beginTransaction();
+    try {
+        $migration = require dirname(__DIR__, 2).'/database/migrations/2026_11_27_000002_store_material_plans.php';
+        $migration->down();
+        $migration->up();
+        $check($ciRow($ciDec)['input']->plan_quantity === '275'
+            && $ciRow($ciJan)['input']->plan_quantity === '0'
+            && $ciRow($ciDec)['stock_end'] === '215.000000',
+            'The migration captures existing eligible projections once, including zero PO and carried months.');
+    } finally {
+        DB::rollBack();
+    }
     require __DIR__.'/calculation-import-level.php';
     require __DIR__.'/a3-schedule-receipt-import.php';
     require __DIR__.'/calculation-import-edge-cases.php';

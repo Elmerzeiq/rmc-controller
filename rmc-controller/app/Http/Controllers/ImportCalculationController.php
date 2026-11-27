@@ -192,6 +192,6 @@ class ImportCalculationController extends Controller
 
         return redirect()->route('calculation-import.index', ['period' => $data['period'], 'q' => $erp,
             'source' => array_key_exists('source', $data) ? ($data['source'] ?? '') : 'IMPORT'])
-            ->with('success', 'Input tersimpan. Plan, stock end, dan level stok dihitung ulang mengikuti SNP dan forecast terbaru.');
+            ->with('success', 'Input tersimpan. Perubahan target menghitung dan menyimpan Plan dengan USE terbaru. Proyeksi stok memakai Plan tersimpan.');
     }
 }

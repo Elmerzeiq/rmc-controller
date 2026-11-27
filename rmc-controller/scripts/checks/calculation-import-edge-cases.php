@@ -348,8 +348,11 @@ $check($http('POST', '/calculation-import', $ciPayload(['material_key' => str_re
 DB::beginTransaction();
 try {
     $ciBom->update(['snp' => 0]);
+    $check($ciRow($ciDec)['plan'] === '275',
+        'A later SNP change does not rewrite a previously stored plan.');
+    $ci->save($ciPayload(['target_level' => '2']));
     $check($ciRow($ciDec)['plan'] === null && str_contains($ciRow($ciDec)['error'], 'SNP'),
-        'Conflicting or zero SNP on the shared material prevents a misleading plan.');
+        'Recalculating a changed target still requires one valid SNP.');
 } finally {
     DB::rollBack();
 }

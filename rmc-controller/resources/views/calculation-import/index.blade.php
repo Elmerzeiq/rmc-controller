@@ -167,8 +167,9 @@
                                 @endif
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
-                                <span class="ci-level ci-level-{{ $levelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
-                                                            </td>
+                                <span class="ci-level ci-level-{{ $levelState }}" data-ci-projected-level>{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
+                                <small class="ci-cell-note d-block" data-ci-target-level>Target {{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['target_level']) }}</small>
+                            </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}" data-ci-actual-as-of="{{ $calculation['actual_as_of'] }}">
                                 <span class="ci-level ci-level-{{ $actualLevelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['actual_stock_level']) }}</span>
                                 @if ($projectionPeriod && $calculation['actual_stock'] !== null)
@@ -209,6 +210,6 @@
     </div>
     <details class="ci-help mt-3">
         <summary><i class="bi bi-info-circle" aria-hidden="true"></i>Dasar perhitungan</summary>
-        <p>Plan dibulatkan ke atas ke kelipatan SNP. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock proyeksi = estimasi stok end ÷ forecast bulan kalender berikutnya. Level aktual = saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini ÷ USE bulan berikutnya. Transaksi bertanggal mendatang belum dihitung. Sesudah tutup bulan, stok awal berikutnya memakai On Hand A3 akhir bulan yang disahkan; estimasi dan level bulan tertutup disimpan. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
+        <p>Plan dihitung dan disimpan saat target berubah, memakai USE terkini, stok awal, dan pembulatan SNP. Perubahan USE saja mempertahankan Plan tersimpan. Estimasi stok end = stok akhir bulan sebelumnya + plan − forecast. Level stock proyeksi = estimasi stok end ÷ forecast bulan kalender berikutnya. Level aktual = saldo A3 (Beginning + Actual Receipt − Actual Out) sampai hari ini ÷ USE bulan berikutnya. Transaksi bertanggal mendatang belum dihitung. Sesudah tutup bulan, stok awal berikutnya memakai On Hand A3 akhir bulan yang disahkan; estimasi dan level bulan tertutup disimpan. Target berlaku sampai ada target baru; jumlah FG mengikuti bulan awal yang dipilih.</p>
     </details>
 @endsection

@@ -285,6 +285,9 @@ class ImportCalculationLevelImportService
                     $changed++;
                 }
             }
+            $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
+                ->whereIn('material_key', $entries->pluck('material_key'))->values();
+            $this->calculations->refreshPlans($planMaterials);
             $batch->update(['status' => 'committed', 'committed_at' => now(),
                 'summary' => [...$batch->summary, 'changed_cells' => $changed]]);
             $this->audit->record('calculation.level_import.commit', $batch, null, ['changed_cells' => $changed]);

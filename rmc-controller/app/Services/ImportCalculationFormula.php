@@ -51,6 +51,23 @@ class ImportCalculationFormula
         return $whole.','.str_pad($fraction, 2, '0');
     }
 
+    public function project(?string $opening, ?string $forecast, ?string $next, ?string $plan): array
+    {
+        $end = $opening !== null && $forecast !== null && $plan !== null
+            ? bcsub(bcadd($opening, $plan, 6), $forecast, 6) : null;
+        $error = match (true) {
+            $opening === null => 'Isi stock end bulan sebelumnya.',
+            $forecast === null => 'Forecast bulan ini belum tersedia.',
+            $plan === null => 'PO/Plan belum tersimpan. Simpan target level stok untuk menghitung PO/Plan.',
+            $next === null => 'Forecast bulan berikutnya belum tersedia.',
+            default => null,
+        };
+
+        return ['plan' => $plan, 'stock_end' => $end,
+            'stock_level' => $end !== null && $next !== null && bccomp($next, '0', 6) > 0 ? bcdiv($end, $next, 6) : null,
+            'error' => $error];
+    }
+
     public function calculate(?string $opening, ?string $forecast, ?string $next, ?string $target, ?string $snp): array
     {
         $empty = ['plan' => null, 'stock_end' => null, 'stock_level' => null];

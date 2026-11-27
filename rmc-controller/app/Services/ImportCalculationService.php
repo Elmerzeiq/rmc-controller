@@ -118,6 +118,12 @@ class ImportCalculationService
 
     public function calculateRows(Collection $materials, ?PlanningPeriod $period, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
     {
+        return $this->calculateRowsWithPlans($materials, $period, $through, $source);
+    }
+
+    private function calculateRowsWithPlans(Collection $materials, ?PlanningPeriod $period, ?PlanningPeriod $through,
+        ?string $source, bool $refreshPlans = false, ?string $forceFrom = null): Collection
+    {
         if ($materials->isEmpty()) {
             return collect();
         }
@@ -153,7 +159,7 @@ class ImportCalculationService
         $actualStocks = $period ? $this->actualStocks($materials, $selected, $end) : [];
         $byMaterial = $inputs->groupBy('material_key');
 
-        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts, $actualStocks, $closings) {
+        return $materials->map(function ($row) use ($period, $start, $selected, $end, $byMaterial, $forecast, $counts, $actualStocks, $closings, $refreshPlans, $forceFrom) {
             $row += ['opening_stock' => null, 'opening_auto' => false, 'opening_editable' => true, 'initial_month' => null, 'target_level' => null, 'target_month' => null,
                 'input' => null, 'forecast' => null, 'next_forecast' => null, 'plan' => null, 'stock_end' => null,
                 'stock_level' => null, 'actual_stock' => null, 'actual_stock_level' => null, 'actual_as_of' => null,
@@ -178,7 +184,15 @@ class ImportCalculationService
                 $opening = $automatic ? $previousEnd : ($openingEditable ? $input?->opening_stock : null);
                 $current = $forecast[$row['material_key']][$date] ?? null;
                 $next = $forecast[$row['material_key']][$month->addMonth()->format('Y-m-d')] ?? null;
-                $calculation = $this->formula->calculate($opening, $current, $next, $target, $row['snp']);
+                $recalculate = $refreshPlans && ($input?->plan_quantity === null || $input?->plan_target_level !== $target
+                    || ($forceFrom !== null && $date >= $forceFrom));
+                $calculation = $recalculate
+                    ? $this->formula->calculate($opening, $current, $next, $target, $row['snp'])
+                    : $this->formula->project($opening, $current, $next, $input?->plan_quantity);
+                if (! $recalculate && $calculation['plan'] === null) {
+                    $calculation['error'] = $this->formula->calculate($opening, $current, $next, $target, $row['snp'])['error']
+                        ?? $calculation['error'];
+                }
                 $actual = $actualStocks[$row['material_key']][$date] ?? null;
                 $calculation['actual_stock'] = $actual['stock'] ?? null;
                 $calculation['actual_as_of'] = $actual['as_of'] ?? null;
@@ -209,6 +223,43 @@ class ImportCalculationService
 
             return $row;
         });
+    }
+
+    // Call inside the existing planning lock/transaction after inputs change.
+    // Reads never save a plan, and USE changes never replace an existing plan.
+    public function refreshPlans(?Collection $materials = null, ?string $forceFrom = null): void
+    {
+        $materials ??= $this->materials(null, null);
+        $keys = $materials->pluck('material_key');
+        $firstMonth = ImportCalculationInput::whereIn('material_key', $keys)->min('month');
+        if ($materials->isEmpty() || $firstMonth === null) {
+            return;
+        }
+        $periods = PlanningPeriod::where('month', '>=', $firstMonth)->orderBy('month')->get();
+        if ($periods->isEmpty()) {
+            return;
+        }
+        $rows = $this->calculateRowsWithPlans($materials, $periods->first(), $periods->last(), null, true, $forceFrom);
+        $guard = app(MaterialMonthClosingGuard::class);
+        foreach ($rows as $row) {
+            foreach ($row['months'] as $month => $calculation) {
+                if ($calculation['closed_id'] || $guard->isMaterialLocked($month, $row['material_key'], $row['source'])) {
+                    continue;
+                }
+                $input = ImportCalculationInput::firstOrNew(['month' => $month, 'material_key' => $row['material_key']]);
+                if (! $input->exists && $calculation['plan'] === null) {
+                    continue;
+                }
+                if ($input->plan_quantity === $calculation['plan'] && $input->plan_target_level === $calculation['target_level']) {
+                    continue;
+                }
+                $before = $input->exists ? $input->toArray() : null;
+                $input->fill(['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
+                    'plan_quantity' => $calculation['plan'], 'plan_target_level' => $calculation['target_level'],
+                    'revision' => $input->revision + 1])->save();
+                $this->audit->record('calculation.import.plan', $input, $before, $input->fresh()->toArray());
+            }
+        }
     }
 
     private function actualStocks(Collection $materials, string $from, string $through): array
@@ -267,6 +318,8 @@ class ImportCalculationService
                 $values['opening_stock'] = $this->decimal($data['opening_stock']);
             }
             $input->fill($values)->save();
+            $materials = $this->materials(null, $row['source'])->where('material_key', $row['material_key'])->values();
+            $this->refreshPlans($materials);
             $this->audit->record('calculation.import.input', $input, $before, $input->fresh()->toArray());
 
             return $row['part_no_erp'];

@@ -71,6 +71,7 @@ try {
             'material_key' => $ci->key($bom->part_no_erp, $bom->unit, $bom->source),
             'part_no_erp' => $bom->part_no_erp, 'unit' => $bom->unit, 'opening_stock' => '1000', 'target_level' => '1.5']);
     }
+    $ci->refreshPlans();
     $key = $ci->key('CLOSE-00', 'PCS');
     $kgKey = $ci->key('CLOSE-00', 'KG');
     $localKey = $ci->key('CLOSE-00', 'PCS', 'LOCAL');
@@ -241,12 +242,14 @@ try {
     $check($line->fresh()->toArray() === $beforeRead, 'Reading a closed A3 report never refreshes its persisted material fields.');
     $boms->first()->update(['is_active' => true, 'snp' => '100']);
     ImportCalculationInput::where('material_key', $key)->firstOrFail();
-    $decInput = ImportCalculationInput::create(['month' => '2068-12-01', 'material_key' => $key,
-        'part_no_erp' => 'CLOSE-00', 'unit' => 'PCS', 'target_level' => '2']);
+    $decInput = ImportCalculationInput::updateOrCreate(['month' => '2068-12-01', 'material_key' => $key],
+        ['part_no_erp' => 'CLOSE-00', 'unit' => 'PCS', 'target_level' => '2']);
+    $ci->refreshPlans();
     $check($ci->rows($nov, 'CLOSE-00')->firstWhere('material_key', $key)['target_level'] === '1.500000'
         && $ci->rows($dec, 'CLOSE-00')->firstWhere('material_key', $key)['target_level'] === '2.000000',
         'Future target changes do not alter the closed month.');
     $decInput->update(['target_level' => null]);
+    $ci->refreshPlans();
 
     $page = $http('GET', '/calculation-import/month-closing', ['period' => $nov->id, 'source' => 'IMPORT']);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Buka kembali bulan')

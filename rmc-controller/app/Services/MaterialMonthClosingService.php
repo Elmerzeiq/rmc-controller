@@ -159,6 +159,8 @@ class MaterialMonthClosingService
                     'material_snapshot' => $row['material'], 'calculation_snapshot' => $row['calculation'],
                 ]);
             }
+            $this->calculations->refreshPlans($this->calculations->materials(null, $source),
+                $period->month->copy()->addMonth()->format('Y-m-d'));
             app(PlanningLockService::class)->invalidateAll();
             $this->audit->record('calculation.month.close', $closing, null, [
                 ...$closing->toArray(), 'material_count' => $preview['rows']->count(),
@@ -190,6 +192,8 @@ class MaterialMonthClosingService
             $before = $closing->toArray();
             $closing->update(['active_key' => null, 'reopened_by' => auth()->id(), 'reopened_at' => now(),
                 'reopen_reason' => trim($reason)]);
+            $this->calculations->refreshPlans($this->calculations->materials(null, $source),
+                $period->month->copy()->addMonth()->format('Y-m-d'));
             app(PlanningLockService::class)->invalidateAll();
             $this->audit->record('calculation.month.reopen', $closing, $before, $closing->fresh()->toArray());
 

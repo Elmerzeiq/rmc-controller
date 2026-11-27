@@ -29,6 +29,6 @@ class ImportCalculationInput extends DomainModel
     protected function casts(): array
     {
         return ['month' => 'date:Y-m-d', 'opening_stock' => 'decimal:6',
-            'target_level' => 'decimal:6', 'revision' => 'integer'];
+            'target_level' => 'decimal:6', 'plan_quantity' => 'decimal:0', 'plan_target_level' => 'decimal:6', 'revision' => 'integer'];
     }
 }
