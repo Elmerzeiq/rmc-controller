@@ -150,7 +150,7 @@
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <strong>{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['stock_end']) }}</strong>
                                 @if ($projectionPeriod)
-                                    <small class="ci-cell-note" title="{{ $calculation['opening_from_actual'] ? 'Mengikuti On Hand A3 dari penutupan bulan sebelumnya' : ($calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan') }}">Awal {{ $format($calculation['opening_stock']) }}</small>
+                                    <small class="ci-cell-note" title="{{ $calculation['opening_from_actual'] ? 'Mengikuti On Hand A3 dari penutupan bulan sebelumnya' : ($calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan') }}">Awal {{ number_format(round($calculation['opening_stock']), 0, ',', '.') }}</small>
                                     @if ($calculation['closed_id'])
                                         <small class="ci-cell-note d-block"><i class="bi bi-lock" aria-hidden="true"></i>Ditutup</small>
                                     @elseif ($calculation['opening_from_actual'])
