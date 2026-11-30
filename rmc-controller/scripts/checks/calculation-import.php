@@ -144,8 +144,28 @@ try {
         'Manual initial stock and decimal-comma target calculate the expected SNP-rounded plan.');
     $check(PlanningState::current()->revision === $planningBeforeCiInput, 'Calculation input changes do not invalidate unrelated SO previews.');
     $check($ciRow($ciJan)['opening_auto'] && $ciRow($ciJan)['opening_stock'] === '215.000000' &&
-        $ciRow($ciJan)['plan'] === '0' && $ciRow($ciJan)['stock_end'] === '80.000000' &&
-        $ciRow($ciJan)['target_level'] === '1.500000', 'Stock end and target carry over across the year boundary.');
+        $ciRow($ciJan)['plan'] === null && $ciRow($ciJan)['stock_end'] === null &&
+        $ciRow($ciJan)['target_level'] === null && $ciRow($ciJan)['target_month'] === null,
+        'Stock carries across the year boundary, but an unfilled month never inherits the previous target or plan.');
+    DB::beginTransaction();
+    try {
+        ImportCalculationInput::where('material_key', $ciKey)->whereDate('month', '2039-01-01')
+            ->update(['plan_quantity' => '0', 'plan_target_level' => '1.5']);
+        $legacyRevision = $ci->revision();
+        $check($ciRow($ciJan)['plan'] === null && $ci->revision() === $legacyRevision,
+            'Reading a month without its own target ignores an old inherited plan without writing data.');
+        $ci->refreshPlans();
+        $legacyInput = $ciRow($ciJan)['input'];
+        $check($legacyInput->plan_quantity === null && $legacyInput->plan_target_level === null,
+            'Refreshing plans clears an old inherited plan when that month has no target.');
+    } finally {
+        DB::rollBack();
+    }
+    foreach ([$ciJan, $ciFeb] as $targetPeriod) {
+        $ci->save($ciPayload(['period' => $targetPeriod->id, 'target_level' => '1.5']));
+    }
+    $check($ciRow($ciJan)['plan'] === '0' && $ciRow($ciJan)['stock_end'] === '80.000000',
+        'An explicit monthly target calculates a plan using the carried opening balance.');
     $check($ciRow($ciJan)['input']->opening_stock === '777.000000', 'Automatic carry-over does not overwrite a stored manual stock fallback.');
     $automaticCiResponse = $http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciJan->id]);
     $automaticCiForm = $ciXpath($automaticCiResponse);
@@ -165,11 +185,17 @@ try {
         $ciRow($ciJan)['input']->opening_stock === '777.000000',
         'Editing only the target preserves both the automatic opening balance and stored manual fallback.');
     $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'target_level' => null]))->getStatusCode() === 302 &&
-        $ciRow($ciJan)['target_level'] === '1.500000', 'Clearing a target override restores the previous effective target.');
+        $ciRow($ciJan)['target_level'] === null && $ciRow($ciJan)['plan'] === null &&
+        $ciRow($ciDec)['target_level'] === '1.500000' && $ciRow($ciFeb)['target_level'] === '1.500000',
+        'Clearing a monthly target removes its plan without inheriting or changing another month target.');
+    $ci->save($ciPayload(['period' => $ciJan->id, 'target_level' => '1.5']));
     $check($http('POST', '/calculation-import', $ciPayload(['material_key' => $kgCiKey, 'opening_stock' => '0', 'target_level' => '0']))->getStatusCode() === 302 &&
         $ciRow($ciDec, $kgCiKey)['plan'] === '50' && $ciRow($ciDec, $kgCiKey)['stock_end'] === '0.000000' &&
         $ciRow($ciDec, $kgCiKey)['stock_level'] === '0.000000' && $ciRow($ciDec)['stock_end'] === '215.000000',
         'Explicit zero stock and target remain valid and independent for a different UNIT.');
+    foreach ([$ciJan, $ciFeb] as $targetPeriod) {
+        $ci->save($ciPayload(['period' => $targetPeriod->id, 'material_key' => $kgCiKey, 'target_level' => '0']));
+    }
     $ciInputRevision = $ci->revision();
     $ciProjection = $ci->rows($ciDec, '000-CI-MAT', $ciMar)->firstWhere('material_key', $ciKey);
     $check(array_keys($ciProjection['months']) === $ciMonths && $ciProjection['stock_end'] === '215.000000',
@@ -191,8 +217,9 @@ try {
         $check($overrideProjection['months']['2038-12-01']['stock_end'] === '215.000000' &&
             $overrideProjection['months']['2039-01-01']['plan'] === '25' &&
             $overrideProjection['months']['2039-02-01']['stock_end'] === '60.000000' &&
-            $overrideProjection['months']['2039-02-01']['target_level'] === '2.000000',
-            'A future target override affects that month and subsequent balances without changing earlier months.');
+            $overrideProjection['months']['2039-02-01']['target_level'] === '1.500000' &&
+            $overrideProjection['months']['2039-03-01']['target_level'] === null,
+            'Changing one monthly target affects subsequent balances while keeping every other monthly target independent.');
         $ci->save($ciPayload(['period' => $ciJan->id, 'material_key' => $ci->key('CI-UNUSED', 'PCS'),
             'opening_stock' => '0', 'target_level' => '1']));
         $futureOnly = $ci->rows($ciDec, 'CI-UNUSED', $ciMar)->first();

@@ -170,15 +170,13 @@ class ImportCalculationService
             $settings = $byMaterial->get($row['material_key'], collect())->keyBy(fn ($input) => $input->month->format('Y-m-d'));
             $initialMonth = $settings->first(fn ($setting) => $setting->opening_stock !== null)?->month->format('Y-m-d');
             $previousEnd = null;
-            $target = null;
-            $targetMonth = null;
+
             for ($month = CarbonImmutable::parse($start); $month->format('Y-m-d') <= $end; $month = $month->addMonth()) {
                 $date = $month->format('Y-m-d');
                 $input = $settings->get($date);
-                if ($input?->target_level !== null) {
-                    $target = $input->target_level;
-                    $targetMonth = $date;
-                }
+                // Each target applies only to its own calendar month.
+                $target = $input?->target_level;
+                $targetMonth = $target !== null ? $date : null;
                 $automatic = $previousEnd !== null;
                 $openingEditable = ! $automatic && ($initialMonth === null || $date <= $initialMonth);
                 $opening = $automatic ? $previousEnd : ($openingEditable ? $input?->opening_stock : null);
@@ -188,7 +186,7 @@ class ImportCalculationService
                     || ($forceFrom !== null && $date >= $forceFrom));
                 $calculation = $recalculate
                     ? $this->formula->calculate($opening, $current, $next, $target, $row['snp'])
-                    : $this->formula->project($opening, $current, $next, $input?->plan_quantity);
+                    : $this->formula->project($opening, $current, $next, $target !== null ? $input?->plan_quantity : null);
                 if (! $recalculate && $calculation['plan'] === null) {
                     $calculation['error'] = $this->formula->calculate($opening, $current, $next, $target, $row['snp'])['error']
                         ?? $calculation['error'];
@@ -208,8 +206,6 @@ class ImportCalculationService
                     $result = array_replace($result, $closedLine->calculation_snapshot, [
                         'input' => null, 'opening_editable' => false, 'closed_id' => $closedLine->material_month_closing_id,
                     ]);
-                    $target = $result['target_level'];
-                    $targetMonth = $result['target_month'];
                 }
                 // Preserve the old estimate for display; carry only the verified actual into the next month.
                 $previousEnd = $closedLine ? $closedLine->actual_stock : $result['stock_end'];

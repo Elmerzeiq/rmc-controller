@@ -15,9 +15,6 @@
         @if (! $row['opening_auto'] && ! $row['opening_editable'])
             <div>Saldo awal mengikuti bulan pertama {{ \Carbon\Carbon::parse($row['initial_month'])->translatedFormat('F Y') }}. Lengkapi forecast dan target agar stok akhir dapat diteruskan ke bulan ini.</div>
         @endif
-        @if ($row['target_month'] && $row['target_month'] !== $period->month->format('Y-m-d'))
-            <div>Target saat ini mengikuti input {{ \Carbon\Carbon::parse($row['target_month'])->translatedFormat('F Y') }}.</div>
-        @endif
     </div>
     <form method="POST" action="{{ route('calculation-import.store') }}" class="card">
         @csrf
@@ -38,7 +35,7 @@
                 @endif
                 <div class="col-md-6">
                     <x-form.input name="target_level" label="Target level stok (bulan)" inputmode="decimal" maxlength="13"
-                        :value="$row['target_level']" help="Target berlaku mulai bulan ini sampai ada target baru. Kosongkan untuk mengikuti target sebelumnya jika tersedia." />
+                        :value="$row['target_level']" help="Target hanya berlaku pada bulan ini. Kosongkan untuk menghapus target bulan ini." />
                 </div>
             </div>
             <div class="form-text mt-3">Gunakan titik atau koma desimal tanpa pemisah ribuan. Perubahan target menghitung ulang plan dan estimasi stok akhir mulai bulan ini.</div>

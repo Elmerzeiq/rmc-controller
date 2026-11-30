@@ -64,12 +64,13 @@ try {
     $check($templateSheet->getHighestRow() === $ci->materialOptions(null)->count() + 1,
         'The template prepopulates all active materials for the selected SOURCE filter.');
     $templateBook->disconnectWorksheets();
+    $ci->save($ciPayload(['period' => $ciJan->id, 'target_level' => null]));
     $importOnly = $levels->template(collect([$ciDec, $ciJan]), 'IMPORT');
     $pcsTemplate = $importOnly['rows']->first(fn ($row) => $row[1] === '000-CI-MAT' && $row[2] === 'PCS');
     $kgTemplate = $importOnly['rows']->first(fn ($row) => $row[1] === '000-CI-MAT' && $row[2] === 'KG');
     $check($pcsTemplate[3] === '1.500000' && $pcsTemplate[4] === null && $kgTemplate[3] === '0.000000' &&
         $importOnly['rows']->every(fn ($row) => $row[0] === 'IMPORT'),
-        'Template values include explicit saved targets and zero, with inherited cells left blank.');
+        'Template values include explicit saved targets and zero, with unfilled months left blank.');
 
     $file = $workbook($headers, [
         ['IMPORT', '000-CI-MAT', 'PCS', '2,0', '1.25'],
@@ -101,7 +102,7 @@ try {
         'Unconfirmed imports cannot write any target.');
     $commit = $http('POST', '/calculation-import/input-level/'.$batch->id.'/commit', ['confirmed' => 1]);
     $check($commit->getStatusCode() === 302 && $batch->fresh()->status === 'committed' &&
-        $batch->fresh()->summary['changed_cells'] === 7 &&
+        $batch->fresh()->summary['changed_cells'] === 6 &&
         $ciRow($ciJan)['target_level'] === '2.000000' && $ciRow($ciFeb)['target_level'] === '1.250000' &&
         $ciRow($ciJan, $kgCiKey)['target_level'] === '3.000000' && $ciRow($ciFeb, $kgCiKey)['target_level'] === '0.000000' &&
         $ci->rows($ciJan, null, null, 'LOCAL')->firstWhere('material_key', $localKey)['target_level'] === '0.700000',
@@ -140,9 +141,10 @@ try {
         'An entirely unfilled template cannot be confirmed as a target update.');
     $reset = $levels->preview($workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', 'IKUTI', null]]), [...$range, 'source' => null]);
     $levels->commit($reset);
-    $check($ciRow($ciJan)['target_level'] === '1.500000' &&
+    $check($ciRow($ciJan)['target_level'] === null && $ciRow($ciJan)['plan'] === null &&
+        $ciRow($ciDec)['target_level'] === '1.500000' &&
         $ciRow($ciFeb)['target_level'] === '1.250000' && $ciRow($ciJan)['input']->opening_stock === '777.000000',
-        'IKUTI clears just the selected override; a blank cell preserves its existing target.');
+        'IKUTI removes only the selected monthly target without inheriting; a blank cell preserves its existing target.');
     $saved = $state();
 
     foreach ([

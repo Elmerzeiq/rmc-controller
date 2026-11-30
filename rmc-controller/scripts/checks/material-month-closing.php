@@ -70,6 +70,11 @@ try {
         ImportCalculationInput::create(['month' => '2068-11-01',
             'material_key' => $ci->key($bom->part_no_erp, $bom->unit, $bom->source),
             'part_no_erp' => $bom->part_no_erp, 'unit' => $bom->unit, 'opening_stock' => '1000', 'target_level' => '1.5']);
+        foreach (['2068-12-01', '2069-01-01'] as $targetMonth) {
+            ImportCalculationInput::create(['month' => $targetMonth,
+                'material_key' => $ci->key($bom->part_no_erp, $bom->unit, $bom->source),
+                'part_no_erp' => $bom->part_no_erp, 'unit' => $bom->unit, 'target_level' => '1.5']);
+        }
     }
     $ci->refreshPlans();
     $key = $ci->key('CLOSE-00', 'PCS');
@@ -250,6 +255,10 @@ try {
         'Future target changes do not alter the closed month.');
     $decInput->update(['target_level' => null]);
     $ci->refreshPlans();
+    $withoutTarget = $ci->rows($dec, 'CLOSE-00')->firstWhere('material_key', $key);
+    $check($withoutTarget['opening_stock'] === '700.000000' && $withoutTarget['target_level'] === null
+        && $withoutTarget['target_month'] === null && $withoutTarget['plan'] === null,
+        'A closed month carries verified stock, but its snapshot target is never inherited by an unfilled next month.');
 
     $page = $http('GET', '/calculation-import/month-closing', ['period' => $nov->id, 'source' => 'IMPORT']);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Buka kembali bulan')
