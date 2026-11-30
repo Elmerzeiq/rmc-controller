@@ -1,6 +1,6 @@
 # Migration SO, BOM Master, dan BOM Conversion
 
-Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Master Kategori, 1 rencana aktif, 1 Calculation Import, 1 A3 Report, dan 1 ukuran material BOM)**. Laravel menambahkan tabel teknis `migrations`, sehingga total skema adalah **23 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
+Folder `database/migrations` berisi **28 migration**. Laravel mencatat migration yang sudah dijalankan pada tabel teknis `migrations`; total skema saat ini adalah **34 tabel**. Seluruh data komposisi BOM disimpan pada satu tabel `bom_master`.
 
 ## Urutan migration
 
@@ -28,6 +28,12 @@ Folder `database/migrations` berisi **22 migration (15 awal, 2 Unit, 1 Master Ka
 | 20 | [2026_11_06_000001_create_import_calculation_inputs.php](../database/migrations/2026_11_06_000001_create_import_calculation_inputs.php) | `import_calculation_inputs` | Input stok awal dan target level per material IMPORT dan bulan. |
 | 21 | [2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php) | `a3_reports`, `a3_report_lines`, `a3_daily_values`, `a3_holidays` | Laporan bulanan, baris material, nilai harian, dan kalender hari libur A3. |
 | 22 | [2026_11_12_000001_add_ukuran_material_to_bom_master_table.php](../database/migrations/2026_11_12_000001_add_ukuran_material_to_bom_master_table.php) | `bom_master` | Kolom bilangan bulat nullable untuk ukuran material. |
+| 23 | [2026_11_24_000001_create_bom_reference_masters.php](../database/migrations/2026_11_24_000001_create_bom_reference_masters.php) | `divisions`, `customers`, `suppliers`, `bom_statuses` | Master nilai BOM; nilai yang sudah ada disalin dari BOM tanpa menulis ulang riwayat. |
+| 24 | [2026_11_24_000001_create_workspace_notifications.php](../database/migrations/2026_11_24_000001_create_workspace_notifications.php) | `notifications`, `a3_stock_alert_states` | Notifikasi aplikasi dan status alert stok A3. |
+| 25 | [2026_11_24_000002_expand_notification_data.php](../database/migrations/2026_11_24_000002_expand_notification_data.php) | `notifications` | Memperbesar kolom data notifikasi. |
+| 26 | [2026_11_27_000001_create_material_month_closings.php](../database/migrations/2026_11_27_000001_create_material_month_closings.php) | `material_month_closings`, `material_month_closing_lines` | Penutupan bulan per SOURCE dan snapshot saldo material. |
+| 27 | [2026_11_27_000002_store_material_plans.php](../database/migrations/2026_11_27_000002_store_material_plans.php) | `import_calculation_inputs` | Menyimpan plan quantity dan plan target level. |
+| 28 | [2026_11_30_000001_add_warehouses_to_a3.php](../database/migrations/2026_11_30_000001_add_warehouses_to_a3.php) | `warehouses`, `a3_warehouse_stocks`, `a3_warehouse_transfers`, `users`, `a3_daily_values` | Gudang dan saldo/transfer A3 per gudang, penugasan gudang user, serta pemindahan saldo lama ke Gudang Utama. |
 
 ## Dua puluh satu kolom data BOM
 
@@ -97,11 +103,11 @@ Rollback menghapus tabel input. Migrate–rollback–migrate diuji pada SQLite d
 
 ## A3 Report
 
-Satu migration `2026_11_10_000001_create_a3_report_tables.php` membuat seluruh tabel A3: laporan bulanan, baris material, nilai harian, dan hari libur. Beginning stock serta transaksi aktual dikelola langsung oleh A3 tanpa tabel ledger terpisah. Rollback menghapus data A3; cadangkan database sebelum rollback. Lihat [A3 Report](a3-report.md).
+Migration `2026_11_10_000001_create_a3_report_tables.php` membuat laporan bulanan, baris material, nilai harian, dan hari libur. Migration `2026_11_30_000001_add_warehouses_to_a3.php` membuat master gudang, saldo awal per gudang, serta transfer antar gudang; nilai transaksi harian juga kini dibedakan per gudang. Data A3 lama dipetakan ke Gudang Utama dan akun ber-role Warehouse ditugaskan ke gudang tersebut. Rollback migration gudang menghapus data gudang dan mengembalikan struktur nilai harian lama; cadangkan database sebelum rollback. Lihat [A3 Report](a3-report.md).
 
 ## Profil akses Admin, Warehouse, dan Viewer
 
-Profil akses dikelola oleh `RolePermissionSeeder` yang sudah ada, tanpa migration tambahan. Jalankan `php artisan db:seed --class=RolePermissionSeeder --force` pada instalasi lama atau `php artisan migrate --seed --force` pada database baru.
+Profil akses tetap dikelola oleh `RolePermissionSeeder`. Migration gudang menambahkan kolom `users.warehouse_id` untuk penugasan; seeder menyelaraskan role dan permission. Jalankan `php artisan db:seed --class=RolePermissionSeeder --force` pada instalasi lama atau `php artisan migrate --seed --force` pada database baru.
 
 Seeder menambahkan permission A3 dan pembacaan administrasi serta menyelaraskan tiga profil sistem. Staff RMC sistem menjadi Warehouse; akun, password, dan keanggotaan pengguna dipertahankan. Role tambahan tetap tersedia. Pemeriksaan pembaruan profil dan pembatasan akses tersedia melalui `php scripts/check-bom-master.php --access-roles`.
 

@@ -6,8 +6,11 @@ use App\Models\A3DailyValue;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
+use App\Models\A3WarehouseStock;
+use App\Models\A3WarehouseTransfer;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,12 +25,13 @@ class A3ReportService
         private AuditLogService $audit,
     ) {}
 
-    public function report(PlanningPeriod $period, ?string $source = 'IMPORT'): array
+    public function report(PlanningPeriod $period, ?string $source = 'IMPORT', ?int $warehouseId = null): array
     {
         $sourceRows = $this->calculations->rows($period, null, null, $source);
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
-        [$report, $previousKeys, $reportChanged, $created, $notificationChanges] = DB::transaction(function () use ($sourceRows, $monthDate) {
+        [$report, $previousKeys, $reportChanged, $created, $notificationChanges, $previousLines] =
+            DB::transaction(function () use ($sourceRows, $monthDate) {
             $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
             $before = $report?->toArray();
             $changed = false;
@@ -54,7 +58,8 @@ class A3ReportService
                     $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
                         ->on('latest.latest_month', '=', 'history_report.month');
                 })
-                ->select('a3_report_lines.*')->with(['report', 'dailyValues'])->get()->keyBy('material_key');
+                ->select('a3_report_lines.*')->with(['report', 'dailyValues', 'warehouseStocks.warehouse'])
+                ->get()->keyBy('material_key');
 
             foreach ($sourceRows as $source) {
                 $line = $existingLines->get($source['material_key']);
@@ -101,6 +106,9 @@ class A3ReportService
                     $line->save();
                     $changed = true;
                 }
+                if ($this->syncWarehouseStocks($line, $previousLine)) {
+                    $changed = true;
+                }
             }
 
             if ($changed) {
@@ -113,8 +121,9 @@ class A3ReportService
                 }
             }
 
-            return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true), $changed, $before === null, $notificationChanges];
-        }, 3);
+                return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true), $changed,
+                    $before === null, $notificationChanges, $previousLines];
+            }, 3);
         if ($reportChanged) {
             app(WorkspaceNotificationService::class)->a3Changed(
                 $report,
@@ -124,14 +133,18 @@ class A3ReportService
         }
 
         $calendar = $this->calendarDates($month);
-        $lines = $report->lines()->with('dailyValues')
+        $lines = $report->lines()->with(['dailyValues', 'warehouseStocks.warehouse', 'transfers'])
             ->whereIn('material_key', $sourceRows->pluck('material_key'))->get()->keyBy('material_key');
         $holidays = A3Holiday::whereBetween('date', [$month->format('Y-m-d'), $month->endOfMonth()->format('Y-m-d')])
             ->orderBy('date')->get();
-        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar, $previousKeys) {
+        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar, $previousKeys, $warehouseId, $previousLines) {
             $line = $lines->get($source['material_key']);
+            $previousLine = $previousLines->get($source['material_key']);
+            $hasPreviousWarehouseStock = $warehouseId !== null &&
+                $previousLine?->warehouseStocks->contains('warehouse_id', $warehouseId);
+            $canSetBeginning = $warehouseId !== null && ! $hasPreviousWarehouseStock;
 
-            return $this->composeLine($source, $line, $calendar['dates'], $calendar['working_dates'], ! isset($previousKeys[$source['material_key']]));
+            return $this->composeLine($source, $line, $calendar['dates'], $calendar['working_dates'], $canSetBeginning, $warehouseId);
         });
 
         return [
@@ -143,10 +156,11 @@ class A3ReportService
             'holidays' => $holidays,
             'revision' => $report->revision,
             'planning_revision' => PlanningState::current()->revision,
+            'warehouse_id' => $warehouseId,
         ];
     }
 
-    public function reportsForRange(Collection $periods, string $dateFrom, string $dateTo, ?string $source = 'IMPORT'): Collection
+    public function reportsForRange(Collection $periods, string $dateFrom, string $dateTo, ?string $source = 'IMPORT', ?int $warehouseId = null): Collection
     {
         if ($dateFrom > $dateTo) {
             throw ValidationException::withMessages(['date_to' => 'Tanggal sampai harus sama atau setelah tanggal dari.']);
@@ -165,9 +179,9 @@ class A3ReportService
         }
 
         // Refresh months in order so each beginning follows the previous month's actual closing stock.
-        return DB::transaction(function () use ($selected, $dateFrom, $dateTo, $source) {
-            return collect($selected)->map(function ($period) use ($dateFrom, $dateTo, $source) {
-                $data = $this->report($period, $source);
+        return DB::transaction(function () use ($selected, $dateFrom, $dateTo, $source, $warehouseId) {
+            return collect($selected)->map(function ($period) use ($dateFrom, $dateTo, $source, $warehouseId) {
+                $data = $this->report($period, $source, $warehouseId);
                 $data['period'] = $period;
                 $data['dates'] = array_values(array_filter(
                     $data['dates'],
@@ -197,6 +211,45 @@ class A3ReportService
             'plan_production' => $source['fg_count'],
             'forecast_usage' => $source['forecast'],
         ];
+    }
+
+    private function syncWarehouseStocks(A3ReportLine $line, ?A3ReportLine $previousLine): bool
+    {
+        $warehouses = Warehouse::where('is_active', true)->orderBy('id')->get();
+        $stocks = $line->warehouseStocks()->get()->keyBy('warehouse_id');
+        $previousStocks = $previousLine?->warehouseStocks?->keyBy('warehouse_id') ?? collect();
+        $changed = false;
+        foreach ($warehouses as $warehouse) {
+            $stock = $stocks->get($warehouse->id);
+            $previousStock = $previousStocks->get($warehouse->id);
+            $beginning = $previousStock
+                ? $previousStock->actualStockAt($previousLine->report->month->copy()->endOfMonth()->format('Y-m-d'))
+                : ($previousLine === null && $warehouse->code === 'UTAMA' ? $line->beginning_stock : null);
+            if (! $stock) {
+                $stock = $line->warehouseStocks()->create([
+                    'warehouse_id' => $warehouse->id,
+                    'beginning_stock' => $beginning,
+                ]);
+                $stocks->put($warehouse->id, $stock);
+                $changed = true;
+            } elseif ($previousStock && $stock->beginning_stock !== $beginning) {
+                $stock->update(['beginning_stock' => $beginning]);
+                $changed = true;
+            }
+        }
+        $line->setRelation('warehouseStocks', $stocks->values());
+        $beginnings = $stocks->pluck('beginning_stock');
+        $total = $beginnings->contains(null) ? null : $beginnings->reduce(
+            fn (string $sum, string $value) => bcadd($sum, $value, self::SCALE),
+            '0.000000',
+        );
+        if ($line->beginning_stock !== $total) {
+            $line->beginning_stock = $total;
+            $line->save();
+            $changed = true;
+        }
+
+        return $changed;
     }
 
     private function previousStock(string $monthDate, string $materialKey): array
@@ -311,69 +364,83 @@ class A3ReportService
         return $result;
     }
 
-    private function composeLine(array $source, A3ReportLine $line, array $dates, array $workingDates, bool $canSetBeginning): array
+    private function composeLine(array $source, A3ReportLine $line, array $dates, array $workingDates,
+        bool $canSetBeginning, ?int $warehouseId): array
     {
-        $stored = $line->dailyValues->keyBy(fn ($value) => $value->date->format('Y-m-d').'|'.$value->type);
+        $values = $warehouseId === null
+            ? $line->dailyValues
+            : $line->dailyValues->where('warehouse_id', $warehouseId);
+        $stored = $values->groupBy(fn ($value) => $value->date->format('Y-m-d').'|'.$value->type);
+        $warehouseStock = $warehouseId === null ? null : $line->warehouseStocks->firstWhere('warehouse_id', $warehouseId);
+        $beginning = $warehouseId === null ? $line->beginning_stock : $warehouseStock?->beginning_stock;
+        $transfers = $warehouseId === null
+            ? collect()
+            : $line->transfers->filter(fn ($transfer) => (int) $transfer->from_warehouse_id === $warehouseId ||
+                (int) $transfer->to_warehouse_id === $warehouseId);
         $plan = $this->planAllocation($source['forecast'], $workingDates);
-        $beginning = $line->beginning_stock;
-        $scheduleCumulative = '0';
-        $receiptCumulative = '0';
-        $outCumulative = '0';
-        $planCumulative = '0';
+        $cumulative = array_fill_keys(['schedule_receipt', 'actual_receipt', 'actual_out', 'transfer_in', 'transfer_out'], '0.000000');
+        $planCumulative = '0.000000';
         $daily = [];
         foreach ($dates as $date) {
             $key = $date->format('Y-m-d');
-            $scheduleEntry = $stored->get($key.'|schedule_receipt');
-            $receiptEntry = $stored->get($key.'|actual_receipt');
-            $outEntry = $stored->get($key.'|actual_out');
-            $schedule = $scheduleEntry?->quantity ?? '0.000000';
-            $receipt = $receiptEntry?->quantity ?? '0.000000';
-            $out = $outEntry?->quantity ?? '0.000000';
-            $planUse = array_key_exists($key, $plan)
-                ? $plan[$key]
+            $quantities = [];
+            $entries = [];
+            foreach (['schedule_receipt', 'actual_receipt', 'actual_out'] as $type) {
+                $group = $stored->get($key.'|'.$type, collect());
+                $quantities[$type] = $group->reduce(
+                    fn (string $sum, A3DailyValue $value) => bcadd($sum, $value->quantity, self::SCALE),
+                    '0.000000',
+                );
+                $entries[$type] = $warehouseId === null ? null : $group->first();
+                $cumulative[$type] = bcadd($cumulative[$type], $quantities[$type], self::SCALE);
+            }
+            $dayTransfers = $transfers->filter(fn ($transfer) => $transfer->date->format('Y-m-d') === $key);
+            $quantities['transfer_in'] = $dayTransfers->where('to_warehouse_id', $warehouseId)
+                ->reduce(fn (string $sum, $transfer) => bcadd($sum, $transfer->quantity, self::SCALE), '0.000000');
+            $quantities['transfer_out'] = $dayTransfers->where('from_warehouse_id', $warehouseId)
+                ->reduce(fn (string $sum, $transfer) => bcadd($sum, $transfer->quantity, self::SCALE), '0.000000');
+            foreach (['transfer_in', 'transfer_out'] as $type) {
+                $cumulative[$type] = bcadd($cumulative[$type], $quantities[$type], self::SCALE);
+            }
+            $planUse = array_key_exists($key, $plan) ? $plan[$key]
                 : ($source['forecast'] === null ? null : '0.000000');
-            $scheduleCumulative = bcadd($scheduleCumulative, $schedule, self::SCALE);
-            $receiptCumulative = bcadd($receiptCumulative, $receipt, self::SCALE);
-            $outCumulative = bcadd($outCumulative, $out, self::SCALE);
             if ($planUse !== null) {
                 $planCumulative = bcadd($planCumulative, $planUse, self::SCALE);
             }
+            $actualStock = $beginning === null ? null : bcsub(
+                bcadd(bcadd($beginning, $cumulative['actual_receipt'], self::SCALE), $cumulative['transfer_in'], self::SCALE),
+                bcadd($cumulative['actual_out'], $cumulative['transfer_out'], self::SCALE),
+                self::SCALE,
+            );
             $daily[$key] = [
-                'schedule_receipt' => $schedule,
-                'actual_receipt' => $receipt,
-                'actual_out' => $out,
-                'outstanding_receipt' => bcsub($scheduleCumulative, $receiptCumulative, self::SCALE),
+                ...$quantities,
+                'outstanding_receipt' => bcsub($cumulative['schedule_receipt'], $cumulative['actual_receipt'], self::SCALE),
                 'plan_use' => $planUse,
-                'simulated_stock' => $beginning === null || $source['forecast'] === null
-                    ? null
-                    : bcsub(bcadd($beginning, $scheduleCumulative, self::SCALE), $planCumulative, self::SCALE),
-                'actual_stock' => $beginning === null
-                    ? null
-                    : bcsub(bcadd($beginning, $receiptCumulative, self::SCALE), $outCumulative, self::SCALE),
-                'entries' => [
-                    'schedule_receipt' => $scheduleEntry,
-                    'actual_receipt' => $receiptEntry,
-                    'actual_out' => $outEntry,
-                ],
+                'simulated_stock' => $beginning === null || $source['forecast'] === null ? null
+                    : bcsub(bcadd($beginning, $cumulative['schedule_receipt'], self::SCALE), $planCumulative, self::SCALE),
+                'actual_stock' => $actualStock,
+                'entries' => $entries,
             ];
         }
         $lastDay = $daily ? end($daily) : null;
-        $status = $this->stockStatus($lastDay['actual_stock'] ?? null, $line->minimum_stock, $line->snp);
 
         return [
             'line' => $line,
             'source' => $source,
+            'warehouse_stock' => $warehouseStock,
             'daily' => $daily,
             'totals' => [
-                'schedule_receipt' => $scheduleCumulative,
-                'actual_receipt' => $receiptCumulative,
+                'schedule_receipt' => $cumulative['schedule_receipt'],
+                'actual_receipt' => $cumulative['actual_receipt'],
                 'outstanding_receipt' => $lastDay['outstanding_receipt'] ?? '0.000000',
                 'plan_use' => $source['forecast'] ?? null,
-                'actual_out' => $outCumulative,
+                'actual_out' => $cumulative['actual_out'],
+                'transfer_in' => $cumulative['transfer_in'],
+                'transfer_out' => $cumulative['transfer_out'],
                 'simulated_stock' => $lastDay['simulated_stock'] ?? $beginning,
                 'actual_stock' => $lastDay['actual_stock'] ?? $beginning,
             ],
-            'status' => $status,
+            'status' => $this->stockStatus($lastDay['actual_stock'] ?? null, $line->minimum_stock, $line->snp),
             'can_set_beginning' => $canSetBeginning,
         ];
     }
@@ -435,13 +502,21 @@ class A3ReportService
             }
             $line->address = $data['address'] ?? null;
             if (array_key_exists('beginning_stock', $data)) {
-                if ($this->previousStock($report->month->format('Y-m-d'), $line->material_key)['found']) {
+                $data['warehouse_id'] ??= auth()->user()?->warehouseScopeId()
+                    ?? Warehouse::where('code', 'UTAMA')->value('id');
+                $warehouse = $this->assertWarehouseAccess((int) $data['warehouse_id']);
+                $stock = $line->warehouseStocks()->where('warehouse_id', $warehouse->id)->lockForUpdate()->firstOrFail();
+                if ($this->previousWarehouseStock($report->month->format('Y-m-d'), $line->material_key, $warehouse->id)['found']) {
                     throw ValidationException::withMessages([
                         'beginning_stock' => 'Beginning stock berasal dari actual stock bulan sebelumnya dan tidak dapat diubah.',
                     ]);
                 }
-                $line->beginning_stock = $this->decimal($data['beginning_stock']);
-                $this->assertNonNegativeActualStock($line, 'beginning_stock');
+                $beforeStock = $stock->toArray();
+                $stock->beginning_stock = $this->decimal($data['beginning_stock']);
+                $stock->save();
+                $this->assertNonNegativeWarehouseStock($stock, 'beginning_stock');
+                $this->recalculateLineBeginning($line);
+                $this->audit->record('a3.warehouse.beginning_stock', $stock, $beforeStock, $stock->fresh()->toArray());
             }
             if ($line->minimum_stock !== null && $line->maximum_stock !== null &&
                 bccomp($line->minimum_stock, $line->maximum_stock, self::SCALE) > 0) {
@@ -449,7 +524,7 @@ class A3ReportService
                     'maximum_stock' => 'MAX harus lebih besar atau sama dengan MIN.',
                 ]);
             }
-            $changed = $line->isDirty();
+            $changed = $line->isDirty() || array_key_exists('beginning_stock', $data);
             $changedFields = array_keys($line->getDirty());
             $line->save();
             $report->increment('revision');
@@ -484,7 +559,7 @@ class A3ReportService
                 );
             }
             if (array_key_exists('beginning_stock', $data)) {
-                $this->refreshFutureBeginnings($line, 'beginning_stock');
+                $this->refreshFutureWarehouseBeginnings($line, (int) $data['warehouse_id'], 'beginning_stock');
             }
             app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
@@ -495,6 +570,10 @@ class A3ReportService
         app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
             $report = $this->lockReport($report, $data);
             $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);
+            $warehouseId = $data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
+                ?? Warehouse::where('code', 'UTAMA')->value('id');
+            $warehouse = $this->assertWarehouseAccess((int) $warehouseId);
+            $stock = $line->warehouseStocks()->where('warehouse_id', $warehouse->id)->firstOrFail();
             $date = CarbonImmutable::parse($data['date']);
             if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
                 throw ValidationException::withMessages([
@@ -503,11 +582,13 @@ class A3ReportService
             }
             $quantity = $this->decimal($data['quantity']) ?? '0.000000';
             $value = A3DailyValue::where('a3_report_line_id', $line->id)
+                ->where('warehouse_id', $warehouse->id)
                 ->whereDate('date', $date->format('Y-m-d'))->where('type', $data['type'])
                 ->lockForUpdate()->first();
             $before = $value?->toArray();
             $value ??= new A3DailyValue([
                 'a3_report_line_id' => $line->id,
+                'warehouse_id' => $warehouse->id,
                 'date' => $date->format('Y-m-d'),
                 'type' => $data['type'],
                 'created_by' => auth()->id(),
@@ -520,7 +601,7 @@ class A3ReportService
             $changed = $before === null || $value->isDirty();
             $value->save();
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
-                $this->assertNonNegativeActualStock($line);
+                $this->assertNonNegativeWarehouseStock($stock);
             }
             $report->increment('revision');
             $this->audit->record('a3.daily.'.$data['type'], $value, $before, $value->fresh()->toArray());
@@ -541,10 +622,125 @@ class A3ReportService
                 ])]);
             }
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
-                $this->refreshFutureBeginnings($line);
+                $this->refreshFutureWarehouseBeginnings($line, $warehouse->id);
             }
             app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
+    }
+
+    public function saveTransfer(A3Report $report, array $data): void
+    {
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
+            $report = $this->lockReport($report, $data);
+            $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);
+            $from = $this->assertWarehouseAccess((int) $data['from_warehouse_id']);
+            $to = Warehouse::where('is_active', true)->findOrFail((int) $data['to_warehouse_id']);
+            if ($from->is($to)) {
+                throw ValidationException::withMessages(['to_warehouse_id' => 'Gudang tujuan harus berbeda.']);
+            }
+            $date = CarbonImmutable::parse($data['date']);
+            if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
+                throw ValidationException::withMessages(['date' => 'Pilih hari kerja dalam bulan laporan.']);
+            }
+            $quantity = $this->decimal($data['quantity']);
+            if ($quantity === null || bccomp($quantity, '0', self::SCALE) <= 0) {
+                throw ValidationException::withMessages(['quantity' => 'Jumlah transfer harus lebih dari nol.']);
+            }
+            $fromStock = $line->warehouseStocks()->where('warehouse_id', $from->id)->firstOrFail();
+            $line->warehouseStocks()->firstOrCreate(['warehouse_id' => $to->id], ['beginning_stock' => null]);
+            $transfer = A3WarehouseTransfer::create([
+                'a3_report_line_id' => $line->id,
+                'date' => $date->format('Y-m-d'),
+                'from_warehouse_id' => $from->id,
+                'to_warehouse_id' => $to->id,
+                'quantity' => $quantity,
+                'reference' => $data['reference'] ?? null,
+                'notes' => $data['notes'] ?? null,
+                'created_by' => auth()->id(),
+            ]);
+            $this->assertNonNegativeWarehouseStock($fromStock);
+            $report->increment('revision');
+            $this->audit->record('a3.warehouse.transfer', $transfer, null, $transfer->toArray());
+            $this->refreshFutureWarehouseBeginnings($line, $from->id);
+            $this->refreshFutureWarehouseBeginnings($line, $to->id);
+            app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
+        }, 3));
+    }
+
+    private function assertWarehouseAccess(int $warehouseId): Warehouse
+    {
+        $warehouse = Warehouse::where('is_active', true)->findOrFail($warehouseId);
+        $user = auth()->user();
+        if ($user?->isWarehouseUser() && (int) $user->warehouseScopeId() !== $warehouseId) {
+            abort(403);
+        }
+
+        return $warehouse;
+    }
+
+    private function previousWarehouseStock(string $monthDate, string $materialKey, int $warehouseId): array
+    {
+        $line = A3ReportLine::query()->where('material_key', $materialKey)
+            ->whereHas('report', fn ($query) => $query->where('month', '<', $monthDate))
+            ->with(['report', 'warehouseStocks'])
+            ->get()->sortByDesc(fn ($item) => $item->report->month->format('Y-m-d'))->first();
+        $stock = $line?->warehouseStocks->firstWhere('warehouse_id', $warehouseId);
+
+        return [
+            'found' => $stock !== null,
+            'quantity' => $stock?->actualStockAt($line->report->month->copy()->endOfMonth()->format('Y-m-d')),
+        ];
+    }
+
+    private function recalculateLineBeginning(A3ReportLine $line): void
+    {
+        $values = $line->warehouseStocks()->pluck('beginning_stock');
+        $line->beginning_stock = $values->contains(null) ? null : $values->reduce(
+            fn (string $sum, string $value) => bcadd($sum, $value, self::SCALE),
+            '0.000000',
+        );
+        $line->save();
+    }
+
+    private function assertNonNegativeWarehouseStock(A3WarehouseStock $stock, string $field = 'quantity'): void
+    {
+        if ($stock->beginning_stock === null) {
+            throw ValidationException::withMessages([$field => 'Isi Beginning Stock gudang terlebih dahulu.']);
+        }
+        $line = $stock->line()->with('report')->firstOrFail();
+        $from = $line->report->month->format('Y-m-d');
+        $through = $line->report->month->copy()->endOfMonth()->format('Y-m-d');
+        for ($date = CarbonImmutable::parse($from); $date->format('Y-m-d') <= $through; $date = $date->addDay()) {
+            if (bccomp($stock->actualStockAt($date->format('Y-m-d')), '0', self::SCALE) < 0) {
+                throw ValidationException::withMessages([
+                    $field => 'Perubahan membuat stok gudang negatif pada '.$date->format('Y-m-d').'.',
+                ]);
+            }
+        }
+    }
+
+    private function refreshFutureWarehouseBeginnings(A3ReportLine $line, int $warehouseId, string $field = 'quantity'): void
+    {
+        $previousStock = $line->warehouseStocks()->where('warehouse_id', $warehouseId)->firstOrFail();
+        $futureLines = A3ReportLine::query()->where('material_key', $line->material_key)
+            ->whereHas('report', fn ($query) => $query->where('month', '>', $line->report->month->format('Y-m-d')))
+            ->with('report')->get()->sortBy(fn ($item) => $item->report->month->format('Y-m-d'));
+        foreach ($futureLines as $futureLine) {
+            $beginning = $previousStock->actualStockAt($previousStock->line->report->month->copy()->endOfMonth()->format('Y-m-d'));
+            $futureStock = $futureLine->warehouseStocks()->firstOrCreate(
+                ['warehouse_id' => $warehouseId],
+                ['beginning_stock' => $beginning],
+            );
+            if ($futureStock->beginning_stock !== $beginning) {
+                $before = $futureStock->toArray();
+                $futureStock->update(['beginning_stock' => $beginning]);
+                $this->assertNonNegativeWarehouseStock($futureStock, $field);
+                $this->recalculateLineBeginning($futureLine);
+                $futureLine->report->increment('revision');
+                $this->audit->record('a3.warehouse.beginning_stock.rollover', $futureStock, $before, $futureStock->fresh()->toArray());
+            }
+            $previousStock = $futureStock;
+        }
     }
 
     private function isWorkingDate(CarbonImmutable $date): bool

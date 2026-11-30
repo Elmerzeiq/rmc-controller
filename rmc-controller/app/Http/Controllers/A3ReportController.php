@@ -8,11 +8,13 @@ use App\Http\Requests\A3MaterialSettingsRequest;
 use App\Http\Requests\A3OutImportRequest;
 use App\Http\Requests\A3RevisionRequest;
 use App\Http\Requests\A3ScheduleReceiptImportRequest;
+use App\Http\Requests\A3WarehouseTransferRequest;
 use App\Http\Requests\ImportCommitRequest;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
+use App\Models\Warehouse;
 use App\Services\A3OutImportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
@@ -33,7 +35,18 @@ class A3ReportController extends Controller
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id'],
         ]);
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
+        $warehouseId = $request->user()->warehouseScopeId();
+        if ($request->user()->isWarehouseUser() && $warehouseId === null) {
+            abort(403, 'Akun Warehouse belum memiliki gudang.');
+        }
+        if (! $request->user()->isWarehouseUser()) {
+            $warehouseId = $request->filled('warehouse') ? $request->integer('warehouse') : null;
+        }
+        $selectedWarehouse = $warehouseId === null ? null : $warehouses->firstWhere('id', $warehouseId);
+        abort_if($warehouseId !== null && ! $selectedWarehouse, 404);
         $source = $request->input('source', 'IMPORT');
         $periods = PlanningPeriod::orderBy('month')->get();
         $period = null;
@@ -56,7 +69,7 @@ class A3ReportController extends Controller
             $monthStart = CarbonImmutable::parse($period->month)->startOfMonth();
             $dateFrom = $request->input('date_from') ?: $monthStart->format('Y-m-d');
             $dateTo = $request->input('date_to') ?: $monthStart->endOfMonth()->format('Y-m-d');
-            $reports = $service->reportsForRange($periods, $dateFrom, $dateTo, $source);
+            $reports = $service->reportsForRange($periods, $dateFrom, $dateTo, $source, $warehouseId);
         }
         $allRows = $reports->flatMap(fn ($monthly) => $monthly['rows']);
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
@@ -100,6 +113,7 @@ class A3ReportController extends Controller
             $monthly['period']->month->format('Y-m') => [
                 'action' => route('a3-report.holidays.store', [
                     $monthly['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo,
+                    'warehouse' => $warehouseId,
                     'filters' => $columnFilters ? json_encode($columnFilters) : null,
                     'page' => $rangeRows->currentPage(),
                 ]),
@@ -107,12 +121,13 @@ class A3ReportController extends Controller
             ],
         ])->all();
 
-        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows'));
+        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId'));
     }
 
     public function importOut(Request $request)
     {
-        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'source' => ['nullable', 'string', 'in:LOCAL,IMPORT']]);
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'source' => ['nullable', 'string', 'in:LOCAL,IMPORT'],
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id']]);
 
         return $this->outImportPage($request);
     }
@@ -153,10 +168,11 @@ class A3ReportController extends Controller
 
     public function scheduleReceiptImport(Request $request)
     {
-        $request->validate(['date' => ['nullable', 'date_format:Y-m-d']]);
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'],
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id']]);
         $date = $request->input('date') ?? now()->format('Y-m-d');
 
-        return $this->scheduleReceiptImportPage($date);
+        return $this->scheduleReceiptImportPage($date, request: $request);
     }
 
     public function scheduleReceiptImportTemplate(ReportExportService $exports)
@@ -199,23 +215,42 @@ class A3ReportController extends Controller
         return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
     }
 
-    private function scheduleReceiptImportPage(string $date, ?ImportBatch $batch = null)
+    private function scheduleReceiptImportPage(string $date, ?ImportBatch $batch = null, ?Request $request = null)
     {
+        $warehouseId = $batch?->summary['warehouse_id'] ?? $this->importWarehouseId($request ?? request());
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
         $history = ImportBatch::where('type', A3ScheduleReceiptImportService::TYPE)
             ->where('user_id', auth()->id())->latest()->limit(10)->get();
 
-        return view('a3-report.import-schedule-receipt', compact('date', 'batch', 'rows', 'history'));
+        return view('a3-report.import-schedule-receipt', compact('date', 'batch', 'rows', 'history', 'warehouses', 'warehouseId'));
     }
 
     private function outImportPage(Request $request, ?ImportBatch $batch = null)
     {
         $date = $batch ? $batch->summary['date'] : ($request->input('date') ?? now()->format('Y-m-d'));
         $source = $batch ? $batch->summary['source'] : $request->input('source', 'IMPORT');
+        $warehouseId = $batch?->summary['warehouse_id'] ?? $this->importWarehouseId($request);
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
         $history = ImportBatch::where('type', A3OutImportService::TYPE)->where('user_id', auth()->id())->latest()->limit(10)->get();
 
-        return view('a3-report.import-out', compact('date', 'source', 'batch', 'rows', 'history'));
+        return view('a3-report.import-out', compact('date', 'source', 'batch', 'rows', 'history', 'warehouses', 'warehouseId'));
+    }
+
+    private function importWarehouseId(Request $request): int
+    {
+        $user = $request->user();
+        $warehouseId = $user->warehouseScopeId() ?? ($request->filled('warehouse') ? $request->integer('warehouse') : null);
+        if ($user->isWarehouseUser() && $warehouseId === null) {
+            abort(403, 'Akun Warehouse belum memiliki gudang.');
+        }
+        $warehouseId ??= Warehouse::where('is_active', true)->orderBy('code')->value('id');
+        if (! $warehouseId || ! Warehouse::where('is_active', true)->whereKey($warehouseId)->exists()) {
+            throw ValidationException::withMessages(['warehouse' => 'Pilih gudang aktif untuk import A3.']);
+        }
+
+        return (int) $warehouseId;
     }
 
     public function saveMaterialSettings(
@@ -238,6 +273,17 @@ class A3ReportController extends Controller
 
         return redirect()->route('a3-report.index', ['period' => $this->periodId($a3Report), ...$this->dateFilters($request)])
             ->with('success', 'Nilai harian A3 berhasil disimpan.');
+    }
+
+    public function saveTransfer(
+        A3WarehouseTransferRequest $request,
+        A3Report $a3Report,
+        A3ReportService $service,
+    ) {
+        $service->saveTransfer($a3Report, $request->validated());
+
+        return redirect()->route('a3-report.index', ['period' => $this->periodId($a3Report), ...$this->dateFilters($request)])
+            ->with('success', 'Transfer antar-gudang berhasil disimpan.');
     }
 
     public function storeHoliday(
@@ -271,7 +317,7 @@ class A3ReportController extends Controller
     private function dateFilters(Request $request): array
     {
         return [...array_filter(
-            $request->only(['date_from', 'date_to', 'filters', 'page']),
+            $request->only(['date_from', 'date_to', 'filters', 'page', 'warehouse']),
             fn ($value) => $value !== null && $value !== '',
         ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }

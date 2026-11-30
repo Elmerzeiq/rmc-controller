@@ -46,6 +46,7 @@
                         [
                             ['bom.index', ['master.view', 'import.view', 'import.manage'], 'diagram-3', 'BOM Master'],
                             ['units.index', 'master.view', 'rulers', 'Unit'],
+                            ['warehouses.index', 'master.view', 'building', 'Gudang'],
                             ['categories.index', 'master.view', 'tags', 'Kategori'],
                             ['divisions.index', 'master.view', 'diagram-2', 'DIV'],
                             ['customers.index', 'master.view', 'people', 'Customer'],

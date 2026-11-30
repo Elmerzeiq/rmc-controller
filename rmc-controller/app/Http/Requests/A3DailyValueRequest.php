@@ -9,6 +9,7 @@ class A3DailyValueRequest extends A3RevisionRequest
         return [
             ...parent::rules(),
             'line_id' => ['required', 'integer', 'exists:a3_report_lines,id'],
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
             'date' => ['required', 'date_format:Y-m-d'],
             'type' => ['required', 'in:schedule_receipt,actual_receipt,actual_out'],
             'quantity' => ['required', 'string', 'regex:/^\d{1,14}([.,]\d{1,6})?$/D'],
@@ -20,6 +21,9 @@ class A3DailyValueRequest extends A3RevisionRequest
     protected function prepareForValidation(): void
     {
         $values = [];
+        $values['warehouse_id'] = $this->input('warehouse_id')
+            ?? $this->user()?->warehouseScopeId()
+            ?? \App\Models\Warehouse::where('code', 'UTAMA')->value('id');
         foreach (['quantity', 'reference', 'notes'] as $field) {
             if ($this->exists($field) && is_scalar($this->input($field))) {
                 $values[$field] = trim((string) $this->input($field));

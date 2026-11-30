@@ -6,6 +6,8 @@ use App\Models\A3DailyValue;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
+use App\Models\A3WarehouseStock;
+use App\Models\Warehouse;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
@@ -46,7 +48,7 @@ class A3OutImportService
         ], JSON_THROW_ON_ERROR));
     }
 
-    private function context(string $date, ?string $source): array
+    private function context(string $date, ?string $source, int $warehouseId): array
     {
         $day = CarbonImmutable::createFromFormat('!Y-m-d', $date);
         if (! $day || $day->format('Y-m-d') !== $date || ! $day->isWeekday() ||
@@ -59,11 +61,16 @@ class A3OutImportService
         if (! $period || ! $report) {
             throw ValidationException::withMessages(['date' => 'Buka A3 Report untuk bulan ini terlebih dahulu dan isi Beginning material.']);
         }
+        $warehouse = Warehouse::where('is_active', true)->findOrFail($warehouseId);
+        if (auth()->user()?->isWarehouseUser() && (int) auth()->user()->warehouseScopeId() !== $warehouseId) {
+            abort(403);
+        }
 
         return [
             'report' => $report,
             'materials' => $this->calculations->materialOptions($source)->keyBy('material_key'),
-            'lines' => $report->lines()->with(['report', 'dailyValues'])->get()->keyBy('material_key'),
+            'lines' => $report->lines()->with(['report', 'dailyValues', 'warehouseStocks', 'transfers'])->get()->keyBy('material_key'),
+            'warehouse' => $warehouse,
         ];
     }
 
@@ -99,8 +106,10 @@ class A3OutImportService
         return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename) {
             $date = $data['date'];
             $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
+            $warehouseId = (int) ($data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
+                ?? Warehouse::where('code', 'UTAMA')->value('id'));
             $snapshot = $this->state();
-            $context = $this->context($date, $source);
+            $context = $this->context($date, $source, $warehouseId);
             $mapping = [];
             $errors = [];
             foreach ($book['headers'] as $index => $header) {
@@ -156,10 +165,12 @@ class A3OutImportService
                 }
                 if (! $line) {
                     $rowErrors[] = 'Material belum tersedia pada A3 bulan ini. Buka A3 dengan SOURCE yang sesuai terlebih dahulu.';
-                } elseif ($line->beginning_stock === null) {
+                } elseif ($line->warehouseStocks->firstWhere('warehouse_id', $warehouseId)?->beginning_stock === null) {
                     $rowErrors[] = 'Isi Beginning material pada A3 terlebih dahulu.';
                 }
-                $old = $line?->dailyValues->first(fn ($entry) => $entry->type === 'actual_out' && $entry->date->format('Y-m-d') === $date);
+                $old = $line?->dailyValues->first(fn ($entry) => (int) $entry->warehouse_id === $warehouseId &&
+                    $entry->type === 'actual_out' && $entry->date->format('Y-m-d') === $date);
+                $values['warehouse_id'] = $warehouseId;
                 $values['line_id'] = $line?->id;
                 $values['reference'] = $values['reference'] ?? $old?->reference;
                 $values['notes'] = $values['notes'] ?? $old?->notes;
@@ -194,7 +205,7 @@ class A3OutImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($context, $date, $source, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
+                return DB::transaction(function () use ($context, $date, $source, $warehouseId, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
                     $batch = ImportBatch::create([
                         'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'daily_replace',
                         'status' => $errors || $valid !== count($rows) ? 'invalid' : 'preview',
@@ -203,7 +214,8 @@ class A3OutImportService
                         'end_month' => $context['report']->month->format('Y-m-d'),
                         'planning_revision' => PlanningState::current()->revision,
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
-                        'summary' => ['date' => $date, 'source' => $source, 'report_id' => $context['report']->id,
+                        'summary' => ['date' => $date, 'source' => $source, 'warehouse_id' => $warehouseId,
+                            'report_id' => $context['report']->id,
                             'state' => $snapshot, 'errors' => $errors],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
                     ]);
@@ -221,16 +233,25 @@ class A3OutImportService
         });
     }
 
-    private function trace(A3ReportLine $line, string $opening, ?string $date = null, ?string $quantity = null): array
+    private function trace(A3ReportLine $line, string $opening, int $warehouseId, ?string $date = null, ?string $quantity = null): array
     {
         $days = [];
         foreach ($line->dailyValues as $value) {
-            if (! in_array($value->type, ['actual_receipt', 'actual_out'], true) ||
+            if ((int) $value->warehouse_id !== $warehouseId ||
+                ! in_array($value->type, ['actual_receipt', 'actual_out'], true) ||
                 $value->date->format('Y-m') !== $line->report->month->format('Y-m')) {
                 continue;
             }
             $day = $value->date->format('Y-m-d');
             $days[$day][$value->type] = bcadd($days[$day][$value->type] ?? '0', $value->quantity, 6);
+        }
+        foreach ($line->transfers as $transfer) {
+            $day = $transfer->date->format('Y-m-d');
+            if ((int) $transfer->from_warehouse_id === $warehouseId) {
+                $days[$day]['transfer_out'] = bcadd($days[$day]['transfer_out'] ?? '0', $transfer->quantity, 6);
+            } elseif ((int) $transfer->to_warehouse_id === $warehouseId) {
+                $days[$day]['transfer_in'] = bcadd($days[$day]['transfer_in'] ?? '0', $transfer->quantity, 6);
+            }
         }
         if ($date !== null) {
             $days[$date]['actual_out'] = $quantity;
@@ -239,7 +260,11 @@ class A3OutImportService
         $stock = $opening;
         $atDate = null;
         foreach ($days as $day => $amounts) {
-            $stock = bcsub(bcadd($stock, $amounts['actual_receipt'] ?? '0', 6), $amounts['actual_out'] ?? '0', 6);
+            $stock = bcsub(
+                bcadd(bcadd($stock, $amounts['actual_receipt'] ?? '0', 6), $amounts['transfer_in'] ?? '0', 6),
+                bcadd($amounts['actual_out'] ?? '0', $amounts['transfer_out'] ?? '0', 6),
+                6,
+            );
             if (bccomp($stock, '0', 6) < 0) {
                 return ['error' => 'Import membuat stok negatif pada '.$day.'.'];
             }
@@ -253,21 +278,23 @@ class A3OutImportService
 
     private function simulate(array $context, array $entries, string $date): array
     {
+        $warehouseId = (int) $context['warehouse']->id;
         $keys = array_column($entries, 'material_key');
         $future = $keys ? A3ReportLine::whereIn('material_key', $keys)
             ->whereHas('report', fn ($query) => $query->where('month', '>', $context['report']->month->format('Y-m-d')))
-            ->with(['report', 'dailyValues'])->get()
+            ->with(['report', 'dailyValues', 'warehouseStocks', 'transfers'])->get()
             ->sortBy(fn ($line) => $line->report->month->format('Y-m-d'))->groupBy('material_key') : collect();
         $errors = $stocks = $rollover = [];
         foreach ($entries as $entry) {
             $key = $entry['material_key'];
             $line = $context['lines']->get($key);
-            if (! $context['materials']->has($key) || ! $line || $line->beginning_stock === null || $entry['quantity'] === null) {
+            $stock = $line?->warehouseStocks->firstWhere('warehouse_id', $warehouseId);
+            if (! $context['materials']->has($key) || ! $line || $stock?->beginning_stock === null || $entry['quantity'] === null) {
                 $errors[$key] = 'Material atau saldo awal berubah. Buka A3 dan buat preview ulang.';
 
                 continue;
             }
-            $result = $this->trace($line, $line->beginning_stock, $date, $entry['quantity']);
+            $result = $this->trace($line, $stock->beginning_stock, $warehouseId, $date, $entry['quantity']);
             if (isset($result['error'])) {
                 $errors[$key] = $result['error'];
 
@@ -276,12 +303,17 @@ class A3OutImportService
             $stocks[$key] = $result['at_date'];
             $closing = $result['closing'];
             foreach ($future->get($key, collect()) as $futureLine) {
-                $next = $this->trace($futureLine, $closing);
+                $futureStock = $futureLine->warehouseStocks->firstWhere('warehouse_id', $warehouseId);
+                if (! $futureStock) {
+                    $errors[$key] = 'Gudang belum tersedia pada laporan A3 bulan berikutnya.';
+                    break;
+                }
+                $next = $this->trace($futureLine, $closing, $warehouseId);
                 if (isset($next['error'])) {
                     $errors[$key] = $next['error'];
                     break;
                 }
-                $rollover[$futureLine->id] = ['line' => $futureLine, 'beginning' => $closing];
+                $rollover[$futureStock->id] = ['stock' => $futureStock, 'line' => $futureLine, 'beginning' => $closing];
                 $closing = $next['closing'];
             }
         }
@@ -306,7 +338,8 @@ class A3OutImportService
                 throw ValidationException::withMessages(['import' => 'Preview tidak valid, kedaluwarsa, atau data A3/BOM berubah. Upload ulang untuk preview terbaru.']);
             }
             $date = $batch->summary['date'];
-            $context = $this->context($date, $batch->summary['source']);
+            $warehouseId = (int) $batch->summary['warehouse_id'];
+            $context = $this->context($date, $batch->summary['source'], $warehouseId);
             A3Report::whereKey($context['report']->id)->lockForUpdate()->firstOrFail();
             $entries = $batch->rows()->orderBy('line_number')->get()->pluck('normalized_values')->all();
             $simulation = $this->simulate($context, $entries, $date);
@@ -317,9 +350,10 @@ class A3OutImportService
             $notificationChanges = [];
             foreach ($entries as $entry) {
                 $line = $context['lines']->get($entry['material_key']);
-                $value = $line->dailyValues->first(fn ($value) => $value->type === 'actual_out' && $value->date->format('Y-m-d') === $date);
+                $value = $line->dailyValues->first(fn ($value) => (int) $value->warehouse_id === $warehouseId &&
+                    $value->type === 'actual_out' && $value->date->format('Y-m-d') === $date);
                 $before = $value?->toArray();
-                $value ??= new A3DailyValue(['a3_report_line_id' => $line->id, 'date' => $date,
+                $value ??= new A3DailyValue(['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouseId, 'date' => $date,
                     'type' => 'actual_out', 'created_by' => auth()->id()]);
                 $value->fill(['quantity' => $entry['quantity'], 'reference' => $entry['reference'], 'notes' => $entry['notes']]);
                 if (! $value->exists || $value->isDirty()) {
@@ -339,9 +373,14 @@ class A3OutImportService
             }
             foreach ($simulation['rollover'] as $plan) {
                 $line = $plan['line'];
-                if ($line->beginning_stock !== $plan['beginning']) {
-                    $before = $line->toArray();
-                    $line->beginning_stock = $plan['beginning'];
+                $stock = $plan['stock'];
+                if ($stock->beginning_stock !== $plan['beginning']) {
+                    $before = $stock->toArray();
+                    $stock->beginning_stock = $plan['beginning'];
+                    $stock->save();
+                    $beginnings = $line->warehouseStocks()->pluck('beginning_stock');
+                    $line->beginning_stock = $beginnings->contains(null) ? null : $beginnings->reduce(
+                        fn (string $sum, string $value) => bcadd($sum, $value, 6), '0.000000');
                     $line->save();
                     $changedReports[$line->a3_report_id] = true;
                     $notificationChanges[$line->a3_report_id][] = WorkspaceNotification::a3Change([
@@ -353,7 +392,7 @@ class A3OutImportService
                         'before' => $before['beginning_stock'] ?? null,
                         'after' => $plan['beginning'],
                     ]);
-                    $this->audit->record('a3.beginning_stock.rollover', $line, $before, $line->fresh()->toArray());
+                    $this->audit->record('a3.warehouse.beginning_stock.rollover', $stock, $before, $stock->fresh()->toArray());
                 }
             }
             if ($changedReports) {

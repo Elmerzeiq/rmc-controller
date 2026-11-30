@@ -21,6 +21,7 @@ use App\Http\Controllers\SoImportController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\WarehouseController;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\BomMaster;
@@ -30,6 +31,7 @@ use App\Models\Role;
 use App\Models\SalesOrderRow;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Warehouse;
 use Illuminate\Support\Facades\Route;
 
 Route::model('bom', BomMaster::class);
@@ -37,6 +39,7 @@ Route::model('unit', Unit::class);
 Route::model('category', Category::class);
 Route::model('batch', ImportBatch::class);
 Route::model('user', User::class);
+Route::model('warehouse', Warehouse::class);
 Route::model('role', Role::class);
 Route::model('salesOrder', SalesOrderRow::class);
 Route::model('a3Report', A3Report::class);
@@ -66,6 +69,12 @@ Route::middleware('auth')->group(function () {
     Route::delete('units/{unit}', [UnitController::class, 'destroy'])
         ->middleware('can:admin')
         ->name('units.destroy');
+    Route::resource('warehouses', WarehouseController::class)
+        ->only(['index'])->middleware('can:master.view');
+    Route::resource('warehouses', WarehouseController::class)
+        ->only(['create', 'store', 'edit', 'update'])->middleware('can:master.manage');
+    Route::delete('warehouses/{warehouse}', [WarehouseController::class, 'destroy'])
+        ->middleware('can:admin')->name('warehouses.destroy');
     Route::resource('categories', CategoryController::class)
         ->parameters(['categories' => 'category'])
         ->only(['index'])
@@ -167,6 +176,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:a3.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {
         Route::post('material-settings', [A3ReportController::class, 'saveMaterialSettings'])->name('material-settings');
         Route::post('daily-values', [A3ReportController::class, 'saveDailyValue'])->name('daily-values');
+        Route::post('warehouse-transfers', [A3ReportController::class, 'saveTransfer'])->name('warehouse-transfers');
         Route::post('holidays', [A3ReportController::class, 'storeHoliday'])->name('holidays.store');
         Route::delete('holidays/{holiday}', [A3ReportController::class, 'deleteHoliday'])->name('holidays.destroy');
     });

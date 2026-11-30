@@ -9,6 +9,7 @@ class A3MaterialSettingsRequest extends A3RevisionRequest
         return [
             ...parent::rules(),
             'line_id' => ['required', 'integer', 'exists:a3_report_lines,id'],
+            'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
             'address' => ['nullable', 'string', 'max:100'],
             'minimum_stock' => ['nullable', 'string', 'regex:/^\d{1,14}([.,]\d{1,6})?$/D'],
             'maximum_stock' => ['nullable', 'string', 'regex:/^\d{1,14}([.,]\d{1,6})?$/D'],

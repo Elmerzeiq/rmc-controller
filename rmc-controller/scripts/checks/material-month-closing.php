@@ -3,6 +3,8 @@
 use App\Models\A3DailyValue;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
+use App\Models\A3WarehouseStock;
+use App\Models\A3WarehouseTransfer;
 use App\Models\BomMaster;
 use App\Models\ImportCalculationInput;
 use App\Models\MaterialMonthClosing;
@@ -12,6 +14,7 @@ use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\SalesOrderQuantity;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\A3OutImportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
@@ -103,9 +106,22 @@ try {
         'A missing balance outside the first 20 fixture rows prevents closing.');
     $expectClosingRejected(fn () => $closer->close($nov, 'IMPORT', $preview['token'], 'Incomplete'), 'Missing beginning cannot close as zero.');
     $missingLine->update(['beginning_stock' => '0']);
+    $additionalWarehouse = Warehouse::create([
+        'code' => 'CLOSE-B', 'name' => 'Closing Warehouse B', 'is_active' => true,
+    ]);
+    $preview = $closer->preview($nov, 'IMPORT');
+    $check($preview['errors'] !== [] && $preview['rows']->firstWhere('material.material_key', $key)['error'] !== null,
+        'An active warehouse without A3 balances prevents closing.');
+    foreach ($report->lines()->get() as $warehouseLine) {
+        A3WarehouseStock::create([
+            'a3_report_line_id' => $warehouseLine->id,
+            'warehouse_id' => $additionalWarehouse->id,
+            'beginning_stock' => '0',
+        ]);
+    }
     $preview = $closer->preview($nov, 'IMPORT');
     $check($preview['errors'] === [] && $preview['rows']->firstWhere('material.material_key', $missingKey)['actual_stock'] === '0.000000',
-        'A verified zero stock is valid.');
+        'A verified zero stock is valid for each active warehouse.');
     $main = $preview['rows']->firstWhere('material.material_key', $key);
     $check($main['actual_stock'] === '700.000000' && $main['calculation']['actual_stock_level'] === '0.700000'
         && $main['calculation']['stock_end'] === '1500.000000' && $main['variance'] === '-800.000000',
@@ -201,6 +217,17 @@ try {
     $expectClosingRejected(fn () => $out->fresh()->update(['quantity' => '400']), 'Closed Actual Out is protected.');
     $expectClosingRejected(fn () => $out->fresh()->delete(), 'Closed transactions cannot be deleted.');
     $expectClosingRejected(fn () => $line->fresh()->update(['beginning_stock' => '999']), 'Closed Beginning is protected.');
+    $warehouseId = Warehouse::where('code', 'UTAMA')->value('id');
+    $warehouseStock = $line->warehouseStocks()->where('warehouse_id', $warehouseId)->firstOrFail();
+    $expectClosingRejected(fn () => $warehouseStock->update(['beginning_stock' => '999']),
+        'Closed warehouse Beginning is protected.');
+    $expectClosingRejected(fn () => A3WarehouseTransfer::create([
+        'a3_report_line_id' => $line->id,
+        'date' => $workDate,
+        'from_warehouse_id' => $warehouseId,
+        'to_warehouse_id' => $warehouseId,
+        'quantity' => '1',
+    ]), 'Transfers cannot be added to a closed month.');
     $expectClosingRejected(fn () => ImportCalculationInput::where('material_key', $key)->firstOrFail()->update(['target_level' => '2']),
         'Closed calculation input is protected.');
     $expectClosingRejected(fn () => A3Holiday::create(['date' => '2068-11-02', 'name' => 'Closed calendar']),

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\Schema;
+
 class A3ReportLine extends DomainModel
 {
     protected $guarded = ['id'];
@@ -20,6 +22,15 @@ class A3ReportLine extends DomainModel
             }
         });
         static::deleting($guard);
+        static::saved(function (self $line) {
+            if (! $line->wasChanged('beginning_stock') || ! Schema::hasTable('a3_warehouse_stocks')) {
+                return;
+            }
+            $stocks = $line->warehouseStocks()->get();
+            if ($stocks->count() === 1 && $stocks->first()->beginning_stock !== $line->beginning_stock) {
+                $stocks->first()->update(['beginning_stock' => $line->beginning_stock]);
+            }
+        });
     }
 
     protected function casts(): array
@@ -41,6 +52,21 @@ class A3ReportLine extends DomainModel
 
     public function actualStockAt(string $date): ?string
     {
+        $stocks = $this->relationLoaded('warehouseStocks')
+            ? $this->warehouseStocks
+            : $this->warehouseStocks()->with('line.report')->get();
+        if ($stocks->isNotEmpty()) {
+            $total = '0.000000';
+            foreach ($stocks as $stock) {
+                $value = $stock->actualStockAt($date);
+                if ($value === null) {
+                    return null;
+                }
+                $total = bcadd($total, $value, 6);
+            }
+
+            return $total;
+        }
         if ($this->beginning_stock === null) {
             return null;
         }
@@ -72,5 +98,15 @@ class A3ReportLine extends DomainModel
     public function dailyValues()
     {
         return $this->hasMany(A3DailyValue::class, 'a3_report_line_id');
+    }
+
+    public function warehouseStocks()
+    {
+        return $this->hasMany(A3WarehouseStock::class, 'a3_report_line_id');
+    }
+
+    public function transfers()
+    {
+        return $this->hasMany(A3WarehouseTransfer::class, 'a3_report_line_id');
     }
 }

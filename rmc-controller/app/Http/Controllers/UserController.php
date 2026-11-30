@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\UserRequest;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\AuditLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,7 @@ class UserController extends Controller
 {
     public function index(Request $request)
     {
-        $users = User::with('roles')
+        $users = User::with(['roles', 'warehouse'])
             ->when(
                 $request->filled('q'),
                 fn ($q) => $q->where(
@@ -32,19 +33,21 @@ class UserController extends Controller
 
     public function create()
     {
-        return view('users.create', ['user' => new User, 'roles' => Role::all()]);
+        return view('users.create', ['user' => new User, 'roles' => Role::all(),
+            'warehouses' => Warehouse::where('is_active', true)->orderBy('code')->get()]);
     }
 
     public function edit(User $user)
     {
         $user->load('roles');
 
-        return view('users.edit', ['user' => $user, 'roles' => Role::all()]);
+        return view('users.edit', ['user' => $user, 'roles' => Role::all(),
+            'warehouses' => Warehouse::where('is_active', true)->orWhereKey($user->warehouse_id)->orderBy('code')->get()]);
     }
 
     public function show(User $user)
     {
-        $user->load('roles.permissions');
+        $user->load(['roles.permissions', 'warehouse']);
 
         return view('users.show', compact('user'));
     }
@@ -67,6 +70,9 @@ class UserController extends Controller
             $data = $request->validated();
             $before = $user?->load('roles')->toArray();
             $roles = Role::whereIn('id', $data['roles'])->get();
+            if (! $roles->contains('name', 'Warehouse')) {
+                $data['warehouse_id'] = null;
+            }
             if ($user && $user->hasRole('Admin') && (! $data['is_active'] || ! $roles->contains('name', 'Admin'))) {
                 if (
                     ! User::whereKeyNot($user->id)

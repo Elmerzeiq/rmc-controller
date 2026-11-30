@@ -5,6 +5,7 @@ use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\A3ReportService;
 use App\Services\AuditLogService;
 use App\Services\ImportCalculationService;
@@ -93,7 +94,8 @@ try {
     $service = new A3ReportService($calculation, $audit);
     $jan = PlanningPeriod::whereDate('month', '2027-01-01')->firstOrFail();
     $feb = PlanningPeriod::whereDate('month', '2027-02-01')->firstOrFail();
-    $january = $service->report($jan);
+    $warehouse = Warehouse::where('code', 'UTAMA')->firstOrFail();
+    $january = $service->report($jan, 'IMPORT', $warehouse->id);
     $row = $january['rows']->first();
     $check($row['line']->beginning_stock === null && $row['can_set_beginning'],
         'The first A3 report requires a manual beginning stock.');
@@ -351,13 +353,13 @@ try {
 
         return $response;
     };
-    $page = $http('GET', '/a3-report?period='.$jan->id);
+    $page = $http('GET', '/a3-report?period='.$jan->id.'&warehouse='.$warehouse->id);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Schedule Receipt') &&
         str_contains($page->getContent(), 'Actual Stock') && ! str_contains($page->getContent(), 'name="period"') &&
         str_contains($page->getContent(), 'name="date_from"') &&
         str_contains($page->getContent(), 'name="date_to"') && str_contains($page->getContent(), 'a3-day-holiday'),
         'A3 report page renders only the date range filter and the colored calendar.');
-    $filteredPage = $http('GET', '/a3-report?period='.$jan->id.'&date_from=2027-01-04&date_to=2027-01-08');
+    $filteredPage = $http('GET', '/a3-report?period='.$jan->id.'&date_from=2027-01-04&date_to=2027-01-08&warehouse='.$warehouse->id);
     $filteredDom = new DOMDocument;
     @$filteredDom->loadHTML('<?xml encoding="utf-8" ?>'.$filteredPage->getContent());
     $filteredXpath = new DOMXPath($filteredDom);
@@ -366,7 +368,7 @@ try {
         $filteredXpath->query('//button[@data-date="2027-01-06"]')->length === 0 &&
         $filteredXpath->query('//button[@data-date="2027-01-07"]')->length > 0,
         'Date filtering shows the inclusive range, disables custom holiday input and keeps workday input enabled.');
-    $februaryPage = $http('GET', '/a3-report?date_from=2027-02-01&date_to=2027-02-28');
+    $februaryPage = $http('GET', '/a3-report?date_from=2027-02-01&date_to=2027-02-28&warehouse='.$warehouse->id);
     $februaryDom = new DOMDocument;
     @$februaryDom->loadHTML('<?xml encoding="utf-8" ?>'.$februaryPage->getContent());
     $februaryXpath = new DOMXPath($februaryDom);
@@ -461,10 +463,10 @@ try {
         $dom = new DOMDocument;
         @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$selected->getContent());
         $xpath = new DOMXPath($dom);
-        $check($xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 21 &&
-            $xpath->query('//td[contains(@class,"a3-part-erp") and @rowspan="7"]')->length === 3 &&
+        $check($xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 27 &&
+            $xpath->query('//td[contains(@class,"a3-part-erp") and @rowspan="9"]')->length === 3 &&
             $xpath->query('//th[contains(@class,"a3-day-heading")]')->length === 5,
-            'Filtering preserves all seven control rows per material and the selected date range.');
+            'Filtering preserves all nine control rows per material and the selected date range.');
         $check($xpath->query('//form[@method="GET"]/input[@name="filters"]')->length === 1 &&
             str_contains($selected->getContent(), 'filters='),
             'A3 date form and editing actions retain the ERP filter.');
@@ -531,7 +533,7 @@ try {
         $app->instance(A3ReportService::class, $rangeService);
         $rangeQuery = [
             'date_from' => '2027-01-29', 'date_to' => '2027-02-03', 'source' => 'IMPORT',
-            'filters' => '{"part_no_erp":["MAT-1"]}',
+            'filters' => '{"part_no_erp":["MAT-1"]}', 'warehouse' => $warehouse->id,
         ];
         $rangePage = $http('GET', '/a3-report', $rangeQuery);
         $check($rangePage->getStatusCode() === 200, 'A3 accepts a range crossing into the next month: '.substr($rangePage->getContent(), 0, 200));
@@ -554,11 +556,11 @@ try {
         $xpath = new DOMXPath($dom);
         $check($xpath->query('//table[contains(@class,"a3-table")]')->length === 1 &&
             $xpath->query('//th[@scope="colgroup" and @data-a3-month]')->length === 2 &&
-            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 7 &&
+            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 9 &&
             $xpath->query('//td[contains(@class,"a3-part-erp")]')->length === 1 &&
             $xpath->query('//th[contains(@class,"a3-day-heading")]')->length === 6 &&
             $xpath->query('//td[@data-a3-month="2027-02"]//button[@data-date="2027-02-01"]')->length > 0,
-            'Cross-month report renders one continuous table, one material identity and seven control rows across both month groups.');
+            'Cross-month report renders one continuous table, one material identity and nine control rows across both month groups.');
         $datesInOrder = array_map(fn ($node) => $node->getAttribute('data-date'),
             iterator_to_array($xpath->query('//table[contains(@class,"a3-table")]/thead/tr[2]/th[@data-date]')));
         $check($datesInOrder === ['2027-01-29', '2027-01-30', '2027-01-31', '2027-02-01', '2027-02-02', '2027-02-03'],
@@ -635,7 +637,7 @@ try {
         $laterKey = hash('sha256', json_encode(['ONLY-FEB', 'KG']));
         $laterRow = '//tr[@data-material-key="'.$laterKey.'" and @data-control="plan_use"]';
         $check($xpath->query('//table[contains(@class,"a3-table")]')->length === 1 &&
-            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 14 &&
+            $xpath->query('//table[contains(@class,"a3-table")]/tbody/tr')->length === 18 &&
             $xpath->query($laterRow.'/td[@data-a3-month="2027-01"]')->length === 3 &&
             trim($xpath->evaluate('string('.$laterRow.'/td[@data-a3-total-month="2027-01"])')) === '—',
             'A material missing in January keeps aligned blank January cells within the same table.');

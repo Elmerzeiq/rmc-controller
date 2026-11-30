@@ -7,6 +7,7 @@ use App\Models\A3ReportLine;
 use App\Models\MaterialMonthClosing;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
@@ -44,13 +45,13 @@ class MaterialMonthClosingService
             $calculations = $this->calculations->calculateRows($materials, $period, null, $source);
             $lines = A3ReportLine::whereIn('material_key', $materials->pluck('material_key'))
                 ->whereHas('report', fn ($query) => $query->whereDate('month', $month))
-                ->with(['report', 'dailyValues'])->get()->keyBy('material_key');
+                ->with(['report', 'dailyValues', 'warehouseStocks', 'transfers'])->get()->keyBy('material_key');
             $rows = $calculations->map(function ($row) use ($lines, $asOf) {
                 $line = $lines->get($row['material_key']);
                 $stock = $line?->actualStockAt($asOf);
                 $error = $stock === null ? 'Lengkapi Beginning dan transaksi A3, lalu verifikasi stok fisik.' : null;
                 if ($line && $stock !== null && ! $this->hasValidDailyBalances($line)) {
-                    $error = 'Saldo A3 negatif pada salah satu tanggal. Koreksi transaksi sebelum tutup bulan.';
+                    $error = 'Saldo A3 tidak lengkap atau negatif pada salah satu tanggal. Lengkapi gudang dan koreksi transaksi.';
                 }
                 $material = array_intersect_key($row, array_flip([
                     'material_key', 'part_no_erp', 'unit', 'source', 'metadata', 'snp',
@@ -90,19 +91,43 @@ class MaterialMonthClosingService
 
     private function hasValidDailyBalances(A3ReportLine $line): bool
     {
-        $stock = $line->beginning_stock;
-        if ($stock === null || bccomp($stock, '0', 6) < 0) {
+        if ($line->warehouseStocks->isEmpty()) {
             return false;
         }
-        $days = $line->dailyValues->whereIn('type', ['actual_receipt', 'actual_out'])
-            ->groupBy(fn ($value) => $value->date->format('Y-m-d'))->sortKeys();
-        foreach ($days as $values) {
-            foreach ($values as $value) {
-                $stock = $value->type === 'actual_receipt'
-                    ? bcadd($stock, $value->quantity, 6) : bcsub($stock, $value->quantity, 6);
-            }
-            if (bccomp($stock, '0', 6) < 0) {
+        $missingWarehouseIds = Warehouse::where('is_active', true)->pluck('id')
+            ->diff($line->warehouseStocks->pluck('warehouse_id'));
+        if ($missingWarehouseIds->isNotEmpty()) {
+            return false;
+        }
+        foreach ($line->warehouseStocks as $stock) {
+            if ($stock->beginning_stock === null) {
                 return false;
+            }
+            $balance = $stock->beginning_stock;
+            $events = [];
+            foreach ($line->dailyValues->where('warehouse_id', $stock->warehouse_id)
+                ->whereIn('type', ['actual_receipt', 'actual_out']) as $value) {
+                $events[$value->date->format('Y-m-d')][$value->type] = bcadd(
+                    $events[$value->date->format('Y-m-d')][$value->type] ?? '0', $value->quantity, 6);
+            }
+            foreach ($line->transfers as $transfer) {
+                $date = $transfer->date->format('Y-m-d');
+                if ((int) $transfer->from_warehouse_id === (int) $stock->warehouse_id) {
+                    $events[$date]['transfer_out'] = bcadd($events[$date]['transfer_out'] ?? '0', $transfer->quantity, 6);
+                } elseif ((int) $transfer->to_warehouse_id === (int) $stock->warehouse_id) {
+                    $events[$date]['transfer_in'] = bcadd($events[$date]['transfer_in'] ?? '0', $transfer->quantity, 6);
+                }
+            }
+            ksort($events);
+            foreach ($events as $amounts) {
+                $balance = bcsub(
+                    bcadd(bcadd($balance, $amounts['actual_receipt'] ?? '0', 6), $amounts['transfer_in'] ?? '0', 6),
+                    bcadd($amounts['actual_out'] ?? '0', $amounts['transfer_out'] ?? '0', 6),
+                    6,
+                );
+                if (bccomp($balance, '0', 6) < 0) {
+                    return false;
+                }
             }
         }
 

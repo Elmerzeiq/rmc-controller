@@ -8,6 +8,7 @@ use App\Models\A3Report;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,12 @@ class A3ScheduleReceiptImportService
 
         return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename) {
             $date = $data['date'];
+            $warehouseId = (int) ($data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
+                ?? Warehouse::where('code', 'UTAMA')->value('id'));
+            $warehouse = Warehouse::where('is_active', true)->findOrFail($warehouseId);
+            if (auth()->user()?->isWarehouseUser() && (int) auth()->user()->warehouseScopeId() !== $warehouseId) {
+                abort(403);
+            }
             $month = substr($date, 0, 7);
             $period = PlanningPeriod::where('month', $month.'-01')->first();
             $report = A3Report::where('month', $month.'-01')->first();
@@ -142,6 +149,7 @@ class A3ScheduleReceiptImportService
                     $values['quantity'] = $this->quantity(null, $rowErrors);
                 }
                 $values['date'] = $date;
+                $values['warehouse_id'] = $warehouseId;
                 $values['reference'] ??= null;
                 $values['unit'] = isset($values['unit']) ? strtoupper($values['unit']) : null;
                 $requestedSource = isset($values['source']) ? strtoupper($values['source']) : null;
@@ -184,6 +192,7 @@ class A3ScheduleReceiptImportService
             $invoices = collect($rows)->pluck('normalized_values.reference')->filter()->unique()->values();
             $existingByInvoice = A3DailyValue::query()
                 ->where('type', 'schedule_receipt')
+                ->where('warehouse_id', $warehouseId)
                 ->whereIn('reference', $invoices)
                 ->whereHas('line', fn ($query) => $query->whereIn('material_key', $materialKeys))
                 ->with('line')
@@ -198,6 +207,7 @@ class A3ScheduleReceiptImportService
                 $invoiceKey = json_encode([$values['material_key'], $values['reference']], JSON_THROW_ON_ERROR);
                 $invoiceValues = $existingByInvoice->get($invoiceKey, collect());
                 $target = $line?->dailyValues->first(fn ($value) => $value->type === 'schedule_receipt' &&
+                    (int) $value->warehouse_id === $warehouseId &&
                     $value->date->format('Y-m-d') === $date);
                 $existing = $invoiceValues->count() === 1 ? $invoiceValues->first() : null;
                 if ($invoiceValues->count() > 1) {
@@ -247,7 +257,7 @@ class A3ScheduleReceiptImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($report, $date, $month, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
+                return DB::transaction(function () use ($report, $date, $month, $warehouseId, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
                     $batch = ImportBatch::create([
                         'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'daily_replace',
                         'status' => $errors || $valid !== count($rows) ? 'invalid' : 'preview',
@@ -255,7 +265,7 @@ class A3ScheduleReceiptImportService
                         'base_month' => $month.'-01', 'end_month' => $month.'-01',
                         'planning_revision' => PlanningState::current()->revision,
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
-                        'summary' => ['date' => $date, 'month' => $month, 'report_id' => $report->id,
+                        'summary' => ['date' => $date, 'month' => $month, 'warehouse_id' => $warehouseId, 'report_id' => $report->id,
                             'state' => $snapshot, 'errors' => $errors],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
                     ]);
@@ -294,6 +304,11 @@ class A3ScheduleReceiptImportService
                 ]);
             }
             $date = $batch->summary['date'];
+            $warehouseId = (int) $batch->summary['warehouse_id'];
+            Warehouse::where('is_active', true)->findOrFail($warehouseId);
+            if (auth()->user()?->isWarehouseUser() && (int) auth()->user()->warehouseScopeId() !== $warehouseId) {
+                abort(403);
+            }
             $month = $batch->summary['month'];
             $report = A3Report::where('id', $batch->summary['report_id'])->where('month', $month.'-01')->firstOrFail();
             $period = PlanningPeriod::where('month', $month.'-01')->firstOrFail();
@@ -322,6 +337,7 @@ class A3ScheduleReceiptImportService
                 if ($entry['existing_value_id'] !== null) {
                     $value = A3DailyValue::with('line')->lockForUpdate()->find($entry['existing_value_id']);
                     if (! $value || $value->line->material_key !== $entry['material_key'] ||
+                        (int) $value->warehouse_id !== $warehouseId ||
                         $value->reference !== $entry['reference'] ||
                         $value->date->format('Y-m-d') !== $entry['previous_date']) {
                         throw ValidationException::withMessages([
@@ -332,10 +348,11 @@ class A3ScheduleReceiptImportService
                 }
                 $before = $value?->toArray();
                 $value ??= new A3DailyValue([
-                    'a3_report_line_id' => $line->id, 'date' => $date,
+                    'a3_report_line_id' => $line->id, 'warehouse_id' => $warehouseId, 'date' => $date,
                     'type' => 'schedule_receipt', 'created_by' => auth()->id(),
                 ]);
                 $value->a3_report_line_id = $line->id;
+                $value->warehouse_id = $warehouseId;
                 $value->date = $date;
                 $value->fill([
                     'quantity' => $entry['quantity'], 'reference' => $entry['reference'], 'notes' => $entry['notes'],

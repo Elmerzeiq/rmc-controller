@@ -6,6 +6,7 @@ use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\A3ReportService;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
@@ -73,6 +74,42 @@ use Illuminate\Support\Facades\Route;
         $report = $reportData['report'];
         $check($row !== null, 'A real A3 material is available for permission checks.');
 
+        $primaryWarehouse = Warehouse::where('code', 'UTAMA')->firstOrFail();
+        $secondaryWarehouse = Warehouse::create([
+            'code' => 'ACCESS-B', 'name' => 'Access Warehouse B', 'is_active' => true,
+        ]);
+        $warehouse->update(['warehouse_id' => $primaryWarehouse->id]);
+        $reportData = app(A3ReportService::class)->report($period);
+        $row = $reportData['rows']->first(fn ($item) => $item['line']->part_no_erp === 'ACCESS-MAT');
+        $line = $row['line'];
+        $check($line->warehouseStocks()->where('warehouse_id', $secondaryWarehouse->id)->value('beginning_stock') === null,
+            'A new warehouse requires an explicit Beginning stock when no previous warehouse balance exists.');
+        $line->warehouseStocks()->where('warehouse_id', $primaryWarehouse->id)->update(['beginning_stock' => '100']);
+        $line->warehouseStocks()->where('warehouse_id', $secondaryWarehouse->id)->update(['beginning_stock' => '50']);
+        $line->update(['beginning_stock' => '150']);
+        $transferDate = CarbonImmutable::parse('2088-01-01');
+        while ($transferDate->isWeekend()) {
+            $transferDate = $transferDate->addDay();
+        }
+        app(A3ReportService::class)->saveTransfer($report->fresh(), [
+            'revision' => $report->fresh()->revision,
+            'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $line->id,
+            'date' => $transferDate->format('Y-m-d'),
+            'from_warehouse_id' => $primaryWarehouse->id,
+            'to_warehouse_id' => $secondaryWarehouse->id,
+            'quantity' => '5',
+        ]);
+        $line->refresh();
+        $check(
+            $line->warehouseStocks()->where('warehouse_id', $primaryWarehouse->id)->firstOrFail()
+                ->actualStockAt($transferDate->format('Y-m-d')) === '95.000000'
+            && $line->warehouseStocks()->where('warehouse_id', $secondaryWarehouse->id)->firstOrFail()
+                ->actualStockAt($transferDate->format('Y-m-d')) === '55.000000'
+            && $line->actualStockAt($transferDate->format('Y-m-d')) === '150.000000',
+            'Warehouse transfer moves stock between locations while Final Stock remains unchanged.',
+        );
+
         $readPages = [
             '/', '/sales-orders', '/bom-conversion', '/material-accumulation', '/calculation-import',
             '/bom', '/units', '/categories', '/divisions', '/customers', '/suppliers', '/bom-statuses',
@@ -91,6 +128,26 @@ use Illuminate\Support\Facades\Route;
             && $dom($page)->query($managementControls)->length === 3
             && $dom($page)->query('//*[@id="a3HolidayModal"]')->length === 1,
             'Warehouse navigation exposes only A3 Report and all three A3 management controls remain available.');
+        $scopedPage = $http('GET', '/a3-report', [
+            'date_from' => '2088-01-01', 'date_to' => '2088-01-31', 'warehouse' => $secondaryWarehouse->id,
+        ]);
+        $check(str_contains($scopedPage->getContent(), 'Stok UTAMA · Gudang Utama'),
+            'Warehouse users cannot switch the A3 report to another warehouse through query parameters.');
+        try {
+            app(A3ReportService::class)->saveTransfer($report->fresh(), [
+                'revision' => $report->fresh()->revision,
+                'planning_revision' => PlanningState::current()->revision,
+                'line_id' => $line->id,
+                'date' => $transferDate->format('Y-m-d'),
+                'from_warehouse_id' => $secondaryWarehouse->id,
+                'to_warehouse_id' => $primaryWarehouse->id,
+                'quantity' => '1',
+            ]);
+            $check(false, 'Warehouse scope must reject transfers from another warehouse.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            $check($exception->getStatusCode() === 403,
+                'Warehouse scope rejects transfers from another warehouse at the service boundary.');
+        }
         foreach (array_slice($readPages, 1) as $url) {
             $check($http('GET', $url)->getStatusCode() === 403, 'Warehouse cannot read another module: '.$url);
         }

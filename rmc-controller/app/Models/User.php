@@ -18,7 +18,7 @@ class User extends Authenticatable
      *
      * @var list<string>
      */
-    protected $fillable = ['name', 'email', 'password', 'is_active'];
+    protected $fillable = ['name', 'email', 'password', 'is_active', 'warehouse_id'];
 
     /**
      * The attributes that should be hidden for serialization.
@@ -44,6 +44,21 @@ class User extends Authenticatable
     public function roles()
     {
         return $this->belongsToMany(Role::class);
+    }
+
+    public function warehouse()
+    {
+        return $this->belongsTo(Warehouse::class);
+    }
+
+    public function isWarehouseUser(): bool
+    {
+        return ! $this->hasRole('Admin') && $this->hasRole('Warehouse');
+    }
+
+    public function warehouseScopeId(): ?int
+    {
+        return $this->isWarehouseUser() ? $this->warehouse_id : null;
     }
 
     public function hasRole(string $name): bool

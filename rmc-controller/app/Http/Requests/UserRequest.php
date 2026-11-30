@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use App\Models\Role;
 
 class UserRequest extends BaseRequest
 {
@@ -23,6 +24,18 @@ class UserRequest extends BaseRequest
             'is_active' => ['required', 'boolean'],
             'roles' => ['required', 'array', 'min:1'],
             'roles.*' => ['required', 'integer', 'distinct', 'exists:roles,id'],
+            'warehouse_id' => ['nullable', 'integer', Rule::exists('warehouses', 'id')->where('is_active', true)],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $warehouseRole = Role::where('name', 'Warehouse')->value('id');
+            $hasWarehouseRole = in_array((int) $warehouseRole, array_map('intval', $this->input('roles', [])), true);
+            if ($hasWarehouseRole && ! $this->filled('warehouse_id')) {
+                $validator->errors()->add('warehouse_id', 'Pengguna dengan role Warehouse wajib memiliki gudang.');
+            }
+        });
     }
 }

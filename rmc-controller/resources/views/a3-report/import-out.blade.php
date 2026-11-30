@@ -3,7 +3,7 @@
 @section('content')
     @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
     <x-page-header section="A3 Report" title="Import barang keluar" subtitle="Banyak material dalam satu tanggal. Satu baris berisi total pengeluaran harian satu material, UNIT, dan SOURCE.">
-        <a class="btn btn-light" href="{{ route('a3-report.index', ['date_from' => $date, 'date_to' => $date, 'source' => $source ?? '']) }}">Kembali ke A3</a>
+        <a class="btn btn-light" href="{{ route('a3-report.index', ['date_from' => $date, 'date_to' => $date, 'source' => $source ?? '', 'warehouse' => $warehouseId]) }}">Kembali ke A3</a>
         <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.template') }}"><i class="bi bi-download" aria-hidden="true"></i>Download template</a>
     </x-page-header>
     <div class="card mb-4">
@@ -22,6 +22,17 @@
                                 <option value="{{ $value }}" @selected(old('source', $source) === $value)>{{ $value }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="col-md-4">
+                        @if (auth()->user()->isWarehouseUser())
+                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />
+                            <label class="form-label">Gudang</label>
+                            <input class="form-control" value="{{ $warehouses->firstWhere('id', $warehouseId)?->code }} · {{ $warehouses->firstWhere('id', $warehouseId)?->name }}" disabled />
+                        @else
+                            <x-form.select name="warehouse_id" label="Gudang"
+                                :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
+                                :value="$warehouseId" required />
+                        @endif
                     </div>
                     <div class="col-md-5">
                         <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR. REFERENSI dan KETERANGAN opsional." />

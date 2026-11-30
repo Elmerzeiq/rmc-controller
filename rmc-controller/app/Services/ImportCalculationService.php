@@ -269,6 +269,7 @@ class ImportCalculationService
             ->whereHas('report', fn ($query) => $query->whereBetween('month', [$from, $lastMonth]))
             ->with([
                 'report',
+                'warehouseStocks',
                 'dailyValues' => fn ($query) => $query->whereIn('type', ['actual_receipt', 'actual_out'])
                     ->whereDate('date', '<=', $today->format('Y-m-d')),
             ])->get();

@@ -1,8 +1,8 @@
 # Daftar file proyek
 
-Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Import, dan A3 Report dengan migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
+Lingkup satu rencana aktif, SO, BOM Master, conversion, Calculation Import, dan A3 Report multi-gudang dengan pembatasan akses user serta migration pada database aplikasi. Vendor, runtime, serta rahasia tidak dicantumkan.
 
-Jumlah file tercantum: **201**.
+Jumlah file tercantum: **220**.
 
 - [.editorconfig](../.editorconfig)
 - [.env.example](../.env.example)
@@ -23,6 +23,7 @@ Jumlah file tercantum: **201**.
 - [app/Http/Controllers/SalesOrderController.php](../app/Http/Controllers/SalesOrderController.php)
 - [app/Http/Controllers/SoImportController.php](../app/Http/Controllers/SoImportController.php)
 - [app/Http/Controllers/UserController.php](../app/Http/Controllers/UserController.php)
+- [app/Http/Controllers/WarehouseController.php](../app/Http/Controllers/WarehouseController.php)
 - [app/Http/Requests/BaseRequest.php](../app/Http/Requests/BaseRequest.php)
 - [app/Http/Requests/BomRequest.php](../app/Http/Requests/BomRequest.php)
 - [app/Http/Requests/ImportCommitRequest.php](../app/Http/Requests/ImportCommitRequest.php)
@@ -200,15 +201,31 @@ Jumlah file tercantum: **201**.
 - [app/Http/Requests/A3HolidayRequest.php](../app/Http/Requests/A3HolidayRequest.php)
 - [app/Http/Requests/A3MaterialSettingsRequest.php](../app/Http/Requests/A3MaterialSettingsRequest.php)
 - [app/Http/Requests/A3RevisionRequest.php](../app/Http/Requests/A3RevisionRequest.php)
+- [app/Http/Requests/A3WarehouseTransferRequest.php](../app/Http/Requests/A3WarehouseTransferRequest.php)
+- [app/Http/Requests/A3ScheduleReceiptImportRequest.php](../app/Http/Requests/A3ScheduleReceiptImportRequest.php)
+- [app/Http/Requests/WarehouseRequest.php](../app/Http/Requests/WarehouseRequest.php)
 - [app/Models/A3DailyValue.php](../app/Models/A3DailyValue.php)
 - [app/Models/A3Holiday.php](../app/Models/A3Holiday.php)
 - [app/Models/A3Report.php](../app/Models/A3Report.php)
 - [app/Models/A3ReportLine.php](../app/Models/A3ReportLine.php)
+- [app/Models/A3WarehouseStock.php](../app/Models/A3WarehouseStock.php)
+- [app/Models/A3WarehouseTransfer.php](../app/Models/A3WarehouseTransfer.php)
+- [app/Models/Warehouse.php](../app/Models/Warehouse.php)
+- [app/Services/A3ScheduleReceiptImportService.php](../app/Services/A3ScheduleReceiptImportService.php)
 - [app/Services/A3ReportService.php](../app/Services/A3ReportService.php)
+- [app/Services/MaterialMonthClosingService.php](../app/Services/MaterialMonthClosingService.php)
+- [app/Services/WarehouseManagementService.php](../app/Services/WarehouseManagementService.php)
 - [database/migrations/2026_11_10_000001_create_a3_report_tables.php](../database/migrations/2026_11_10_000001_create_a3_report_tables.php)
+- [database/migrations/2026_11_27_000001_create_material_month_closings.php](../database/migrations/2026_11_27_000001_create_material_month_closings.php)
+- [database/migrations/2026_11_30_000001_add_warehouses_to_a3.php](../database/migrations/2026_11_30_000001_add_warehouses_to_a3.php)
 - [docs/a3-report.md](../docs/a3-report.md)
 - [resources/views/a3-report/index.blade.php](../resources/views/a3-report/index.blade.php)
+- [resources/views/a3-report/import-schedule-receipt.blade.php](../resources/views/a3-report/import-schedule-receipt.blade.php)
+- [resources/views/master/warehouses/create.blade.php](../resources/views/master/warehouses/create.blade.php)
+- [resources/views/master/warehouses/edit.blade.php](../resources/views/master/warehouses/edit.blade.php)
+- [resources/views/master/warehouses/index.blade.php](../resources/views/master/warehouses/index.blade.php)
 - [scripts/check-a3-report.php](../scripts/check-a3-report.php)
+- [scripts/checks/material-month-closing.php](../scripts/checks/material-month-closing.php)
 
 ## Import barang keluar A3
 

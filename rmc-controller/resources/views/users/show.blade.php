@@ -15,6 +15,8 @@
                 @foreach ($user->roles as $role)
                     <span class="badge badge-soft-blue me-1">{{ $role->name }}</span>
                 @endforeach
+                <div class="small text-secondary mt-4 mb-1">Gudang</div>
+                <div>{{ $user->warehouse ? $user->warehouse->code.' · '.$user->warehouse->name : 'Semua gudang' }}</div>
                 <div class="small text-secondary mt-4">Dibuat {{ $user->created_at->format('d M Y H:i') }}</div>
             </x-card>
         </div>

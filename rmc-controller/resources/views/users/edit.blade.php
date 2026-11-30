@@ -60,6 +60,9 @@
                             </div>
                         @endforeach
                     </div>
+                    <x-form.select name="warehouse_id" label="Gudang pengguna"
+                        :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
+                        :value="$user->warehouse_id" help="Wajib untuk role Warehouse. User hanya dapat mengakses stok gudang ini." />
                     <button class="btn btn-primary" type="submit">Simpan pengguna</button>
                     <a class="btn btn-light" href="{{ route('users.index') }}">Batal</a>
                 </x-card>

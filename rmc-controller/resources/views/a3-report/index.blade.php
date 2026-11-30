@@ -21,9 +21,11 @@
         $controls = [
             ['type' => 'schedule_receipt', 'label' => 'Schedule Receipt'],
             ['type' => 'actual_receipt', 'label' => 'Actual Receipt'],
+            ['type' => 'transfer_in', 'label' => 'Transfer In'],
             ['type' => 'outstanding_receipt', 'label' => 'Outstanding Receipt'],
             ['type' => 'plan_use', 'label' => 'Plan Use'],
             ['type' => 'actual_out', 'label' => 'Actual Out'],
+            ['type' => 'transfer_out', 'label' => 'Transfer Out'],
             ['type' => 'simulated_stock', 'label' => 'Simulated Stock'],
             ['type' => 'actual_stock', 'label' => 'On Hand Stock'],
         ];
@@ -54,15 +56,29 @@
                     @endforeach
                 </select>
             </div>
+            <div>
+                <label class="form-label" for="warehouse">Gudang</label>
+                @if (auth()->user()->isWarehouseUser())
+                    <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
+                    <input class="form-control" value="{{ $selectedWarehouse?->code }} · {{ $selectedWarehouse?->name }}" disabled />
+                @else
+                    <select class="form-select" name="warehouse" id="warehouse">
+                        <option value="">Final Stock · Semua gudang</option>
+                        @foreach ($warehouses as $warehouse)
+                            <option value="{{ $warehouse->id }}" @selected($warehouseId === $warehouse->id)>{{ $warehouse->code }} · {{ $warehouse->name }}</option>
+                        @endforeach
+                    </select>
+                @endif
+            </div>
             <button class="btn btn-primary" type="submit" @disabled($periods->isEmpty())>
                 <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
             </button>
             @can('a3.manage')
                 <div class="d-flex gap-2 flex-wrap ms-auto">
-                    <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
+                    <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
                     </a>
-                    <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
+                    <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Schedule Receipt
                     </a>
                     @if ($data)
@@ -108,6 +124,7 @@
                                 <form method="POST" action="{{ route('a3-report.holidays.destroy', [$monthData['report'], $holiday, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}" class="d-inline">
                                     @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
                                     @method('DELETE')
                                     <input type="hidden" name="revision" value="{{ $monthData['revision'] }}" />
                                     <input type="hidden" name="planning_revision" value="{{ $monthData['planning_revision'] }}" />
@@ -126,7 +143,7 @@
         <div class="card a3-report-card">
             <div class="card-header">
                 <strong>{{ $rangeRows->total() }} material aktif</strong>
-                <span class="text-secondary ms-2">Tanggal berlanjut antarbulan. Total dan Beginning Stock tetap mengikuti bulan masing-masing.</span>
+                <span class="text-secondary ms-2">{{ $selectedWarehouse ? 'Stok '.$selectedWarehouse->code.' · '.$selectedWarehouse->name : 'Final Stock seluruh gudang' }}. Tanggal berlanjut antarbulan.</span>
             </div>
             <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rangeRows->total()]">
             <div class="a3-table-scroll" tabindex="0" aria-label="Tabel horizontal A3 Report">
@@ -176,8 +193,8 @@
                                 <tr @class(['a3-material-start' => $controlIndex === 0]) data-material-key="{{ $rangeRow['source']['material_key'] }}"
                                     data-control="{{ $type }}" data-material-source="{{ $rangeRow['source']['source'] }}">
                                     @if ($controlIndex === 0)
-                                        <td rowspan="7" class="text-center">{{ $rangeRows->firstItem() + $index }}</td>
-                                        <td rowspan="7" class="a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" class="text-center">{{ $rangeRows->firstItem() + $index }}</td>
+                                        <td rowspan="{{ count($controls) }}" class="a3-static-cell">
                                             @foreach ($reports as $monthData)
                                                 @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                 <div class="mb-1">
@@ -186,9 +203,9 @@
                                                 </div>
                                             @endforeach
                                         </td>
-                                        <td rowspan="7" class="code fw-semibold a3-static-cell a3-part-erp">{{ $identityLine->part_no_erp }}</td>
-                                        <td rowspan="7" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
-                                        <td rowspan="7" class="wrap a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" class="code fw-semibold a3-static-cell a3-part-erp">{{ $identityLine->part_no_erp }}</td>
+                                        <td rowspan="{{ count($controls) }}" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
+                                        <td rowspan="{{ count($controls) }}" class="wrap a3-static-cell">
                                             {{ $identityLine->part_name ?: '—' }}
                                             <small class="d-block text-secondary">{{ $identityLine->unit ?: 'Tanpa UNIT' }} · {{ $rangeRow['source']['source'] }}</small>
                                             @foreach ($reports as $monthData)
@@ -202,17 +219,17 @@
                                             @endforeach
                                         </td>
                                         @foreach (['snp', 'minimum_stock', 'maximum_stock', 'beginning_stock'] as $field)
-                                            <td rowspan="7" class="numeric a3-static-cell">
+                                            <td rowspan="{{ count($controls) }}" class="numeric a3-static-cell">
                                                 @foreach ($reports as $monthData)
                                                     @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                     <div class="mb-1" data-a3-setting-month="{{ $monthData['period']->month->format('Y-m') }}" data-a3-setting-field="{{ $field }}">
                                                         @if ($reports->count() > 1)<small class="d-block text-secondary">{{ $monthData['period']->month->format('M-Y') }}</small>@endif
-                                                        {{ $format($monthRow ? $monthRow['line']->$field : null) }}
+                                                        {{ $format($monthRow ? ($field === 'beginning_stock' && $warehouseId !== null ? $monthRow['warehouse_stock']?->beginning_stock : $monthRow['line']->$field) : null) }}
                                                     </div>
                                                 @endforeach
                                             </td>
                                         @endforeach
-                                        <td rowspan="7" class="a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" class="a3-static-cell">
                                             @foreach ($reports as $monthData)
                                                 @php
                                                     $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null;
@@ -227,11 +244,11 @@
                                                         @can('a3.manage')
                                                             <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
                                                                 data-bs-toggle="modal" data-bs-target="#a3MaterialModal"
-                                                                data-action="{{ route('a3-report.material-settings', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
+                                                                data-action="{{ route('a3-report.material-settings', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
                                                                 data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
                                                                 data-line-id="{{ $monthRow['line']->id }}" data-address="{{ $monthRow['line']->address }}"
                                                                 data-minimum="{{ $monthRow['line']->minimum_stock }}" data-maximum="{{ $monthRow['line']->maximum_stock }}"
-                                                                data-beginning="{{ $monthRow['line']->beginning_stock }}" data-can-set-beginning="{{ $monthRow['can_set_beginning'] ? '1' : '0' }}">
+                                                                data-beginning="{{ $monthRow['warehouse_stock']?->beginning_stock }}" data-can-set-beginning="{{ $monthRow['can_set_beginning'] ? '1' : '0' }}">
                                                                 <i class="bi bi-pencil" aria-hidden="true"></i>Atur
                                                             </button>
                                                         @endcan
@@ -258,7 +275,8 @@
                                             $dayStatus = $monthData['calendar'][$dateKey];
                                             $entry = $day['entries'][$type] ?? null;
                                             $value = $day[$type] ?? null;
-                                            $isEditable = $row !== null && $dayStatus['is_working'] && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true);
+                                            $isEditable = $warehouseId !== null && $row !== null && $dayStatus['is_working'] && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true);
+                                            $isTransferEditable = $warehouseId !== null && $row !== null && $dayStatus['is_working'] && $type === 'transfer_out';
                                             $dailyStockClass = '';
                                             if ($type === 'actual_stock' && $day !== null && $day['actual_stock'] !== null && $line->minimum_stock !== null) {
                                                 $stockBuffer = $line->snp !== null && bccomp($line->snp, '0', 6) > 0
@@ -278,10 +296,19 @@
                                             'a3-day-holiday' => ! $dayStatus['is_working'],
                                             $dailyStockClass,
                                         ])>
-                                            @if ($isEditable)
+                                            @if ($isTransferEditable)
+                                                @can('a3.manage')
+                                                    <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3TransferModal"
+                                                        data-action="{{ route('a3-report.warehouse-transfers', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
+                                                        data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
+                                                        data-line-id="{{ $line->id }}" data-date="{{ $dateKey }}">{{ $format($value) }}</button>
+                                                @else
+                                                    {{ $format($value) }}
+                                                @endcan
+                                            @elseif ($isEditable)
                                                 @can('a3.manage')
                                                     <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3DailyModal"
-                                                        data-action="{{ route('a3-report.daily-values', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
+                                                        data-action="{{ route('a3-report.daily-values', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
                                                         data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
                                                         data-line-id="{{ $line->id }}" data-date="{{ $dateKey }}" data-type="{{ $type }}"
                                                         data-label="{{ $control['label'] }}" data-quantity="{{ $entry?->quantity ?? '0' }}"
@@ -321,9 +348,11 @@
                     <form class="modal-content" method="POST" action="{{ route('a3-report.daily-values', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <input type="hidden" name="line_id" />
+                        <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />
                         <input type="hidden" name="date" />
                         <input type="hidden" name="type" />
                         <div class="modal-header">
@@ -345,14 +374,51 @@
                     </form>
                 </div>
             </div>
+            @if ($selectedWarehouse)
+            <div class="modal fade" id="a3TransferModal" tabindex="-1" aria-labelledby="a3TransferTitle" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.warehouse-transfers', [$data['report'], 'warehouse' => $warehouseId]) }}">
+                        @csrf
+                        <input type="hidden" name="source" value="{{ $source ?? '' }}" />
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
+                        <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
+                        <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
+                        <input type="hidden" name="line_id" />
+                        <input type="hidden" name="date" />
+                        <input type="hidden" name="from_warehouse_id" value="{{ $warehouseId }}" />
+                        <div class="modal-header">
+                            <h2 class="modal-title fs-6" id="a3TransferTitle">Transfer antar-gudang</h2>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-secondary" data-a3-transfer-context></p>
+                            <x-form.select name="to_warehouse_id" label="Gudang tujuan"
+                                :options="$warehouses->where('id', '!=', $warehouseId)->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
+                                required />
+                            <x-form.input name="quantity" label="Jumlah transfer" inputmode="decimal" maxlength="21" required />
+                            <x-form.input name="reference" label="Referensi" maxlength="100" />
+                            <label class="form-label mt-3" for="a3-transfer-notes">Keterangan</label>
+                            <textarea class="form-control" name="notes" id="a3-transfer-notes" rows="2" maxlength="2000"></textarea>
+                            <div class="form-text">Transfer mengurangi gudang asal dan menambah gudang tujuan tanpa mengubah Final Stock.</div>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-light" type="button" data-bs-dismiss="modal">Batal</button>
+                            <button class="btn btn-primary" type="submit">Simpan transfer</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            @endif
             <div class="modal fade" id="a3MaterialModal" tabindex="-1" aria-labelledby="a3MaterialTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
                     <form class="modal-content" method="POST" action="{{ route('a3-report.material-settings', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <input type="hidden" name="line_id" />
+                        <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />
                         <div class="modal-header">
                             <h2 class="modal-title fs-6" id="a3MaterialTitle">Pengaturan material A3</h2>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
@@ -375,9 +441,10 @@
             </div>
             <div class="modal fade" id="a3HolidayModal" tabindex="-1" aria-labelledby="a3HolidayTitle" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
-                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}">
+                    <form class="modal-content" method="POST" action="{{ route('a3-report.holidays.store', [$data['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}">
                         @csrf
                         <input type="hidden" name="source" value="{{ $source ?? '' }}" />
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
                         <input type="hidden" name="revision" value="{{ $data['revision'] }}" />
                         <input type="hidden" name="planning_revision" value="{{ $data['planning_revision'] }}" />
                         <div class="modal-header">
@@ -502,6 +569,18 @@
                         }
                         const { integer, fraction } = parseQuantity(quantity.value);
                         quantity.value = integer + (fraction ? `.${fraction}` : '');
+                    });
+                    document.getElementById('a3TransferModal')?.addEventListener('show.bs.modal', (event) => {
+                        const button = event.relatedTarget;
+                        const form = event.target.querySelector('form');
+                        setReportContext(form, button.dataset);
+                        form.elements.line_id.value = button.dataset.lineId;
+                        form.elements.date.value = button.dataset.date;
+                        form.elements.quantity.value = '';
+                        form.elements.reference.value = '';
+                        form.elements.notes.value = '';
+                        event.target.querySelector('[data-a3-transfer-context]').textContent =
+                            `{{ $selectedWarehouse?->code }} → gudang tujuan · ${button.dataset.date}`;
                     });
                     document.getElementById('a3MaterialModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;

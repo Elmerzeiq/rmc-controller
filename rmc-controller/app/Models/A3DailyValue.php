@@ -21,6 +21,10 @@ class A3DailyValue extends DomainModel
         };
         static::saving(function (self $value) use ($guard) {
             if ($value->isDirty()) {
+                if (! $value->warehouse_id) {
+                    $value->warehouse_id = auth()->user()?->warehouseScopeId()
+                        ?? Warehouse::where('code', 'UTAMA')->value('id');
+                }
                 $guard($value);
             }
         });
@@ -35,5 +39,10 @@ class A3DailyValue extends DomainModel
     public function line()
     {
         return $this->belongsTo(A3ReportLine::class, 'a3_report_line_id');
+    }
+
+    public function warehouse()
+    {
+        return $this->belongsTo(Warehouse::class);
     }
 }

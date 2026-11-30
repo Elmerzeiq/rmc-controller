@@ -23,6 +23,7 @@
                     <th>Nama</th>
                     <th>Email</th>
                     <th>Role</th>
+                    <th>Gudang</th>
                     <th>Status</th>
                     <th>Aksi</th>
                 </tr>
@@ -37,6 +38,7 @@
                                 <span class="badge badge-soft-blue me-1">{{ $role->name }}</span>
                             @endforeach
                         </td>
+                        <td>{{ $user->warehouse ? $user->warehouse->code.' · '.$user->warehouse->name : '—' }}</td>
                         <td><x-status-badge :status="$user->is_active ? 'active' : 'inactive'" /></td>
                         <td>
                             <a class="btn btn-light btn-sm" href="{{ route('users.show', $user) }}">Detail</a>

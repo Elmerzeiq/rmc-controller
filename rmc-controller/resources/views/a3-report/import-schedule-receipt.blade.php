@@ -3,7 +3,7 @@
 @section('content')
     @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
     <x-page-header section="A3 Report" title="Import Schedule Receipt" subtitle="Import jadwal penerimaan banyak material untuk satu tanggal.">
-        <a class="btn btn-light" href="{{ route('a3-report.index', ['date_from' => $date, 'date_to' => $date]) }}">Kembali ke A3</a>
+        <a class="btn btn-light" href="{{ route('a3-report.index', ['date_from' => $date, 'date_to' => $date, 'warehouse' => $warehouseId]) }}">Kembali ke A3</a>
         <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.template') }}"><i class="bi bi-download" aria-hidden="true"></i>Download template</a>
     </x-page-header>
     <div class="card mb-4">
@@ -13,6 +13,17 @@
                 <div class="row g-3">
                     <div class="col-md-3">
                         <x-form.input name="date" label="Tanggal penerimaan" type="date" :value="old('date', $date)" required help="Pilih hari kerja yang bukan hari libur A3." />
+                    </div>
+                    <div class="col-md-3">
+                        @if (auth()->user()->isWarehouseUser())
+                            <input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />
+                            <label class="form-label">Gudang</label>
+                            <input class="form-control" value="{{ $warehouses->firstWhere('id', $warehouseId)?->code }} · {{ $warehouses->firstWhere('id', $warehouseId)?->name }}" disabled />
+                        @else
+                            <x-form.select name="warehouse_id" label="Gudang"
+                                :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
+                                :value="$warehouseId" required />
+                        @endif
                     </div>
                     <div class="col-md-6">
                         <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header wajib: PART NO ERP, UNIT, QTY SCHEDULE RECEIPT, NO INVOICE. SOURCE dan KETERANGAN opsional." />
