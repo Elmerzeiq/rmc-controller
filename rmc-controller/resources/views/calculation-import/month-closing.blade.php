@@ -96,7 +96,7 @@
                         <input class="form-check-input" type="checkbox" name="confirmed" value="1" required>
                         <span class="form-check-label">{{ $isClosed ? 'Saya memahami dasar stok aktual dari penutupan ini akan dilepas dan proyeksi berikutnya dihitung ulang.' : 'Saya sudah memeriksa kelengkapan transaksi A3 dan kesesuaian saldo dengan stok fisik.' }}</span>
                     </label>
-                    <p class="form-text mb-0">{{ $isClosed ? 'Buka kembali dari bulan terbaru untuk SOURCE ini. Riwayat penutupan tetap tersimpan.' : 'Preview berlaku 30 menit. Estimasi dan level bulan ini disimpan; On Hand akhir A3 menjadi stok awal bulan berikutnya. Target level tetap mengikuti pengaturan.' }}</p>
+                    <p class="form-text mb-0">{{ $isClosed ? 'Buka kembali dari bulan terbaru untuk SOURCE ini. Riwayat penutupan tetap tersimpan.' : 'Preview berlaku 30 menit. Estimasi dan level bulan ini disimpan, On Hand akhir A3 menjadi stok awal bulan berikutnya. Target level tetap mengikuti pengaturan.' }}</p>
                 </div>
                 <div class="card-footer">
                     <button class="btn {{ $isClosed ? 'btn-outline-danger' : 'btn-primary' }}" type="submit">{{ $isClosed ? 'Buka kembali bulan' : 'Konfirmasi tutup bulan' }}</button>
@@ -109,7 +109,7 @@
                 <div class="card-body">
                     @foreach ($history as $entry)
                         <details class="mb-3">
-                            <summary>#{{ $entry->id }} · {{ $entry->closed_at->format('d-m-Y H:i') }} · {{ $entry->closedBy?->name ?? 'Pengguna dihapus' }} · {{ $entry->reopened_at ? 'Dibuka kembali' : 'Ditutup' }}</summary>
+                            <summary>{{ $entry->id }} · {{ $entry->closed_at->format('d-m-Y H:i') }} · {{ $entry->closedBy?->name ?? 'Pengguna dihapus' }} · {{ $entry->reopened_at ? 'Dibuka kembali' : 'Ditutup' }}</summary>
                             <p class="mt-2 mb-1">Catatan penutupan: {{ $entry->reason }}</p>
                             @if ($entry->reopened_at)
                                 <p>{{ $entry->reopened_at->format('d-m-Y H:i') }} · {{ $entry->reopenedBy?->name ?? 'Pengguna dihapus' }} · {{ $entry->reopen_reason }}</p>
