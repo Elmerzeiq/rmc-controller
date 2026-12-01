@@ -519,4 +519,41 @@ if (notificationBell) {
     });
 }
 
+
+function initializeA3FrozenColumns(table) {
+    const headers = [...table.querySelectorAll('thead [data-a3-freeze]')];
+    if (!headers.length) return;
+    const columns = headers.map((header) => ({
+        header,
+        cells: [...table.querySelectorAll('[data-a3-freeze="' + header.dataset.a3Freeze + '"]')],
+    }));
+    let frame = null;
+    const update = () => {
+        frame = null;
+        let left = 0;
+        const offsets = columns.map(({ header }) => {
+            const offset = left;
+            left += header.getBoundingClientRect().width;
+            return offset;
+        });
+        columns.forEach(({ cells }, index) => {
+            cells.forEach((cell) => cell.style.setProperty('--a3-freeze-left', offsets[index] + 'px'));
+        });
+        table.classList.add('a3-freeze-ready');
+    };
+    const schedule = () => {
+        if (frame === null) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(schedule);
+        headers.forEach((header) => observer.observe(header));
+        observer.observe(table.closest('.a3-table-scroll'));
+    } else {
+        window.addEventListener('resize', schedule);
+    }
+    document.fonts?.ready.then(schedule);
+}
+document.querySelectorAll('.a3-table').forEach(initializeA3FrozenColumns);
+
 })();

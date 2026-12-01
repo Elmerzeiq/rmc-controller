@@ -868,6 +868,25 @@ fieldset:disabled .upload-zone {
 }
 .a3-table .a3-day-heading,
 .a3-table .a3-day-cell { min-width: 82px; text-align: center; }
+
+/* Keep material identity, controls and the first monthly total beside the dates. */
+.a3-table.a3-freeze-ready [data-a3-freeze] {
+    position: sticky;
+    left: var(--a3-freeze-left);
+    z-index: 2;
+    background-color: #fff;
+}
+.a3-table.a3-freeze-ready .a3-control-label[data-a3-freeze] {
+    background-color: #f7f9fc;
+}
+.a3-table.a3-freeze-ready thead [data-a3-freeze] {
+    z-index: 5;
+    background-color: #eaf0f6;
+}
+.a3-table.a3-freeze-ready [data-a3-freeze="11"] {
+    box-shadow: 3px 0 0 #b7c8d6;
+}
+
 .a3-day-heading small { display: block; color: #8091a2; font-size: 0.54rem; }
 .a3-table .a3-day-working { background-color: #e4f2ff !important; }
 .a3-table .a3-day-holiday { background-color: #fde9ea !important; color: #8d2932 !important; }

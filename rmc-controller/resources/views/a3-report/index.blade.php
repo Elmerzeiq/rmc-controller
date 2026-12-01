@@ -157,17 +157,17 @@
                 <table class="table table-bordered table-sm align-middle mb-0 a3-table">
                     <thead>
                         <tr style="height: 36px">
-                            <th scope="col" rowspan="2" data-column-filter-skip>NO</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip>ADDRESS</th>
-                            <th scope="col" rowspan="2" data-column-filter-field="part_no_erp">PART NO ERP</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip>PART NO</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip>DESCRIPTION</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip class="numeric">SNP</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip class="numeric">MIN</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip class="numeric">MAX</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip class="numeric">BEGINNING</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip>STATUS</th>
-                            <th scope="col" rowspan="2" data-column-filter-skip>CONTROL</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="0" data-column-filter-skip>NO</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="1" data-column-filter-skip>ADDRESS</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="2" data-column-filter-field="part_no_erp">PART NO ERP</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="3" data-column-filter-skip>PART NO</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="4" data-column-filter-skip>DESCRIPTION</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="5" data-column-filter-skip class="numeric">SNP</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="6" data-column-filter-skip class="numeric">MIN</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="7" data-column-filter-skip class="numeric">MAX</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="8" data-column-filter-skip class="numeric">BEGINNING</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="9" data-column-filter-skip>STATUS</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="10" data-column-filter-skip>CONTROL</th>
                             @foreach ($reports as $monthData)
                                 <th scope="colgroup" data-column-filter-skip data-a3-month="{{ $monthData['period']->month->format('Y-m') }}"
                                     colspan="{{ count($monthData['dates']) + 1 }}">{{ $monthData['period']->month->translatedFormat('F Y') }}</th>
@@ -175,7 +175,7 @@
                         </tr>
                         <tr>
                             @foreach ($reports as $monthData)
-                                <th scope="col" data-column-filter-skip class="numeric" style="top: 36px"
+                                <th scope="col" data-column-filter-skip class="numeric" style="top: 36px" @if ($loop->first) data-a3-freeze="11" @endif
                                     data-a3-total-month="{{ $monthData['period']->month->format('Y-m') }}" title="Total seluruh bulan laporan">TOTAL BULAN</th>
                                 @foreach ($monthData['dates'] as $date)
                                     @php $dayStatus = $monthData['calendar'][$date->format('Y-m-d')]; @endphp
@@ -200,8 +200,8 @@
                                 <tr @class(['a3-material-start' => $controlIndex === 0]) data-material-key="{{ $rangeRow['source']['material_key'] }}"
                                     data-control="{{ $type }}" data-material-source="{{ $rangeRow['source']['source'] }}">
                                     @if ($controlIndex === 0)
-                                        <td rowspan="{{ count($controls) }}" class="text-center">{{ $rangeRows->firstItem() + $index }}</td>
-                                        <td rowspan="{{ count($controls) }}" class="a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="0" class="text-center">{{ $rangeRows->firstItem() + $index }}</td>
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="1" class="a3-static-cell">
                                             @foreach ($reports as $monthData)
                                                 @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                 <div class="mb-1">
@@ -210,9 +210,9 @@
                                                 </div>
                                             @endforeach
                                         </td>
-                                        <td rowspan="{{ count($controls) }}" class="code fw-semibold a3-static-cell a3-part-erp">{{ $identityLine->part_no_erp }}</td>
-                                        <td rowspan="{{ count($controls) }}" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
-                                        <td rowspan="{{ count($controls) }}" class="wrap a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="2" class="code fw-semibold a3-static-cell a3-part-erp">{{ $identityLine->part_no_erp }}</td>
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="3" class="code a3-static-cell">{{ $partNumbers ? implode(' / ', $partNumbers) : '—' }}</td>
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="4" class="wrap a3-static-cell">
                                             {{ $identityLine->part_name ?: '—' }}
                                             <small class="d-block text-secondary">{{ $identityLine->unit ?: 'Tanpa UNIT' }} · {{ $rangeRow['source']['source'] }}</small>
                                             @foreach ($reports as $monthData)
@@ -226,7 +226,7 @@
                                             @endforeach
                                         </td>
                                         @foreach (['snp', 'minimum_stock', 'maximum_stock', 'beginning_stock'] as $field)
-                                            <td rowspan="{{ count($controls) }}" class="numeric a3-static-cell">
+                                            <td rowspan="{{ count($controls) }}" data-a3-freeze="{{ 5 + $loop->index }}" class="numeric a3-static-cell">
                                                 @foreach ($reports as $monthData)
                                                     @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                     <div class="mb-1" data-a3-setting-month="{{ $monthData['period']->month->format('Y-m') }}" data-a3-setting-field="{{ $field }}">
@@ -236,7 +236,7 @@
                                                 @endforeach
                                             </td>
                                         @endforeach
-                                        <td rowspan="{{ count($controls) }}" class="a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="9" class="a3-static-cell">
                                             @foreach ($reports as $monthData)
                                                 @php
                                                     $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null;
@@ -264,7 +264,7 @@
                                             @endforeach
                                         </td>
                                     @endif
-                                    <th scope="row" class="a3-control-label">{{ $control['label'] }}</th>
+                                    <th scope="row" data-a3-freeze="10" class="a3-control-label">{{ $control['label'] }}</th>
                                     @foreach ($reports as $monthData)
                                         @php
                                             $monthKey = $monthData['period']->month->format('Y-m');
@@ -272,7 +272,7 @@
                                             $line = $row['line'] ?? $identityLine;
                                             $total = $row['totals'][$type] ?? null;
                                         @endphp
-                                        <td class="numeric fw-semibold" data-a3-total-month="{{ $monthKey }}">
+                                        <td class="numeric fw-semibold" @if ($loop->first) data-a3-freeze="11" @endif data-a3-total-month="{{ $monthKey }}">
                                             {{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($total) : $format($total) }}
                                         </td>
                                         @foreach ($monthData['dates'] as $date)
