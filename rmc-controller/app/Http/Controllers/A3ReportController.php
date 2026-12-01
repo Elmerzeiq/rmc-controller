@@ -6,6 +6,7 @@ use App\Http\Requests\A3DailyValueRequest;
 use App\Http\Requests\A3HolidayRequest;
 use App\Http\Requests\A3MaterialSettingsRequest;
 use App\Http\Requests\A3OutImportRequest;
+use App\Http\Requests\A3StockSettingsImportRequest;
 use App\Http\Requests\A3RevisionRequest;
 use App\Http\Requests\A3ScheduleReceiptImportRequest;
 use App\Http\Requests\A3WarehouseTransferRequest;
@@ -16,6 +17,7 @@ use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\Warehouse;
 use App\Services\A3OutImportService;
+use App\Services\A3StockSettingsImportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
 use App\Services\ReportExportService;
@@ -122,6 +124,105 @@ class A3ReportController extends Controller
         ])->all();
 
         return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId'));
+    }
+
+
+    public function stockImport(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports)
+    {
+        return $this->stockImportPage($request, $kind, $imports, $reports);
+    }
+
+    public function stockImportTemplate(Request $request, string $kind, A3StockSettingsImportService $imports, ReportExportService $exports)
+    {
+        $data = $this->stockImportSelection($request, $kind);
+        abort_unless($data['period'], 422, 'Tambahkan bulan forecast melalui SO terlebih dahulu.');
+        $template = $imports->template($kind, $data);
+
+        return $exports->download('template-a3-'.$kind, $template['headers'], $template['rows'], textColumns: [0, 1, 2, 3]);
+    }
+
+    public function previewStockImport(A3StockSettingsImportRequest $request, string $kind, A3StockSettingsImportService $imports)
+    {
+        $batch = $imports->preview($kind, $request->file('file'), $request->validated());
+
+        return redirect()->route('a3-report.stock-import.show', ['kind' => $kind, 'batch' => $batch]);
+    }
+
+    public function showStockImport(Request $request, string $kind, ImportBatch $batch, A3StockSettingsImportService $imports, A3ReportService $reports)
+    {
+        $imports->check($batch, $kind);
+
+        return $this->stockImportPage($request, $kind, $imports, $reports, $batch);
+    }
+
+    public function commitStockImport(ImportCommitRequest $request, string $kind, ImportBatch $batch, A3StockSettingsImportService $imports)
+    {
+        $batch = $imports->commit($kind, $batch);
+
+        return redirect()->route('a3-report.stock-import.show', ['kind' => $kind, 'batch' => $batch])
+            ->with('success', 'Import '.$imports->definition($kind)['label'].' berhasil disimpan.');
+    }
+
+    public function stockImportSource(string $kind, ImportBatch $batch, A3StockSettingsImportService $imports)
+    {
+        $imports->check($batch, $kind);
+        abort_unless($batch->stored_path && Storage::disk('local')->exists($batch->stored_path), 404);
+
+        return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
+    }
+
+    private function stockImportSelection(Request $request, string $kind): array
+    {
+        $request->validate([
+            'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
+            'source' => ['nullable', 'string', 'in:LOCAL,IMPORT'],
+            'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $periods = PlanningPeriod::orderBy('month')->get();
+        $period = $request->filled('period') ? $periods->firstWhere('id', $request->integer('period'))
+            : ($periods->first(fn ($item) => $item->month->format('Y-m') === now()->format('Y-m')) ?? $periods->first());
+        $warehouseId = null;
+        if ($kind === 'beginning') {
+            abort_if($request->user()->isWarehouseUser() && $request->user()->warehouseScopeId() === null, 403);
+            $warehouseId = $request->filled('warehouse_id') ? $request->integer('warehouse_id')
+                : ($request->user()->warehouseScopeId() ?? Warehouse::where('code', 'UTAMA')->value('id'));
+            abort_if($request->user()->isWarehouseUser() && (int) $warehouseId !== (int) $request->user()->warehouseScopeId(), 403);
+            abort_unless(Warehouse::where('is_active', true)->whereKey($warehouseId)->exists(), 404);
+        }
+
+        return ['period' => $period?->id, 'source' => $request->input('source', 'IMPORT'), 'warehouse_id' => $warehouseId];
+    }
+
+    private function stockImportPage(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports, ?ImportBatch $batch = null)
+    {
+        $definition = $imports->definition($kind);
+        if ($batch) {
+            $request->validate(['page' => ['nullable', 'integer', 'min:1']]);
+            $selection = $batch->summary;
+        } else {
+            $selection = $this->stockImportSelection($request, $kind);
+            if ($selection['period']) {
+                app(\App\Services\PlanningLockService::class)->masters(fn () => $reports->report(
+                    PlanningPeriod::findOrFail($selection['period']), $selection['source'], $selection['warehouse_id'],
+                ));
+            }
+        }
+        $periods = PlanningPeriod::orderBy('month')->get();
+        $period = $periods->firstWhere('id', $selection['period']);
+        $source = $selection['source'];
+        $warehouseId = $selection['warehouse_id'];
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
+        $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
+        $history = ImportBatch::where('type', $definition['type'])->where('user_id', auth()->id());
+        if ($kind === 'beginning' && $request->user()->isWarehouseUser()) {
+            $history->where('summary->warehouse_id', $request->user()->warehouseScopeId());
+        }
+        $history = $history->latest()->limit(10)->get();
+
+        return view('a3-report.import-stock-settings', compact(
+            'kind', 'definition', 'periods', 'period', 'source', 'warehouseId', 'warehouses', 'rows', 'batch', 'history',
+        ));
     }
 
     public function importOut(Request $request)

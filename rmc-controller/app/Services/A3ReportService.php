@@ -498,9 +498,13 @@ class A3ReportService
             $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);
             $before = $line->toArray();
             foreach (['minimum_stock', 'maximum_stock'] as $field) {
-                $line->{$field} = $this->decimal($data[$field] ?? null);
+                if (array_key_exists($field, $data)) {
+                    $line->{$field} = $this->decimal($data[$field]);
+                }
             }
-            $line->address = $data['address'] ?? null;
+            if (array_key_exists('address', $data)) {
+                $line->address = $data['address'];
+            }
             if (array_key_exists('beginning_stock', $data)) {
                 $data['warehouse_id'] ??= auth()->user()?->warehouseScopeId()
                     ?? Warehouse::where('code', 'UTAMA')->value('id');

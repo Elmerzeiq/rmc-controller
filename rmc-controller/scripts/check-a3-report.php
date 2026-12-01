@@ -355,7 +355,7 @@ try {
     };
     $page = $http('GET', '/a3-report?period='.$jan->id.'&warehouse='.$warehouse->id);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Schedule Receipt') &&
-        str_contains($page->getContent(), 'Actual Stock') && ! str_contains($page->getContent(), 'name="period"') &&
+        str_contains($page->getContent(), 'On Hand Stock') && ! str_contains($page->getContent(), 'name="period"') &&
         str_contains($page->getContent(), 'name="date_from"') &&
         str_contains($page->getContent(), 'name="date_to"') && str_contains($page->getContent(), 'a3-day-holiday'),
         'A3 report page renders only the date range filter and the colored calendar.');
@@ -606,7 +606,7 @@ try {
         $settings = $http('POST', '/a3-report/'.$febReport->id.'/material-settings', [
             ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
             'planning_revision' => PlanningState::current()->revision, 'line_id' => $febLine->id,
-            'address' => 'FEB-RANGE', 'minimum_stock' => '4', 'maximum_stock' => '20',
+            'address' => 'FEB-RANGE', 'maximum_stock' => '20',
         ]);
         $check($settings->getStatusCode() === 302 && $febLine->fresh()->address === 'FEB-RANGE' &&
             $januaryRow['line']->fresh()->address !== 'FEB-RANGE',

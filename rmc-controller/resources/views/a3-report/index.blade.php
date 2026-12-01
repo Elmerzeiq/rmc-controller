@@ -75,6 +75,13 @@
             </button>
             @can('a3.manage')
                 <div class="d-flex gap-2 flex-wrap ms-auto">
+                    <a class="btn btn-outline-primary" data-a3-import-beginning href="{{ route('a3-report.stock-import.index', ['kind' => 'beginning', 'period' => $period?->id, 'source' => $source ?? '', 'warehouse_id' => $warehouseId]) }}">
+                        <i class="bi bi-upload" aria-hidden="true"></i>Import Beginning
+                    </a>
+                    <a class="btn btn-outline-primary" data-a3-import-minimum href="{{ route('a3-report.stock-import.index', ['kind' => 'minimum', 'period' => $period?->id, 'source' => $source ?? '']) }}">
+                        <i class="bi bi-upload" aria-hidden="true"></i>Import MIN
+                    </a>
+
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
                     </a>
@@ -425,12 +432,8 @@
                         </div>
                         <div class="modal-body">
                             <x-form.input name="address" label="Address" maxlength="100" />
-                            <x-form.input name="minimum_stock" label="Minimum stock (MIN)" inputmode="decimal" maxlength="21" />
                             <x-form.input name="maximum_stock" label="Maximum stock (MAX)" inputmode="decimal" maxlength="21" />
-                            <div class="mt-3" data-a3-beginning-group>
-                                <x-form.input name="beginning_stock" label="Beginning stock" inputmode="decimal" maxlength="21"
-                                    help="Diisi manual hanya jika belum tersedia Actual Stock dari laporan bulan sebelumnya." />
-                            </div>
+                            <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
                         </div>
                         <div class="modal-footer">
                             <button class="btn btn-light" type="button" data-bs-dismiss="modal">Batal</button>
@@ -588,13 +591,7 @@
                         setReportContext(form, button.dataset);
                         form.elements.line_id.value = button.dataset.lineId;
                         form.elements.address.value = button.dataset.address ?? '';
-                        form.elements.minimum_stock.value = button.dataset.minimum ?? '';
                         form.elements.maximum_stock.value = button.dataset.maximum ?? '';
-                        const beginning = form.elements.beginning_stock;
-                        const canSetBeginning = button.dataset.canSetBeginning === '1';
-                        beginning.disabled = !canSetBeginning;
-                        beginning.value = canSetBeginning ? (button.dataset.beginning ?? '') : '';
-                        event.target.querySelector('[data-a3-beginning-group]').classList.toggle('d-none', !canSetBeginning);
                     });
                 });
             </script>
