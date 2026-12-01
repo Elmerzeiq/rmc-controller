@@ -531,19 +531,26 @@ function initializeA3FrozenColumns(table) {
     const update = () => {
         frame = null;
         let left = 0;
-        const offsets = columns.map(({ header }) => {
+        let edge = -1;
+        const offsets = columns.map(({ header }, index) => {
             const offset = left;
-            left += header.getBoundingClientRect().width;
+            const width = header.getBoundingClientRect().width;
+            if (width > 0) edge = index;
+            left += width;
             return offset;
         });
         columns.forEach(({ cells }, index) => {
-            cells.forEach((cell) => cell.style.setProperty('--a3-freeze-left', offsets[index] + 'px'));
+            cells.forEach((cell) => {
+                cell.style.setProperty('--a3-freeze-left', offsets[index] + 'px');
+                cell.classList.toggle('a3-freeze-edge', index === edge);
+            });
         });
         table.classList.add('a3-freeze-ready');
     };
     const schedule = () => {
         if (frame === null) frame = window.requestAnimationFrame(update);
     };
+    table.addEventListener('a3-columns-changed', schedule);
     update();
     if (typeof ResizeObserver !== 'undefined') {
         const observer = new ResizeObserver(schedule);
@@ -554,6 +561,77 @@ function initializeA3FrozenColumns(table) {
     }
     document.fonts?.ready.then(schedule);
 }
-document.querySelectorAll('.a3-table').forEach(initializeA3FrozenColumns);
+
+function initializeA3ColumnVisibility(table) {
+    const picker = table.closest('.a3-report-card')?.querySelector('[data-a3-column-picker]');
+    if (!picker) return;
+    const toggles = [...picker.querySelectorAll('[data-a3-column-toggle]')];
+    const allowed = new Set(toggles.filter((input) => !input.disabled).map((input) => input.dataset.a3ColumnToggle));
+    const storageKey = 'rmc-a3-hidden-columns-v1';
+    let saved = [];
+    try {
+        const value = JSON.parse(window.localStorage.getItem(storageKey) || '[]');
+        if (Array.isArray(value)) saved = value;
+    } catch (error) {
+        // Preferences are optional when browser storage is unavailable.
+    }
+    const hidden = new Set(saved.filter((key) => allowed.has(key)));
+    const groups = toggles.map((input) => ({
+        input,
+        key: input.dataset.a3ColumnToggle,
+        cells: [...table.querySelectorAll(input.dataset.a3ColumnToggle === '11'
+            ? '[data-a3-total-month]'
+            : '[data-a3-freeze="' + input.dataset.a3ColumnToggle + '"]')],
+    }));
+    const months = [...table.querySelectorAll('thead [scope="colgroup"][data-a3-month]')]
+        .map((cell) => ({cell, span:cell.colSpan}));
+    const emptyCell = table.querySelector('[data-a3-empty-columns]');
+    const emptySpan = emptyCell?.colSpan;
+    const reset = picker.querySelector('[data-a3-columns-reset]');
+    const summary = picker.querySelector('[data-a3-column-summary]');
+    const apply = () => {
+        groups.forEach(({input, key, cells}) => {
+            const hide = allowed.has(key) && hidden.has(key);
+            input.checked = !hide;
+            cells.forEach((cell) => cell.classList.toggle('a3-column-hidden', hide));
+        });
+        months.forEach(({cell, span}) => { cell.colSpan = span - (hidden.has('11') ? 1 : 0); });
+        if (emptyCell) {
+            const staticCount = [...hidden].filter((key) => key !== '11').length;
+            emptyCell.colSpan = emptySpan - staticCount - (hidden.has('11') ? months.length : 0);
+        }
+        if (reset) reset.disabled = hidden.size === 0;
+        if (summary) summary.textContent = hidden.size ? hidden.size + ' kolom disembunyikan' : '';
+        table.dispatchEvent(new Event('a3-columns-changed'));
+    };
+    const persist = () => {
+        try {
+            window.localStorage.setItem(storageKey, JSON.stringify([...hidden]));
+        } catch (error) {
+            // Hide/unhide continues working without saved browser preferences.
+        }
+    };
+    toggles.forEach((input) => {
+        input.addEventListener('change', () => {
+            const key = input.dataset.a3ColumnToggle;
+            if (!allowed.has(key)) return;
+            if (input.checked) hidden.delete(key);
+            else hidden.add(key);
+            apply();
+            persist();
+        });
+    });
+    reset?.addEventListener('click', () => {
+        hidden.clear();
+        apply();
+        persist();
+    });
+    apply();
+}
+document.querySelectorAll('.a3-table').forEach((table) => {
+    initializeA3ColumnVisibility(table);
+    initializeA3FrozenColumns(table);
+});
+
 
 })();

@@ -152,6 +152,19 @@
                 <strong>{{ $rangeRows->total() }} material aktif</strong>
                 <span class="text-secondary ms-2">{{ $selectedWarehouse ? 'Stok '.$selectedWarehouse->code.' · '.$selectedWarehouse->name : 'Final Stock seluruh gudang' }}. Tanggal berlanjut antarbulan.</span>
             </div>
+            <details class="a3-column-picker" data-a3-column-picker>
+                <summary>Atur kolom <span class="text-secondary ms-2" data-a3-column-summary aria-live="polite"></span></summary>
+                <div class="a3-column-options">
+                    @foreach ([0 => 'NO', 1 => 'ADDRESS', 2 => 'PART NO ERP', 3 => 'PART NO', 4 => 'DESCRIPTION', 5 => 'SNP', 6 => 'MIN', 7 => 'MAX', 8 => 'BEGINNING', 9 => 'STATUS', 10 => 'CONTROL', 11 => 'TOTAL BULAN'] as $columnKey => $columnLabel)
+                        <label class="form-check-label">
+                            <input class="form-check-input" type="checkbox" data-a3-column-toggle="{{ $columnKey }}" checked @disabled($columnKey === 2) />
+                            {{ $columnLabel }}
+                        </label>
+                    @endforeach
+                    <button class="btn btn-light btn-sm" type="button" data-a3-columns-reset disabled>Tampilkan semua</button>
+                </div>
+                <p class="form-text mb-0 mt-2">Hilangkan centang untuk menyembunyikan kolom. PART NO ERP tetap terlihat sebagai identitas material. Pilihan disimpan di browser ini.</p>
+            </details>
             <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rangeRows->total()]">
             <div class="a3-table-scroll" tabindex="0" aria-label="Tabel horizontal A3 Report">
                 <table class="table table-bordered table-sm align-middle mb-0 a3-table">
@@ -336,7 +349,7 @@
                         @empty
                             @unless ($columnFilters)
                                 <tr>
-                                    <td colspan="{{ 11 + $reports->count() + $rangeSummary['dates'] }}" class="p-0">
+                                    <td colspan="{{ 11 + $reports->count() + $rangeSummary['dates'] }}" data-a3-empty-columns class="p-0">
                                         <x-empty-state icon="box-seam" title="Belum ada material aktif sesuai SOURCE" message="Aktifkan material dengan SOURCE yang dipilih pada BOM untuk menampilkan A3 Report." />
                                     </td>
                                 </tr>
