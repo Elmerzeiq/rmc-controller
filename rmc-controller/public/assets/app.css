@@ -911,6 +911,22 @@ fieldset:disabled .upload-zone {
 }
 .a3-value-button:hover,
 .a3-value-button:focus-visible { background: #e7f4f6; outline: 1px solid #8fc5cb; }
+.a3-table .a3-status-cell {
+    width: 82px;
+    min-width: 82px;
+    max-width: 82px;
+    padding-inline: 4px;
+}
+.a3-status-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+.a3-status-actions .a3-stock-indicator {
+    max-width: 100%;
+    white-space: normal;
+}
 .a3-stock-indicator { display: inline-block; padding: 4px 7px; border-radius: 6px; font-size: 0.62rem; font-weight: 700; }
 .a3-stock-low { color: #8d2932 !important; background: #fce4e5 !important; }
 .a3-stock-near { color: #805a0b !important; background: #fff1ca !important; }

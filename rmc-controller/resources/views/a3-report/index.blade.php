@@ -166,7 +166,7 @@
                             <th scope="col" rowspan="2" data-a3-freeze="6" data-column-filter-skip class="numeric">MIN</th>
                             <th scope="col" rowspan="2" data-a3-freeze="7" data-column-filter-skip class="numeric">MAX</th>
                             <th scope="col" rowspan="2" data-a3-freeze="8" data-column-filter-skip class="numeric">BEGINNING</th>
-                            <th scope="col" rowspan="2" data-a3-freeze="9" data-column-filter-skip>STATUS</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="9" data-column-filter-skip class="a3-status-cell">STATUS</th>
                             <th scope="col" rowspan="2" data-a3-freeze="10" data-column-filter-skip>CONTROL</th>
                             @foreach ($reports as $monthData)
                                 <th scope="colgroup" data-column-filter-skip data-a3-month="{{ $monthData['period']->month->format('Y-m') }}"
@@ -236,7 +236,7 @@
                                                 @endforeach
                                             </td>
                                         @endforeach
-                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="9" class="a3-static-cell">
+                                        <td rowspan="{{ count($controls) }}" data-a3-freeze="9" class="a3-static-cell a3-status-cell">
                                             @foreach ($reports as $monthData)
                                                 @php
                                                     $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null;
@@ -245,11 +245,11 @@
                                                     };
                                                 @endphp
                                                 @if ($monthRow)
-                                                    <div class="mb-2">
+                                                    <div class="mb-2 a3-status-actions">
                                                         @if ($reports->count() > 1)<small class="d-block text-secondary">{{ $monthData['period']->month->format('M-Y') }}</small>@endif
                                                         <span class="a3-stock-indicator {{ $statusClass }}">{{ $monthRow['status'] === 'empty' ? 'Belum diatur' : ucfirst($monthRow['status']) }}</span>
                                                         @can('a3.manage')
-                                                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
+                                                            <button type="button" class="btn btn-sm btn-outline-secondary"
                                                                 data-bs-toggle="modal" data-bs-target="#a3MaterialModal"
                                                                 data-action="{{ route('a3-report.material-settings', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
                                                                 data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
