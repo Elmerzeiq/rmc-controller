@@ -3,11 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ImportCalculationLevelImportRequest;
-use App\Http\Requests\ImportCalculationRequest;
 use App\Http\Requests\ImportCommitRequest;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
-use App\Models\PlanningState;
 use App\Services\ImportCalculationLevelImportService;
 use App\Services\ImportCalculationService;
 use App\Services\ReportExportService;
@@ -170,28 +168,11 @@ class ImportCalculationController extends Controller
         return view('calculation-import.create', compact('periods', 'period', 'through', 'source', 'months', 'batch', 'rows', 'history'));
     }
 
-    public function edit(Request $request, string $key, ImportCalculationService $service)
+    public function edit(Request $request, string $key)
     {
         [, $period, $source] = $this->context($request);
-        abort_unless($period && preg_match('/^[a-f0-9]{64}$/D', $key), 404);
-        $planning = PlanningState::current();
-        $revision = $service->revision();
-        $row = $service->rows($period, null, null, $source)->firstWhere('material_key', $key);
-        abort_unless($row, 404);
-        app(\App\Services\MaterialMonthClosingGuard::class)->assertMaterialWritable(
-            $period->month->format('Y-m-d'), $key, $row['source'],
-        );
 
-        return view('calculation-import.edit', compact('period', 'row', 'revision', 'planning', 'source'));
+        return redirect()->route('calculation-import.opening.create', ['period' => $period?->id, 'source' => $source ?? '']);
     }
 
-    public function store(ImportCalculationRequest $request, ImportCalculationService $service)
-    {
-        $data = $request->validated();
-        $erp = $service->save($data);
-
-        return redirect()->route('calculation-import.index', ['period' => $data['period'], 'q' => $erp,
-            'source' => array_key_exists('source', $data) ? ($data['source'] ?? '') : 'IMPORT'])
-            ->with('success', 'Input tersimpan. Perubahan target menghitung dan menyimpan Plan dengan USE terbaru. Proyeksi stok memakai Plan tersimpan.');
-    }
 }

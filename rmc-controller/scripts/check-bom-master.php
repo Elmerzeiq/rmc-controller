@@ -242,6 +242,12 @@ try {
             auth()->guard('web')->setUser($previousUser ?? $user->fresh());
         }
     };
+    if (in_array('--opening-stock', $argv, true)) {
+        require __DIR__.'/checks/calculation-opening-import.php';
+        echo 'Opening stock import: '.$checks." checks passed.\n";
+
+        return;
+    }
     if (in_array('--master-tables', $argv, true)) {
         $masterTablePreviews = $masterTableChecks();
         echo 'Master tables: '.$checks." checks passed.\n";
@@ -1218,6 +1224,7 @@ try {
     require __DIR__.'/checks/units.php';
     require __DIR__.'/checks/required-inputs.php';
     require __DIR__.'/checks/calculation-import.php';
+    require __DIR__.'/checks/calculation-opening-import.php';
     require __DIR__.'/checks/material-month-closing.php';
     require __DIR__.'/checks/access-roles.php';
     $masterTableChecks();

@@ -80,6 +80,25 @@ try {
     $ciRow = fn ($period, $key = null) => $ci->rows($period, '000-CI-MAT')->firstWhere('material_key', $key ?? $ciKey);
     $ciPayload = fn ($values) => ['revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision,
         'period' => $ciDec->id, 'material_key' => $ciKey, ...$values];
+    // Existing calculation fixtures exercise domain input validation directly.
+    // User-facing writes now use the separate opening/level Excel endpoints.
+    $ciSubmit = function (array $data) use ($ci) {
+        if (! auth()->user()?->hasPermission('import.manage')) {
+            return response('', 403);
+        }
+        if (($data['source'] ?? null) === '') {
+            $data['source'] = null;
+        }
+        try {
+            $data = validator($data, (new \App\Http\Requests\ImportCalculationRequest)->rules())->validate();
+            $erp = $ci->save($data);
+
+            return redirect()->route('calculation-import.index', ['period' => $data['period'], 'q' => $erp,
+                'source' => array_key_exists('source', $data) ? ($data['source'] ?? '') : 'IMPORT']);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json(['errors' => $e->errors()], 422);
+        }
+    };
     $conversion = app(BomConversionService::class);
     $check($conversion->requirement('10', '2', null) === '20.000000' &&
         $conversion->requirement('10', '2', '0.000000') === '20.000000' &&
@@ -124,21 +143,16 @@ try {
         json_encode($a3Pcs['line']->only([
             'part_no_erp', 'part_name', 'unit', 'snp', 'plan_production', 'forecast_usage',
         ])));
-    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 200,
-        'Managers can open manual stock and target inputs.');
-    $initialCiForm = $ciXpath($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id]));
-    $check($initialCiForm->query('//input[@name="opening_stock"]')->length === 1 &&
-        $initialCiForm->query('//input[@name="target_level"]')->length === 1 &&
-        str_contains($initialCiForm->evaluate('string(//label[@for="opening_stock"])'), 'November 2038'),
-        'Initial setup offers the starting stock and target needed to begin monthly calculations.');
+    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 302,
+        'Legacy manual links redirect to the opening import.');
     $initialCiPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
-    $check($initialCiPage->query('//*[@data-calculation-import-table]//tbody/tr/td[13]//a[@data-input-opening-stock]')->length === 2 &&
-        $initialCiPage->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 2,
-        'Before initialization, each material offers opening stock input only in the first displayed month.');
-    $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'opening_stock' => '777', 'target_level' => null]))->getStatusCode() === 302,
+    $check($initialCiPage->query('//a[@data-import-opening-stock]')->length === 1 &&
+        $initialCiPage->query('//a[@data-input-opening-stock]')->length === 0,
+        'Opening stock uses a shared import action without manual per-row inputs.');
+    $check($ciSubmit($ciPayload(['period' => $ciJan->id, 'opening_stock' => '777', 'target_level' => null]))->getStatusCode() === 302,
         'An initial stock fallback can be recorded before an earlier month is initialized.');
     $planningBeforeCiInput = PlanningState::current()->revision;
-    $savedCi = $http('POST', '/calculation-import', $ciPayload(['opening_stock' => '50', 'target_level' => '1,5']));
+    $savedCi = $ciSubmit($ciPayload(['opening_stock' => '50', 'target_level' => '1,5']));
     $check($savedCi->getStatusCode() === 302 && $ciRow($ciDec)['plan'] === '275' &&
         $ciRow($ciDec)['stock_end'] === '215.000000' && $ciRow($ciDec)['stock_level'] === '1.592592',
         'Manual initial stock and decimal-comma target calculate the expected SNP-rounded plan.');
@@ -167,29 +181,24 @@ try {
     $check($ciRow($ciJan)['plan'] === '0' && $ciRow($ciJan)['stock_end'] === '80.000000',
         'An explicit monthly target calculates a plan using the carried opening balance.');
     $check($ciRow($ciJan)['input']->opening_stock === '777.000000', 'Automatic carry-over does not overwrite a stored manual stock fallback.');
-    $automaticCiResponse = $http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciJan->id]);
-    $automaticCiForm = $ciXpath($automaticCiResponse);
-    $check($automaticCiResponse->getStatusCode() === 200 &&
-        $automaticCiForm->query('//input[@name="opening_stock" or @id="opening_stock"]')->length === 0 &&
-        $automaticCiForm->query('//input[@name="target_level"]')->length === 1 &&
-        str_contains($automaticCiResponse->getContent(), 'Stok awal otomatis: 215'),
-        'Months with automatic carry-over show stock as information and only offer editing the target level.');
+    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciJan->id])->getStatusCode() === 302,
+        'Legacy links from carried months also redirect to import.');
     $check($ciRow($ciFeb)['stock_end'] === '35.000000' && $ciRow($ciFeb)['stock_level'] === null &&
         $ciRow($ciMar)['plan'] === null, 'Explicit zero and a missing next forecast have distinct outcomes.');
-    $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'opening_stock' => '999', 'target_level' => '1.5']))->getStatusCode() === 422,
+    $check($ciSubmit($ciPayload(['period' => $ciJan->id, 'opening_stock' => '999', 'target_level' => '1.5']))->getStatusCode() === 422,
         'Automatic previous-month stock cannot be overwritten by a crafted request.');
-    $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'target_level' => '2']))->getStatusCode() === 302 &&
+    $check($ciSubmit($ciPayload(['period' => $ciJan->id, 'target_level' => '2']))->getStatusCode() === 302 &&
         $ciRow($ciJan)['plan'] === '25' && $ciRow($ciJan)['stock_end'] === '105.000000',
         'A month-specific manual target recalculates the plan using SNP.');
     $check($ciRow($ciJan)['opening_stock'] === '215.000000' &&
         $ciRow($ciJan)['input']->opening_stock === '777.000000',
         'Editing only the target preserves both the automatic opening balance and stored manual fallback.');
-    $check($http('POST', '/calculation-import', $ciPayload(['period' => $ciJan->id, 'target_level' => null]))->getStatusCode() === 302 &&
+    $check($ciSubmit($ciPayload(['period' => $ciJan->id, 'target_level' => null]))->getStatusCode() === 302 &&
         $ciRow($ciJan)['target_level'] === null && $ciRow($ciJan)['plan'] === null &&
         $ciRow($ciDec)['target_level'] === '1.500000' && $ciRow($ciFeb)['target_level'] === '1.500000',
         'Clearing a monthly target removes its plan without inheriting or changing another month target.');
     $ci->save($ciPayload(['period' => $ciJan->id, 'target_level' => '1.5']));
-    $check($http('POST', '/calculation-import', $ciPayload(['material_key' => $kgCiKey, 'opening_stock' => '0', 'target_level' => '0']))->getStatusCode() === 302 &&
+    $check($ciSubmit($ciPayload(['material_key' => $kgCiKey, 'opening_stock' => '0', 'target_level' => '0']))->getStatusCode() === 302 &&
         $ciRow($ciDec, $kgCiKey)['plan'] === '50' && $ciRow($ciDec, $kgCiKey)['stock_end'] === '0.000000' &&
         $ciRow($ciDec, $kgCiKey)['stock_level'] === '0.000000' && $ciRow($ciDec)['stock_end'] === '215.000000',
         'Explicit zero stock and target remain valid and independent for a different UNIT.');

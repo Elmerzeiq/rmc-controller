@@ -47,9 +47,9 @@ $check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//
     trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[19]/span)')) === '1,78',
     'The next month displays its calculated plan, rounded demand, carried balance and two-decimal actual stock level.');
 $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
-    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr/td[13]//a[@data-input-opening-stock]')->length === 2 &&
-    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 2,
-    'Opening stock can be edited once per material in the first month, alongside the shared level input action.');
+    $ciPageXpath->query('//a[@data-import-opening-stock]')->length === 1 &&
+    $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 0,
+    'Opening stock and level targets have separate import actions.');
 $check($ciPageXpath->query('//button[@data-ci-details-toggle and @aria-pressed="false"]')->length === 1 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[contains(@class,"ci-material")]')->length === 1,
     'The compact report offers optional material detail and a fixed ERP identity column.');
@@ -230,7 +230,7 @@ try {
         $localPage->query('//select[@name="source"]/option[@selected and @value="LOCAL"]')->length === 1 &&
         $allPage->query('//*[@data-calculation-import-table]//tbody/tr')->length === 3,
         'The shared page supports LOCAL and all-source filters with distinct material rows.');
-    $check($localPage->query('//a[@data-input-opening-stock and contains(@href,"source=LOCAL")]')->length === 1 &&
+    $check($localPage->query('//a[@data-import-opening-stock and contains(@href,"source=LOCAL")]')->length === 1 &&
         $localPage->query('//a[contains(@href,"bom-conversion") and contains(@href,"source=LOCAL")]')->length === 1,
         'Opening input and BOM Conversion links retain the selected SOURCE.');
     $localForm = $ciXpath($http('GET', '/calculation-import/input-level', ['period' => $ciDec->id, 'source' => 'LOCAL']));
@@ -238,12 +238,12 @@ try {
         $localForm->query('//*[@data-level-import-upload]//input[@name="file"]')->length === 1 &&
         $localForm->query('//*[@data-import-level-form]')->length === 0,
         'The LOCAL target form offers Excel import scoped to LOCAL instead of the removed editable table.');
-    $localEdit = $ciXpath($http('GET', '/calculation-import/'.$localKey.'/edit', ['period' => $ciDec->id, 'source' => 'LOCAL']));
+    $localEdit = $ciXpath($http('GET', '/calculation-import/opening-stock', ['period' => $ciDec->id, 'source' => 'LOCAL']));
     $check($localEdit->query('//input[@name="source" and @value="LOCAL"]')->length === 1 &&
-        $localEdit->query('//input[@name="opening_stock"]')->length === 1,
+        $localEdit->query('//input[@name="file"]')->length === 1,
         'The LOCAL first-month form provides the same stock initialization workflow.');
     $importOpening = $ciRow($ciDec)['input']->opening_stock;
-    $write = $http('POST', '/calculation-import', $ciPayload(['material_key' => $localKey, 'source' => 'LOCAL',
+    $write = $ciSubmit($ciPayload(['material_key' => $localKey, 'source' => 'LOCAL',
         'opening_stock' => '100', 'target_level' => '2']));
     $expectedLocal = $formula->calculate('100', '49950', '59940', '2', '25');
     $check($write->getStatusCode() === 302 && str_contains($write->headers->get('Location', ''), 'source=LOCAL') &&
@@ -252,10 +252,10 @@ try {
         $ciRow($ciDec)['input']->opening_stock === $importOpening &&
         $localRow($ciDec)['target_level'] === '2.000000' && $ciRow($ciDec)['target_level'] === '1.500000',
         'LOCAL uses the same SNP-rounded calculation and rollover without changing IMPORT stock.');
-    $check($http('POST', '/calculation-import', $ciPayload(['source' => 'LOCAL', 'target_level' => '1']))->getStatusCode() === 422 &&
-        $http('POST', '/calculation-import', $ciPayload(['source' => 'IMPORT', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 422,
+    $check($ciSubmit($ciPayload(['source' => 'LOCAL', 'target_level' => '1']))->getStatusCode() === 422 &&
+        $ciSubmit($ciPayload(['source' => 'IMPORT', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 422,
         'A key from another SOURCE cannot be saved under the selected source filter.');
-    $allWrite = $http('POST', '/calculation-import', $ciPayload(['source' => '', 'material_key' => $localKey, 'target_level' => '1.5']));
+    $allWrite = $ciSubmit($ciPayload(['source' => '', 'material_key' => $localKey, 'target_level' => '1.5']));
     $check($allWrite->getStatusCode() === 302 && str_contains($allWrite->headers->get('Location', ''), 'source='),
         'Saving from the all-source view retains the explicit all-source filter.');
     $localBook = $readCiExport(['period' => $ciDec->id, 'source' => 'LOCAL', 'q' => '000-CI-MAT'], 'ci-local-source');
@@ -321,7 +321,7 @@ try {
     auth()->guard('web')->setUser($viewer);
     $check($http('GET', '/calculation-import', ['period' => $ciDec->id, 'source' => 'LOCAL'])->getStatusCode() === 200 &&
         $http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => 'LOCAL'])->getStatusCode() === 200 &&
-        $http('POST', '/calculation-import', $ciPayload(['source' => 'LOCAL', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 403,
+        $ciSubmit($ciPayload(['source' => 'LOCAL', 'material_key' => $localKey, 'target_level' => '1']))->getStatusCode() === 403,
         'LOCAL supports the same viewer and manager permissions as IMPORT.');
 } finally {
     DB::rollBack();
@@ -329,21 +329,21 @@ try {
     auth()->guard('web')->setUser($user->fresh());
 }
 $staleCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
-$check($http('POST', '/calculation-import', $ciPayload(['target_level' => '2']))->getStatusCode() === 302 &&
-    $http('POST', '/calculation-import', $staleCi)->getStatusCode() === 422 && $ciRow($ciDec)['input']->opening_stock === '50.000000',
+$check($ciSubmit($ciPayload(['target_level' => '2']))->getStatusCode() === 302 &&
+    $ciSubmit($staleCi)->getStatusCode() === 422 && $ciRow($ciDec)['input']->opening_stock === '50.000000',
     'A stale stock/target form cannot overwrite a more recent input.');
-$http('POST', '/calculation-import', $ciPayload(['target_level' => '1.5']));
+$ciSubmit($ciPayload(['target_level' => '1.5']));
 $staleSourceCi = $ciPayload(['opening_stock' => '999', 'target_level' => '9']);
 PlanningState::query()->increment('revision');
-$check($http('POST', '/calculation-import', $staleSourceCi)->getStatusCode() === 422,
+$check($ciSubmit($staleSourceCi)->getStatusCode() === 422,
     'A changed SO/BOM planning revision invalidates an already-open calculation form.');
 foreach (['-1', '1e2', '1.2,3', '0.0000001', ['bad']] as $badCiNumber) {
-    $check($http('POST', '/calculation-import', $ciPayload(['opening_stock' => $badCiNumber, 'target_level' => '1.5']))->getStatusCode() === 422,
+    $check($ciSubmit($ciPayload(['opening_stock' => $badCiNumber, 'target_level' => '1.5']))->getStatusCode() === 422,
         'Malformed or negative opening stock is rejected.');
-    $check($http('POST', '/calculation-import', $ciPayload(['target_level' => $badCiNumber]))->getStatusCode() === 422,
+    $check($ciSubmit($ciPayload(['target_level' => $badCiNumber]))->getStatusCode() === 422,
         'Malformed or negative stock target is rejected.');
 }
-$check($http('POST', '/calculation-import', $ciPayload(['material_key' => str_repeat('f', 64), 'target_level' => '1']))->getStatusCode() === 422,
+$check($ciSubmit($ciPayload(['material_key' => str_repeat('f', 64), 'target_level' => '1']))->getStatusCode() === 422,
     'An ERP/UNIT outside the active IMPORT master cannot receive manual inputs.');
 DB::beginTransaction();
 try {
@@ -379,7 +379,7 @@ $check(! $ciRow($gapCi)['opening_editable'] &&
         ->query('//input[@name="opening_stock"]')->length === 0,
     'A forecast gap does not reopen stock input after the first initialization.');
 $ciGapRevision = $ci->revision();
-$check($http('POST', '/calculation-import', $ciPayload(['period' => $gapCi->id,
+$check($ciSubmit($ciPayload(['period' => $gapCi->id,
     'opening_stock' => '999', 'target_level' => '1.5']))->getStatusCode() === 422 &&
     $ci->revision() === $ciGapRevision,
     'A crafted request cannot insert a second opening balance after a calendar gap.');
@@ -395,7 +395,7 @@ try {
 }
 DB::beginTransaction();
 try {
-    $response = $http('POST', '/calculation-import', $ciPayload(['opening_stock' => '60', 'target_level' => '1.5']));
+    $response = $ciSubmit($ciPayload(['opening_stock' => '60', 'target_level' => '1.5']));
     $check($response->getStatusCode() === 302 && $ciRow($ciDec)['stock_end'] === '225.000000' &&
         $ciRow($ciJan)['opening_stock'] === '225.000000' && $ciRow($ciJan)['stock_end'] === '90.000000',
         'Correcting the first opening stock recalculates the first end stock and the following month automatically.');
@@ -573,7 +573,7 @@ foreach ([$viewer, $staff] as $ciReader) {
 }
 auth()->guard('web')->setUser($viewer);
 $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 403 &&
-    $http('POST', '/calculation-import', $ciPayload(['target_level' => '1']))->getStatusCode() === 403,
+    $ciSubmit($ciPayload(['target_level' => '1']))->getStatusCode() === 403,
     'Viewers cannot edit stock or target levels.');
 $check($http('GET', '/calculation-import/input-level')->getStatusCode() === 403 &&
     $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id]))->query('//a[@data-input-stock-level or @data-input-opening-stock]')->length === 0,

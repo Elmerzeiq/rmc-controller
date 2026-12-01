@@ -12,6 +12,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DivisionController;
 use App\Http\Controllers\ImportCalculationController;
+use App\Http\Controllers\ImportCalculationOpeningController;
 use App\Http\Controllers\MaterialAccumulationController;
 use App\Http\Controllers\MaterialMonthClosingController;
 use App\Http\Controllers\NotificationController;
@@ -146,6 +147,14 @@ Route::middleware('auth')->group(function () {
         Route::post('{batch}/commit', [ImportCalculationController::class, 'commitLevels'])->whereNumber('batch')->name('commit');
         Route::get('{batch}/source', [ImportCalculationController::class, 'levelSource'])->whereNumber('batch')->name('source');
     });
+    Route::middleware('can:import.manage')->prefix('calculation-import/opening-stock')->name('calculation-import.opening.')->group(function () {
+        Route::get('/', [ImportCalculationOpeningController::class, 'create'])->name('create');
+        Route::get('template', [ImportCalculationOpeningController::class, 'openingTemplate'])->name('template');
+        Route::post('preview', [ImportCalculationOpeningController::class, 'previewOpening'])->name('preview');
+        Route::get('{batch}', [ImportCalculationOpeningController::class, 'showOpening'])->whereNumber('batch')->name('show');
+        Route::post('{batch}/commit', [ImportCalculationOpeningController::class, 'commitOpening'])->whereNumber('batch')->name('commit');
+        Route::get('{batch}/source', [ImportCalculationOpeningController::class, 'openingSource'])->whereNumber('batch')->name('source');
+    });
     Route::middleware('can:import.manage')->prefix('calculation-import/month-closing')->name('calculation-import.closing.')->group(function () {
         Route::get('/', [MaterialMonthClosingController::class, 'index'])->name('index');
         Route::post('/', [MaterialMonthClosingController::class, 'close'])->name('close');
@@ -153,8 +162,6 @@ Route::middleware('auth')->group(function () {
     });
     Route::get('calculation-import/{key}/edit', [ImportCalculationController::class, 'edit'])
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
-    Route::post('calculation-import', [ImportCalculationController::class, 'store'])
-        ->middleware('can:import.manage')->name('calculation-import.store');
     Route::middleware('can:a3.manage')->prefix('a3-report/import-out')->name('a3-report.out-import.')->group(function () {
         Route::get('/', [A3ReportController::class, 'importOut'])->name('index');
         Route::get('template', [A3ReportController::class, 'outImportTemplate'])->name('template');

@@ -39,19 +39,19 @@ Kolom bulan mengikuti periode yang dipilih dan harus sesuai dengan template. Tit
 
 Preview menampilkan target tersimpan → target baru per bulan, kesalahan tiap baris, dan baris yang dilewati. Duplikat material, SOURCE/UNIT salah, header tidak sesuai, dan angka tidak valid menolak seluruh import; tidak ada sebagian baris yang tersimpan. Konfirmasi menyimpan semua perubahan target dan audit dalam satu transaksi. Preview berlaku 30 menit; perubahan target, periode, SO, atau BOM meminta upload ulang. Riwayat dan file asli hanya dapat dibuka pengunggah dengan izin kelola. Import ulang file yang sama tidak menggandakan perubahan atau revision target. Penyimpanan tetap memakai tabel import_calculation_inputs dan riwayat import yang sudah ada, tanpa migration tambahan.
 
-Pada kolom ESTIMASI STOK END bulan pertama tetap tersedia tombol **Input stok awal** atau **Ubah stok awal**. Form tabel input banyak material/bulan sebelumnya telah diganti oleh import Excel.
+Gunakan **Import stok awal** untuk mengisi atau mengoreksi saldo awal melalui Excel, terpisah dari **Import level stok**. Input manual stok awal diganti dengan import. Panduan: [Import stok awal](calculation-opening-import.md).
 
 Kolom **PART NO ERP** memiliki ikon corong seperti BOM Conversion untuk mencari dan memilih beberapa kode ERP. Filter kolom berlaku pada baris di halaman yang sedang dibuka. Label SOURCE tidak menjadi bagian nilai filter; gunakan filter SOURCE untuk membedakan LOCAL dan IMPORT. Reset kolom atau reset semua kolom untuk menampilkan kembali baris halaman tersebut.
 
 Header bulan memakai warna bergantian; kolom ERP dan header tetap terlihat saat tabel digeser. Badge level stok berwarna hijau jika mencapai target, kuning jika di bawah target, dan abu-abu jika belum dapat dihitung.
 
-## Input manual dan rumus
+## Input dan rumus
 
-1. Pada bulan pertama perhitungan, klik **Input stok awal** pada material yang dipilih. Isi **Stok akhir bulan sebelumnya** sebagai saldo awal. Contoh: perhitungan November memakai stok akhir Oktober. Isi 0 jika stok nol; kosong berarti belum tersedia.
-2. Isi **Target level stok (bulan)**, misalnya 1,5. Target ini berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.
-3. Klik **Simpan & hitung**. Perubahan target efektif menghitung dan menyimpan Plan dengan USE bulan ini dan berikutnya, stok awal, serta SNP terkini. Plan yang tersimpan selalu bilangan bulat kelipatan SNP.
-4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis; setelah tutup bulan, saldo aktual A3 yang disahkan menjadi dasar stok awal berikutnya. Gunakan **Import level stok** untuk mengubah target bulan tersebut; level aktual tetap dihitung. Input saldo awal hanya tersedia pada bulan pertama tiap material dan UNIT. Jika forecast terputus, lengkapi data sumber agar penerusan stok dapat dilanjutkan.
-5. Untuk mengoreksi saldo awal sebelum ada penutupan, kembali ke bulan pertama dan klik **Ubah stok awal**. Jika sudah terkait penutupan, buka kembali bulan yang diperlukan terlebih dahulu. Perubahan menghitung ulang stok akhir dan saldo awal bulan berikutnya. Untuk mengganti target, gunakan **Import level stok**; import Excel dapat mengatur beberapa bulan sekaligus tanpa mengubah saldo awal.
+1. Klik **Import stok awal**, pilih bulan perhitungan dan SOURCE, lalu download template. Isi saldo akhir bulan sebelumnya pada kolom STOK AWAL, upload, periksa preview, lalu konfirmasi.
+2. Nilai 0 berarti stok nol; sel kosong dilewati. Material dikenali berdasarkan SOURCE, PART NO ERP, dan UNIT. Stok awal hanya dapat diisi pada bulan awal yang diizinkan sistem.
+3. Target diatur terpisah melalui **Import level stok**. Import stok awal mempertahankan target tersimpan dan menghitung ulang Plan serta proyeksi mulai bulan yang diubah.
+4. Bulan berikutnya membawa stock end bulan sebelumnya secara otomatis; setelah tutup bulan, saldo aktual A3 yang disahkan menjadi dasar stok awal berikutnya.
+5. Untuk koreksi, import ulang stok awal pada bulan sumbernya. Bulan yang terkait penutupan harus dibuka kembali terlebih dahulu.
 6. Target hanya berlaku pada bulan input. Setiap bulan harus memiliki target sendiri; bulan tanpa target tidak menghitung PO/Plan, estimasi stok akhir, atau level proyeksi. Pada import Excel, isi IKUTI untuk menghapus target bulan tersebut; sel kosong dilewati dan mempertahankan target tersimpan. Pada form manual satu material, mengosongkan target menghapus target bulan tersebut.
 7. **LEVEL STOCK** adalah proyeksi akhir bulan. **LEVEL AKTUAL** mengikuti stok yang tersedia di A3 dan berubah saat Actual Receipt atau Actual Out disimpan. Perubahan USE saja mempertahankan PO/Plan tersimpan; estimasi stok akhir dan level proyeksi dihitung dengan USE terbaru. Transaksi aktual tetap tidak langsung mengubah proyeksi PO dan estimasi stok akhir. Setelah tutup bulan disahkan, saldo aktual akhir bulan menggantikan dasar stok awal bulan berikutnya.
 

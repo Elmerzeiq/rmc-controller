@@ -17,6 +17,9 @@
                     </a>
                 @endforeach
             @endif
+            <a class="btn btn-primary" href="{{ route('calculation-import.opening.create', ['period' => $period?->id, 'source' => $source ?? '']) }}" data-import-opening-stock>
+                <i class="bi bi-upload" aria-hidden="true"></i>Import stok awal
+            </a>
             <a class="btn btn-primary" href="{{ route('calculation-import.create', ['period' => $period?->id, 'source' => $source ?? '']) }}" data-input-stock-level>
                 <i class="bi bi-sliders" aria-hidden="true"></i>Import level stok
             </a>
@@ -156,14 +159,7 @@
                                     @elseif ($calculation['opening_from_actual'])
                                         <small class="ci-cell-note d-block">Awal dari tutup bulan A3</small>
                                     @endif
-                                    @can('import.manage')
-                                        @if ($loop->first && $calculation['opening_editable'])
-                                            <a class="btn btn-outline-primary btn-sm mt-2 d-block" data-input-opening-stock
-                                                href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $projectionPeriod->id, 'source' => $source ?? '']) }}">
-                                                {{ $calculation['input']?->opening_stock !== null ? 'Ubah stok awal' : 'Input stok awal' }}
-                                            </a>
-                                        @endif
-                                    @endcan
+
                                 @endif
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">

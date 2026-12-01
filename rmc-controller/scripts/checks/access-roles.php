@@ -154,7 +154,7 @@ use Illuminate\Support\Facades\Route;
         foreach ($writePages as $url) {
             $check($http('GET', $url)->getStatusCode() === 403, 'Warehouse cannot open another module form: '.$url);
         }
-        foreach (['/bom/preview', '/sales-orders/preview', '/calculation-import', '/categories', '/users', '/roles'] as $url) {
+        foreach (['/bom/preview', '/sales-orders/preview', '/calculation-import/opening-stock/preview', '/calculation-import/input-level/preview', '/categories', '/users', '/roles'] as $url) {
             $check($http('POST', $url, [])->getStatusCode() === 403, 'Warehouse direct writes outside A3 are forbidden: '.$url);
         }
         foreach (['/a3-report/import-out', '/a3-report/import-out/template',
@@ -198,7 +198,7 @@ use Illuminate\Support\Facades\Route;
         foreach ($writePages as $url) {
             $check($http('GET', $url)->getStatusCode() === 403, 'Viewer cannot open a write form: '.$url);
         }
-        foreach (['/bom/preview', '/sales-orders/preview', '/calculation-import', '/categories', '/users', '/roles',
+        foreach (['/bom/preview', '/sales-orders/preview', '/calculation-import/opening-stock/preview', '/calculation-import/input-level/preview', '/categories', '/users', '/roles',
             '/a3-report/import-out/preview', '/a3-report/import-schedule-receipt/preview',
             route('a3-report.material-settings', $report), route('a3-report.daily-values', $report), route('a3-report.holidays.store', $report)] as $url) {
             $check($http('POST', $url, [])->getStatusCode() === 403, 'Viewer direct business writes are forbidden: '.$url);
