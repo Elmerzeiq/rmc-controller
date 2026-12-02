@@ -2,6 +2,7 @@
 
 use App\Models\A3DailyValue;
 use App\Models\Permission;
+use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
@@ -62,6 +63,55 @@ use Illuminate\Support\Facades\Route;
         $adminRole->setRelation('permissions', collect());
         $check($admin->hasPermission('a3.manage') && $admin->hasPermission('master.manage'),
             'The active Admin role retains full access independently of stored permission pivots.');
+
+        $importRole = Role::create(['name' => 'Import access check', 'is_system' => false]);
+        $importRole->permissions()->sync(Permission::whereIn('name', ['import.view', 'import.manage'])->pluck('id'));
+        $importManager = User::create([
+            'name' => 'Import access check',
+            'email' => 'import-access@example.invalid',
+            'password' => $password,
+            'is_active' => true,
+        ]);
+        $importManager->roles()->attach($importRole);
+        $batch = function (User $owner, string $filename) {
+            return ImportBatch::create([
+                'user_id' => $owner->id,
+                'type' => 'BOM',
+                'mode' => 'master',
+                'status' => 'preview',
+                'filename' => $filename,
+                'file_hash' => hash('sha256', $filename),
+                'headers' => [],
+                'header_mapping' => [],
+                'summary' => [],
+            ]);
+        };
+        $adminBatch = $batch($admin, 'admin-private-bom.xlsx');
+        $managerBatch = $batch($importManager, 'manager-private-bom.xlsx');
+        auth()->guard('web')->setUser($importManager->fresh());
+        $history = $http('GET', '/imports/bom/history');
+        $check($history->getStatusCode() === 200 &&
+            str_contains($history->getContent(), 'manager-private-bom.xlsx') &&
+            ! str_contains($history->getContent(), 'admin-private-bom.xlsx'),
+            'Non-admin import history only lists batches owned by the current user.');
+        $check($http('GET', route('imports.bom.show', $managerBatch))->getStatusCode() === 200,
+            'An import owner can still view their own batch.');
+        foreach ([
+            ['GET', route('imports.bom.show', $adminBatch)],
+            ['GET', route('imports.bom.export', $adminBatch)],
+            ['POST', route('imports.bom.commit', $adminBatch), ['confirmed' => 1]],
+            ['POST', route('imports.bom.reprocess', $adminBatch)],
+        ] as $request) {
+            $check($http($request[0], $request[1], $request[2] ?? [])->getStatusCode() === 404,
+                'Non-admin users cannot read or modify another user’s import batch.');
+        }
+        auth()->guard('web')->setUser($admin->fresh());
+        $adminHistory = $http('GET', '/imports/bom/history');
+        $check($adminHistory->getStatusCode() === 200 &&
+            str_contains($adminHistory->getContent(), 'manager-private-bom.xlsx') &&
+            str_contains($adminHistory->getContent(), 'admin-private-bom.xlsx') &&
+            $http('GET', route('imports.bom.show', $managerBatch))->getStatusCode() === 200,
+            'Admin retains cross-user access to import history and batches.');
 
         auth()->guard('web')->setUser($admin);
         $bom = app(BomManagementService::class)->save(completeBomFixture([

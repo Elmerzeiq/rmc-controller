@@ -4,7 +4,7 @@
     <x-page-header
         :title="'Riwayat import ' . $type"
         section="Data sumber"
-        subtitle="Seluruh batch, preview, commit, dan versi terdahulu tersimpan untuk ditelusuri."
+        subtitle="Batch yang ditampilkan mengikuti hak akses akun. Preview, commit, dan versi terdahulu tetap tersimpan untuk ditelusuri."
     >
         @can('import.manage')
             <a class="btn btn-primary" href="{{ route($routeKey . '.index') }}">

@@ -25,6 +25,10 @@ abstract class ImportController extends Controller
     protected function check(ImportBatch $batch): void
     {
         abort_unless($batch->type === $this->type, 404);
+        abort_unless(
+            auth()->user()->can('admin') || (int) $batch->user_id === (int) auth()->id(),
+            404,
+        );
     }
 
     public function index()
@@ -94,6 +98,7 @@ abstract class ImportController extends Controller
     {
         $batches = ImportBatch::with(['user'])
             ->where('type', $this->type)
+            ->when(! $request->user()->can('admin'), fn ($q) => $q->where('user_id', $request->user()->id))
             ->when($request->filled('q'), fn ($q) => $q->where('filename', 'like', '%'.$request->q.'%'))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->latest()
