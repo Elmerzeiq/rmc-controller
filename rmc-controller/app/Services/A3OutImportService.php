@@ -6,7 +6,6 @@ use App\Models\A3DailyValue;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
-use App\Models\A3WarehouseStock;
 use App\Models\Warehouse;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
@@ -27,6 +26,11 @@ class A3OutImportService
         'QTY KELUAR' => 'quantity', 'REFERENSI' => 'reference', 'KETERANGAN' => 'notes',
     ];
 
+    public const TRANSFER_HEADERS = [
+        'SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit',
+        'QTY TRANSFER' => 'quantity', 'REFERENSI' => 'reference', 'KETERANGAN' => 'notes',
+    ];
+
     public function __construct(
         private WorkbookService $workbook,
         private ImportCalculationService $calculations,
@@ -36,7 +40,10 @@ class A3OutImportService
 
     public function check(ImportBatch $batch): void
     {
-        abort_unless($batch->type === self::TYPE && $batch->mode === 'daily_replace' &&
+        $transactionType = $batch->summary['transaction_type'] ?? 'actual_out';
+        $modeMatches = ($batch->mode === 'daily_replace' && $transactionType === 'actual_out') ||
+            ($batch->mode === 'transfer_append' && $transactionType === 'transfer');
+        abort_unless($batch->type === self::TYPE && $modeMatches &&
             ((int) $batch->user_id === (int) auth()->id() || auth()->user()?->can('admin')), 404);
     }
 
@@ -74,7 +81,7 @@ class A3OutImportService
         ];
     }
 
-    private function quantity(mixed $value, array &$errors): ?string
+    private function quantity(mixed $value, array &$errors, string $header): ?string
     {
         if (is_float($value) && is_finite($value)) {
             $decimal = number_format($value, 6, '.', '');
@@ -82,7 +89,7 @@ class A3OutImportService
         }
         $value = is_scalar($value) ? str_replace(',', '.', trim((string) $value)) : '';
         if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
-            $errors[] = 'QTY KELUAR wajib berupa angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
+            $errors[] = $header.' wajib berupa angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
 
             return null;
         }
@@ -105,26 +112,42 @@ class A3OutImportService
 
         return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename) {
             $date = $data['date'];
+            $transactionType = $data['transaction_type'] ?? 'actual_out';
+            if (! in_array($transactionType, ['actual_out', 'transfer'], true)) {
+                throw ValidationException::withMessages(['transaction_type' => 'Pilih Barang keluar atau Transfer gudang.']);
+            }
             $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
             $warehouseId = (int) ($data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
                 ?? Warehouse::where('code', 'UTAMA')->value('id'));
+            $toWarehouseId = null;
+            if ($transactionType === 'transfer') {
+                $toWarehouseId = (int) ($data['to_warehouse_id'] ?? 0);
+                if (! $toWarehouseId || $toWarehouseId === $warehouseId ||
+                    ! Warehouse::where('is_active', true)->whereKey($toWarehouseId)->exists()) {
+                    throw ValidationException::withMessages([
+                        'to_warehouse_id' => 'Pilih gudang tujuan aktif yang berbeda dari gudang asal.',
+                    ]);
+                }
+            }
+            $headers = $transactionType === 'transfer' ? self::TRANSFER_HEADERS : self::HEADERS;
+            $quantityHeader = $transactionType === 'transfer' ? 'QTY TRANSFER' : 'QTY KELUAR';
             $snapshot = $this->state();
             $context = $this->context($date, $source, $warehouseId);
             $mapping = [];
             $errors = [];
             foreach ($book['headers'] as $index => $header) {
                 $label = mb_strtoupper(preg_replace('/\s+/', ' ', trim($header)));
-                if (! isset(self::HEADERS[$label])) {
+                if (! isset($headers[$label])) {
                     $errors[] = 'Kolom tidak dikenal: '.$header.'. Gunakan template import A3.';
-                } elseif (isset($mapping[self::HEADERS[$label]])) {
+                } elseif (isset($mapping[$headers[$label]])) {
                     $errors[] = 'Header duplikat: '.$header.'.';
                 } else {
-                    $mapping[self::HEADERS[$label]] = $index;
+                    $mapping[$headers[$label]] = $index;
                 }
             }
             foreach (['source', 'part_no_erp', 'unit', 'quantity'] as $field) {
                 if (! array_key_exists($field, $mapping)) {
-                    $errors[] = 'Header wajib belum tersedia: '.array_search($field, self::HEADERS, true).'.';
+                    $errors[] = 'Header wajib belum tersedia: '.array_search($field, $headers, true).'.';
                 }
             }
             $rows = [];
@@ -138,15 +161,19 @@ class A3OutImportService
                     if ($field !== 'quantity' && is_numeric($value) && ! is_array($raw)) {
                         $value = $row['formatted'][$index] ?? $value;
                     }
-                    $values[$field] = $field === 'quantity' ? $this->quantity($value, $rowErrors)
-                        : $this->validation->text($value, array_search($field, self::HEADERS, true), $rowErrors,
+                    $values[$field] = $field === 'quantity' ? $this->quantity($value, $rowErrors, $quantityHeader)
+                        : $this->validation->text($value, array_search($field, $headers, true), $rowErrors,
                             in_array($field, ['source', 'part_no_erp'], true),
                             match ($field) {
                                 'unit' => 32, 'source' => 10, 'reference' => 100, 'notes' => 2000, default => 255
                             });
                 }
                 if (! array_key_exists('quantity', $values)) {
-                    $values['quantity'] = $this->quantity(null, $rowErrors);
+                    $values['quantity'] = $this->quantity(null, $rowErrors, $quantityHeader);
+                }
+                if ($transactionType === 'transfer' && $values['quantity'] !== null &&
+                    bccomp($values['quantity'], '0', 6) <= 0) {
+                    $rowErrors[] = 'QTY TRANSFER harus lebih dari nol.';
                 }
                 $values['source'] = strtoupper($values['source'] ?? '');
                 $values['unit'] = isset($values['unit']) ? strtoupper($values['unit']) : null;
@@ -158,7 +185,9 @@ class A3OutImportService
                 $values['material_key'] = $key;
                 $line = $context['lines']->get($key);
                 if (app(MaterialMonthClosingGuard::class)->isMaterialLocked(substr($date, 0, 7).'-01', $key, $values['source'])) {
-                    $rowErrors[] = 'Bulan terkait sudah ditutup. Buka kembali penutupan sebelum mengubah Actual Out.';
+                    $rowErrors[] = $transactionType === 'transfer'
+                        ? 'Bulan terkait sudah ditutup. Buka kembali penutupan sebelum mengubah transfer.'
+                        : 'Bulan terkait sudah ditutup. Buka kembali penutupan sebelum mengubah Actual Out.';
                 }
                 if (! $context['materials']->has($key)) {
                     $rowErrors[] = 'Kombinasi PART NO ERP, UNIT, dan SOURCE tidak ditemukan pada BOM aktif.';
@@ -170,25 +199,52 @@ class A3OutImportService
                 }
                 $old = $line?->dailyValues->first(fn ($entry) => (int) $entry->warehouse_id === $warehouseId &&
                     $entry->type === 'actual_out' && $entry->date->format('Y-m-d') === $date);
+                $oldTransferTotal = $transactionType === 'transfer'
+                    ? $line?->transfers->filter(fn ($transfer) => $transfer->date->format('Y-m-d') === $date &&
+                        (int) $transfer->from_warehouse_id === $warehouseId &&
+                        (int) $transfer->to_warehouse_id === $toWarehouseId)
+                        ->reduce(fn (string $sum, $transfer) => bcadd($sum, $transfer->quantity, 6), '0.000000')
+                    : null;
                 $values['warehouse_id'] = $warehouseId;
                 $values['line_id'] = $line?->id;
-                $values['reference'] = $values['reference'] ?? $old?->reference;
-                $values['notes'] = $values['notes'] ?? $old?->notes;
+                if ($transactionType === 'transfer') {
+                    $values['to_warehouse_id'] = $toWarehouseId;
+                    $values['before_transfer_total'] = $oldTransferTotal ?? '0.000000';
+                } else {
+                    $values['reference'] = $values['reference'] ?? $old?->reference;
+                    $values['notes'] = $values['notes'] ?? $old?->notes;
+                }
                 $keys[$key] = ($keys[$key] ?? 0) + 1;
                 $rows[] = [
                     'line_number' => $row['line'], 'raw_values' => $row['raw'],
                     'normalized_values' => $values, 'errors' => $rowErrors, 'warnings' => [],
-                    'differences' => ['before' => $old?->quantity ?? '0.000000', 'after' => $values['quantity'] ?? null],
+                    'differences' => [
+                        'before' => $transactionType === 'transfer' ? ($oldTransferTotal ?? '0.000000') : ($old?->quantity ?? '0.000000'),
+                        'after' => $transactionType === 'transfer'
+                            ? bcadd($oldTransferTotal ?? '0.000000', $values['quantity'] ?? '0', 6)
+                            : ($values['quantity'] ?? null),
+                    ],
                 ];
+            }
+            if ($rows === []) {
+                $errors[] = 'File tidak memuat baris data.';
             }
             foreach ($rows as &$row) {
                 if ($keys[$row['normalized_values']['material_key']] > 1) {
-                    $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gabungkan total harian menjadi satu baris.';
+                    $row['errors'][] = $transactionType === 'transfer'
+                        ? 'Material, UNIT, dan SOURCE berulang. Gabungkan transfer material yang sama menjadi satu baris.'
+                        : 'Material, UNIT, dan SOURCE berulang. Gabungkan total harian menjadi satu baris.';
                 }
             }
             unset($row);
             $validRows = array_values(array_filter($rows, fn ($row) => ! $row['errors']));
-            $simulation = $this->simulate($context, array_column($validRows, 'normalized_values'), $date);
+            $simulation = $this->simulate(
+                $context,
+                array_column($validRows, 'normalized_values'),
+                $date,
+                $transactionType,
+                $toWarehouseId,
+            );
             $valid = 0;
             foreach ($rows as &$row) {
                 $key = $row['normalized_values']['material_key'];
@@ -205,16 +261,22 @@ class A3OutImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($context, $date, $source, $warehouseId, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
+                return DB::transaction(function () use (
+                    $context, $date, $source, $warehouseId, $toWarehouseId, $transactionType,
+                    $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot,
+                ) {
                     $batch = ImportBatch::create([
-                        'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'daily_replace',
+                        'user_id' => auth()->id(), 'type' => self::TYPE,
+                        'mode' => $transactionType === 'transfer' ? 'transfer_append' : 'daily_replace',
                         'status' => $errors || $valid !== count($rows) ? 'invalid' : 'preview',
                         'filename' => $filename, 'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
                         'base_month' => $context['report']->month->format('Y-m-d'),
                         'end_month' => $context['report']->month->format('Y-m-d'),
                         'planning_revision' => PlanningState::current()->revision,
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
-                        'summary' => ['date' => $date, 'source' => $source, 'warehouse_id' => $warehouseId,
+                        'summary' => [
+                            'date' => $date, 'source' => $source, 'warehouse_id' => $warehouseId,
+                            'transaction_type' => $transactionType, 'to_warehouse_id' => $toWarehouseId,
                             'report_id' => $context['report']->id,
                             'state' => $snapshot, 'errors' => $errors],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
@@ -222,7 +284,12 @@ class A3OutImportService
                     foreach ($rows as $row) {
                         $batch->rows()->create($row);
                     }
-                    $this->audit->record('a3.out_import.preview', $batch, null, ['date' => $date, 'valid' => $valid, 'failed' => count($rows) - $valid]);
+                    $this->audit->record(
+                        $transactionType === 'transfer' ? 'a3.transfer_import.preview' : 'a3.out_import.preview',
+                        $batch,
+                        null,
+                        ['date' => $date, 'valid' => $valid, 'failed' => count($rows) - $valid],
+                    );
 
                     return $batch;
                 });
@@ -233,7 +300,14 @@ class A3OutImportService
         });
     }
 
-    private function trace(A3ReportLine $line, string $opening, int $warehouseId, ?string $date = null, ?string $quantity = null): array
+    private function trace(
+        A3ReportLine $line,
+        string $opening,
+        int $warehouseId,
+        ?string $date = null,
+        ?string $quantity = null,
+        ?array $addedTransfer = null,
+    ): array
     {
         $days = [];
         foreach ($line->dailyValues as $value) {
@@ -253,8 +327,24 @@ class A3OutImportService
                 $days[$day]['transfer_in'] = bcadd($days[$day]['transfer_in'] ?? '0', $transfer->quantity, 6);
             }
         }
-        if ($date !== null) {
+        if ($date !== null && $quantity !== null) {
             $days[$date]['actual_out'] = $quantity;
+        }
+        if ($addedTransfer !== null) {
+            $transferDate = $addedTransfer['date'];
+            if ((int) $addedTransfer['from_warehouse_id'] === $warehouseId) {
+                $days[$transferDate]['transfer_out'] = bcadd(
+                    $days[$transferDate]['transfer_out'] ?? '0',
+                    $addedTransfer['quantity'],
+                    6,
+                );
+            } elseif ((int) $addedTransfer['to_warehouse_id'] === $warehouseId) {
+                $days[$transferDate]['transfer_in'] = bcadd(
+                    $days[$transferDate]['transfer_in'] ?? '0',
+                    $addedTransfer['quantity'],
+                    6,
+                );
+            }
         }
         ksort($days);
         $stock = $opening;
@@ -276,7 +366,13 @@ class A3OutImportService
         return ['closing' => $stock, 'at_date' => $atDate];
     }
 
-    private function simulate(array $context, array $entries, string $date): array
+    private function simulate(
+        array $context,
+        array $entries,
+        string $date,
+        string $transactionType = 'actual_out',
+        ?int $toWarehouseId = null,
+    ): array
     {
         $warehouseId = (int) $context['warehouse']->id;
         $keys = array_column($entries, 'material_key');
@@ -294,7 +390,14 @@ class A3OutImportService
 
                 continue;
             }
-            $result = $this->trace($line, $stock->beginning_stock, $warehouseId, $date, $entry['quantity']);
+            $result = $transactionType === 'transfer'
+                ? $this->trace($line, $stock->beginning_stock, $warehouseId, $date, addedTransfer: [
+                    'date' => $date,
+                    'from_warehouse_id' => $warehouseId,
+                    'to_warehouse_id' => $toWarehouseId,
+                    'quantity' => $entry['quantity'],
+                ])
+                : $this->trace($line, $stock->beginning_stock, $warehouseId, $date, $entry['quantity']);
             if (isset($result['error'])) {
                 $errors[$key] = $result['error'];
 
@@ -339,12 +442,31 @@ class A3OutImportService
             }
             $date = $batch->summary['date'];
             $warehouseId = (int) $batch->summary['warehouse_id'];
+            $transactionType = $batch->summary['transaction_type'] ?? 'actual_out';
+            $toWarehouseId = isset($batch->summary['to_warehouse_id']) ? (int) $batch->summary['to_warehouse_id'] : null;
             $context = $this->context($date, $batch->summary['source'], $warehouseId);
             A3Report::whereKey($context['report']->id)->lockForUpdate()->firstOrFail();
             $entries = $batch->rows()->orderBy('line_number')->get()->pluck('normalized_values')->all();
-            $simulation = $this->simulate($context, $entries, $date);
+            $simulation = $this->simulate($context, $entries, $date, $transactionType, $toWarehouseId);
             if ($simulation['errors'] || count($entries) !== (int) $batch->total_rows) {
                 throw ValidationException::withMessages(['import' => array_values($simulation['errors']) ?: ['Baris preview tidak lengkap.']]);
+            }
+            if ($transactionType === 'transfer') {
+                $report = A3Report::findOrFail($context['report']->id);
+                app(A3ReportService::class)->saveTransferBatch($report, [
+                    'revision' => $report->revision,
+                    'planning_revision' => PlanningState::current()->revision,
+                    'source' => $batch->summary['source'],
+                    'date' => $date,
+                    'from_warehouse_id' => $warehouseId,
+                    'to_warehouse_id' => $toWarehouseId,
+                ], $entries);
+                $batch->update(['status' => 'committed', 'committed_at' => now()]);
+                $this->audit->record('a3.transfer_import.commit', $batch, null, [
+                    'date' => $date, 'transaction_type' => $transactionType, 'rows' => count($entries),
+                ]);
+
+                return $batch->fresh();
             }
             $changedReports = [];
             $notificationChanges = [];

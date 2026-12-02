@@ -228,14 +228,27 @@ class A3ReportController extends Controller
     public function importOut(Request $request)
     {
         $request->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'source' => ['nullable', 'string', 'in:LOCAL,IMPORT'],
-            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id']]);
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id'],
+            'transaction_type' => ['nullable', 'in:actual_out,transfer'],
+            'to_warehouse' => ['nullable', 'integer', 'exists:warehouses,id']]);
 
         return $this->outImportPage($request);
     }
 
-    public function outImportTemplate(ReportExportService $exports)
+    public function outImportTemplate(Request $request, ReportExportService $exports)
     {
-        return $exports->download('template-a3-barang-keluar', array_keys(A3OutImportService::HEADERS), [], textColumns: [0, 1, 2, 4, 5]);
+        $request->validate(['transaction_type' => ['nullable', 'in:actual_out,transfer']]);
+        $transactionType = $request->input('transaction_type', 'actual_out');
+        $headers = $transactionType === 'transfer'
+            ? A3OutImportService::TRANSFER_HEADERS
+            : A3OutImportService::HEADERS;
+
+        return $exports->download(
+            $transactionType === 'transfer' ? 'template-a3-transfer' : 'template-a3-barang-keluar',
+            array_keys($headers),
+            [],
+            textColumns: [0, 1, 2, 4, 5],
+        );
     }
 
     public function previewOutImport(A3OutImportRequest $request, A3OutImportService $service)
@@ -255,8 +268,11 @@ class A3ReportController extends Controller
     public function commitOutImport(ImportCommitRequest $request, ImportBatch $batch, A3OutImportService $service)
     {
         $batch = $service->commit($batch);
+        $message = ($batch->summary['transaction_type'] ?? 'actual_out') === 'transfer'
+            ? 'Import Transfer berhasil disimpan.'
+            : 'Import barang keluar berhasil disimpan.';
 
-        return redirect()->route('a3-report.out-import.show', $batch)->with('success', 'Import barang keluar berhasil disimpan.');
+        return redirect()->route('a3-report.out-import.show', $batch)->with('success', $message);
     }
 
     public function outImportSource(ImportBatch $batch, A3OutImportService $service)
@@ -332,11 +348,17 @@ class A3ReportController extends Controller
         $date = $batch ? $batch->summary['date'] : ($request->input('date') ?? now()->format('Y-m-d'));
         $source = $batch ? $batch->summary['source'] : $request->input('source', 'IMPORT');
         $warehouseId = $batch?->summary['warehouse_id'] ?? $this->importWarehouseId($request);
+        $transactionType = $batch?->summary['transaction_type'] ?? $request->input('transaction_type', 'actual_out');
+        $toWarehouseId = $batch?->summary['to_warehouse_id'] ?? $request->input('to_warehouse');
         $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
+        $destinationWarehouses = $warehouses;
         $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
         $history = ImportBatch::where('type', A3OutImportService::TYPE)->where('user_id', auth()->id())->latest()->limit(10)->get();
 
-        return view('a3-report.import-out', compact('date', 'source', 'batch', 'rows', 'history', 'warehouses', 'warehouseId'));
+        return view('a3-report.import-out', compact(
+            'date', 'source', 'batch', 'rows', 'history', 'warehouses', 'warehouseId',
+            'transactionType', 'toWarehouseId', 'destinationWarehouses',
+        ));
     }
 
     private function importWarehouseId(Request $request): int

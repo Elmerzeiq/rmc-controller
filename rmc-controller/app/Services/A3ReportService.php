@@ -650,25 +650,104 @@ class A3ReportService
             if ($quantity === null || bccomp($quantity, '0', self::SCALE) <= 0) {
                 throw ValidationException::withMessages(['quantity' => 'Jumlah transfer harus lebih dari nol.']);
             }
-            $fromStock = $line->warehouseStocks()->where('warehouse_id', $from->id)->firstOrFail();
-            $line->warehouseStocks()->firstOrCreate(['warehouse_id' => $to->id], ['beginning_stock' => null]);
-            $transfer = A3WarehouseTransfer::create([
-                'a3_report_line_id' => $line->id,
-                'date' => $date->format('Y-m-d'),
-                'from_warehouse_id' => $from->id,
-                'to_warehouse_id' => $to->id,
-                'quantity' => $quantity,
-                'reference' => $data['reference'] ?? null,
-                'notes' => $data['notes'] ?? null,
-                'created_by' => auth()->id(),
-            ]);
-            $this->assertNonNegativeWarehouseStock($fromStock);
+            $this->recordTransfer(
+                $line,
+                $from,
+                $to,
+                $date,
+                $quantity,
+                $data['reference'] ?? null,
+                $data['notes'] ?? null,
+            );
             $report->increment('revision');
-            $this->audit->record('a3.warehouse.transfer', $transfer, null, $transfer->toArray());
-            $this->refreshFutureWarehouseBeginnings($line, $from->id);
-            $this->refreshFutureWarehouseBeginnings($line, $to->id);
             app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
+    }
+
+    public function saveTransferBatch(A3Report $report, array $data, array $entries): void
+    {
+        if ($entries === []) {
+            throw ValidationException::withMessages(['file' => 'File tidak memuat baris transfer.']);
+        }
+
+        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data, $entries) {
+            $report = $this->lockReport($report, $data);
+            $from = $this->assertWarehouseAccess((int) $data['from_warehouse_id']);
+            $to = Warehouse::where('is_active', true)->findOrFail((int) $data['to_warehouse_id']);
+            if ($from->is($to)) {
+                throw ValidationException::withMessages(['to_warehouse_id' => 'Gudang tujuan harus berbeda.']);
+            }
+            $date = CarbonImmutable::parse($data['date']);
+            if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
+                throw ValidationException::withMessages(['date' => 'Pilih hari kerja dalam bulan laporan.']);
+            }
+
+            $changes = [];
+            $materialKeys = [];
+            foreach ($entries as $entry) {
+                $line = $this->assertActiveLine($report, (int) $entry['line_id'], $data['source'] ?? null);
+                $quantity = $this->decimal($entry['quantity']);
+                if ($quantity === null || bccomp($quantity, '0', self::SCALE) <= 0) {
+                    throw ValidationException::withMessages(['quantity' => 'Jumlah transfer harus lebih dari nol.']);
+                }
+                $this->recordTransfer(
+                    $line,
+                    $from,
+                    $to,
+                    $date,
+                    $quantity,
+                    $entry['reference'] ?? null,
+                    $entry['notes'] ?? null,
+                );
+                $materialKeys[] = $line->material_key;
+                $changes[] = WorkspaceNotification::a3Change([
+                    'part_no_erp' => $line->part_no_erp,
+                    'source' => $data['source'] ?? null,
+                    'unit' => $line->unit,
+                    'date' => $date->format('Y-m-d'),
+                    'field' => 'Transfer Out ke Transfer In',
+                    'before' => $entry['before_transfer_total'] ?? '0.000000',
+                    'after' => bcadd($entry['before_transfer_total'] ?? '0.000000', $quantity, self::SCALE),
+                ]);
+            }
+
+            $report->increment('revision');
+            app(WorkspaceNotificationService::class)->a3Changed(
+                $report->fresh(),
+                'import Transfer tanggal '.$date->format('Y-m-d'),
+                $changes,
+            );
+            app(WorkspaceNotificationService::class)->syncLowStock(array_values(array_unique($materialKeys)));
+        }, 3));
+    }
+
+    private function recordTransfer(
+        A3ReportLine $line,
+        Warehouse $from,
+        Warehouse $to,
+        CarbonImmutable $date,
+        string $quantity,
+        ?string $reference,
+        ?string $notes,
+    ): A3WarehouseTransfer {
+        $fromStock = $line->warehouseStocks()->where('warehouse_id', $from->id)->firstOrFail();
+        $line->warehouseStocks()->firstOrCreate(['warehouse_id' => $to->id], ['beginning_stock' => null]);
+        $transfer = A3WarehouseTransfer::create([
+            'a3_report_line_id' => $line->id,
+            'date' => $date->format('Y-m-d'),
+            'from_warehouse_id' => $from->id,
+            'to_warehouse_id' => $to->id,
+            'quantity' => $quantity,
+            'reference' => $reference,
+            'notes' => $notes,
+            'created_by' => auth()->id(),
+        ]);
+        $this->assertNonNegativeWarehouseStock($fromStock);
+        $this->audit->record('a3.warehouse.transfer', $transfer, null, $transfer->toArray());
+        $this->refreshFutureWarehouseBeginnings($line, $from->id);
+        $this->refreshFutureWarehouseBeginnings($line, $to->id);
+
+        return $transfer;
     }
 
     private function assertWarehouseAccess(int $warehouseId): Warehouse

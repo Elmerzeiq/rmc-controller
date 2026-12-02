@@ -48,6 +48,43 @@ document.querySelectorAll('select[data-page-size]').forEach((select) => {
     select.addEventListener('change', () => select.form?.requestSubmit());
 });
 
+const a3OutTransaction = document.querySelector('[data-a3-out-transaction]');
+const a3OutTransferFields = document.querySelector('[data-a3-out-transfer-fields]');
+const a3OutDestination = a3OutTransferFields?.querySelector('select');
+const a3OutTemplate = document.querySelector('[data-a3-out-template]');
+const a3OutOrigin = document.querySelector('[data-a3-out-origin]');
+const a3OutFileHelp = document.querySelector('[data-a3-out-file-help]');
+const a3OutModeHelp = document.querySelectorAll('[data-a3-out-mode-help]');
+if (a3OutTransaction && a3OutTransferFields && a3OutDestination) {
+    const syncA3OutTransferFields = () => {
+        const isTransfer = a3OutTransaction.value === 'transfer';
+        const transactionType = isTransfer ? 'transfer' : 'actual_out';
+        a3OutTransferFields.hidden = !isTransfer;
+        a3OutDestination.required = isTransfer;
+        if (a3OutFileHelp) {
+            a3OutFileHelp.textContent = isTransfer
+                ? a3OutFileHelp.dataset.transfer
+                : a3OutFileHelp.dataset.actualOut;
+        }
+        a3OutModeHelp.forEach((help) => {
+            help.hidden = help.dataset.a3OutModeHelp !== transactionType;
+        });
+        const originId = a3OutOrigin?.value;
+        Array.from(a3OutDestination.options).forEach((option) => {
+            option.disabled = Boolean(option.value && option.value === originId);
+            if (option.disabled && option.selected) a3OutDestination.value = '';
+        });
+        if (a3OutTemplate) {
+            a3OutTemplate.href = isTransfer
+                ? a3OutTemplate.dataset.transferUrl
+                : a3OutTemplate.dataset.actualOutUrl;
+        }
+    };
+    a3OutTransaction.addEventListener('change', syncA3OutTransferFields);
+    a3OutOrigin?.addEventListener('change', syncA3OutTransferFields);
+    syncA3OutTransferFields();
+}
+
 function parseBomPrice(value) {
     const cleaned = value.replace(/[^\d.,]/g, '');
     const decimalIndex = cleaned.lastIndexOf(',');

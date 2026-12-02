@@ -83,7 +83,7 @@
                     </a>
 
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
-                        <i class="bi bi-upload" aria-hidden="true"></i>Import barang keluar
+                        <i class="bi bi-upload" aria-hidden="true"></i>Import Actual Out / Transfer
                     </a>
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Schedule Receipt
