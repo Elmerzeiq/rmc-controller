@@ -840,6 +840,11 @@ class A3ReportService
                 $this->recalculateLineBeginning($futureLine);
                 $futureLine->report->increment('revision');
                 $this->audit->record('a3.warehouse.beginning_stock.rollover', $futureStock, $before, $futureStock->fresh()->toArray());
+                $this->notifyBeginningStockRollover(
+                    $futureLine,
+                    $before['beginning_stock'] ?? null,
+                    $futureStock->beginning_stock,
+                );
             }
             $previousStock = $futureStock;
         }
@@ -897,19 +902,29 @@ class A3ReportService
                 $before,
                 $futureLine->fresh()->toArray(),
             );
-            app(WorkspaceNotificationService::class)->a3Changed(
-                $futureLine->report,
-                'stok awal diperbarui otomatis dari bulan sebelumnya',
-                [WorkspaceNotification::a3Change([
-                    'part_no_erp' => $futureLine->part_no_erp,
-                    'unit' => $futureLine->unit,
-                    'date' => $futureLine->report->month->format('Y-m-d'),
-                    'field' => 'Stok awal (rollover)',
-                    'before' => $before['beginning_stock'] ?? null,
-                    'after' => $futureLine->beginning_stock,
-                ])],
+            $this->notifyBeginningStockRollover(
+                $futureLine,
+                $before['beginning_stock'] ?? null,
+                $futureLine->beginning_stock,
             );
         }
+    }
+
+    private function notifyBeginningStockRollover(A3ReportLine $line, ?string $before, ?string $after): void
+    {
+        app(WorkspaceNotificationService::class)->a3Changed(
+            $line->report,
+            'stok awal diperbarui otomatis dari bulan sebelumnya',
+            [WorkspaceNotification::a3Change([
+                'part_no_erp' => $line->part_no_erp,
+                'source' => $line->source,
+                'unit' => $line->unit,
+                'date' => $line->report->month->format('Y-m-d'),
+                'field' => 'Stok awal (rollover)',
+                'before' => $before,
+                'after' => $after,
+            ])],
+        );
     }
 
     public function storeHoliday(A3Report $report, array $data): void
