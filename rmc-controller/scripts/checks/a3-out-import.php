@@ -7,6 +7,7 @@ use App\Models\A3ReportLine;
 use App\Models\AuditLog;
 use App\Models\ImportBatch;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
 use App\Services\A3OutImportService;
 use App\Services\A3ReportService;
 use App\Services\AuditLogService;
@@ -215,6 +216,38 @@ try {
     } finally {
         $app->instance(AuditLogService::class, $auditService);
     }
+
+    $destination = Warehouse::create([
+        'code' => 'OUT-DEST', 'name' => 'A3 Out Import Destination', 'is_active' => true,
+    ]);
+    $currentReport = $a3->report($ciDec, null)['report'];
+    $currentLine = $currentReport->lines()->where('material_key', $ciKey)->firstOrFail();
+    $currentLine->warehouseStocks()->where('warehouse_id', $destination->id)->firstOrFail()
+        ->update(['beginning_stock' => '10.000000']);
+    $a3->report($ciJan, null);
+    $sourceWarehouseId = (int) Warehouse::where('code', 'UTAMA')->value('id');
+    $transferBatch = $importsOut->preview(
+        $workbook(array_keys(A3OutImportService::TRANSFER_HEADERS), [
+            ['IMPORT', '000-CI-MAT', 'PCS', 5],
+        ]),
+        [
+            'date' => $date,
+            'source' => 'IMPORT',
+            'warehouse_id' => $sourceWarehouseId,
+            'transaction_type' => 'transfer',
+            'to_warehouse_id' => $destination->id,
+        ],
+    );
+    $importsOut->commit($transferBatch);
+    $futureLine = A3Report::whereDate('month', $ciJan->month->format('Y-m-d'))
+        ->firstOrFail()->lines()->where('material_key', $ciKey)->firstOrFail();
+    $check(
+        $transferBatch->fresh()->status === 'committed' &&
+        $futureLine->warehouseStocks()->where('warehouse_id', $sourceWarehouseId)->value('beginning_stock') === '83.000000' &&
+        $futureLine->warehouseStocks()->where('warehouse_id', $destination->id)->value('beginning_stock') === '15.000000',
+        'Transfer import rolls the source and destination warehouse balances into the next month.',
+    );
+
     auth()->guard('web')->setUser($viewer);
     $check($http('GET', '/a3-report/import-out')->getStatusCode() === 403 &&
         $http('GET', '/a3-report/import-out/template')->getStatusCode() === 403 &&
