@@ -8,6 +8,7 @@ use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\SalesOrderRow;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\A3OutImportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
@@ -89,8 +90,11 @@ try {
     $check(Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) === 0, 'Fresh migrations succeed.');
     app(RolePermissionSeeder::class)->run();
     app(UnitSeeder::class)->run();
-    $makeUser = function (string $name, ?string $role, bool $active = true) {
-        $user = User::create(['name' => $name, 'email' => $name.'@example.invalid', 'password' => bin2hex(random_bytes(20)), 'is_active' => $active]);
+    $makeUser = function (string $name, ?string $role, bool $active = true, ?int $warehouseId = null) {
+        $user = User::create([
+            'name' => $name, 'email' => $name.'@example.invalid',
+            'password' => bin2hex(random_bytes(20)), 'is_active' => $active, 'warehouse_id' => $warehouseId,
+        ]);
         if ($role) {
             $user->roles()->attach(Role::where('name', $role)->firstOrFail());
         }
@@ -99,7 +103,7 @@ try {
     };
     $admin = $makeUser('AdminCheck', 'Admin');
     $viewer = $makeUser('ViewerCheck', 'Viewer');
-    $warehouse = $makeUser('WarehouseCheck', 'Warehouse');
+    $warehouse = $makeUser('WarehouseCheck', 'Warehouse', true, Warehouse::where('code', 'UTAMA')->firstOrFail()->id);
     $denied = $makeUser('DeniedCheck', null);
     $inactive = $makeUser('InactiveCheck', 'Viewer', false);
     auth()->guard('web')->setUser($admin);
