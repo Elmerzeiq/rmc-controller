@@ -484,7 +484,7 @@ try {
             $xpath->query('//td[contains(@class,"a3-part-erp") and @rowspan="9"]')->length === 3 &&
             $xpath->query('//th[contains(@class,"a3-day-heading")]')->length === 5,
             'Filtering preserves all nine control rows per material and the selected date range.');
-        $check($xpath->query('//form[@method="GET"]/input[@name="filters"]')->length === 1 &&
+        $check($xpath->query('//form[@method="GET"]//input[@name="filters"]')->length === 1 &&
             str_contains($selected->getContent(), 'filters='),
             'A3 date form and editing actions retain the ERP filter.');
         $selectedLocal = $a3Page(['part_no_erp' => ['A3-FILTER-25']], ['source' => 'LOCAL']);

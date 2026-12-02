@@ -846,6 +846,73 @@ fieldset:disabled .upload-zone {
     padding: 15px 20px;
     font-size: 0.78rem;
 }
+.a3-report-filter-card,
+.a3-report-actions-card { overflow: hidden; }
+.a3-report-card-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    background: #f9fbfc;
+}
+.a3-report-filter-bar { padding: 14px 18px; }
+.a3-report-filter-fields {
+    display: grid;
+    grid-template-columns:
+        minmax(130px, 0.85fr)
+        minmax(130px, 0.85fr)
+        minmax(130px, 0.9fr)
+        minmax(190px, 1.3fr)
+        minmax(135px, 0.9fr)
+        max-content;
+    align-items: end;
+    gap: 12px;
+}
+.a3-report-filter-fields .form-control,
+.a3-report-filter-fields .form-select { width: 100%; min-width: 0; }
+.a3-report-filter-fields .form-label {
+    margin-bottom: 4px;
+    color: #475569;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+.a3-report-submit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    white-space: nowrap;
+}
+.a3-report-actions-card > .card-body { padding: 16px 20px; }
+.a3-report-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 10px;
+}
+.a3-report-action-buttons .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+@media (max-width: 1199px) {
+    .a3-report-filter-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+    .a3-report-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .a3-report-submit { width: 100%; }
+}
+@media (max-width: 575px) {
+    .a3-report-card-heading { align-items: flex-start; flex-direction: column; gap: 2px; padding: 12px 15px; }
+    .a3-report-filter-bar { padding: 12px 15px; }
+    .a3-report-filter-fields { grid-template-columns: 1fr; }
+    .a3-report-actions-card > .card-body { padding: 12px 15px; }
+    .a3-report-action-buttons { display: grid; grid-template-columns: 1fr; }
+    .a3-report-action-buttons .btn { width: 100%; }
+}
 .a3-table-scroll {
     max-height: 72vh;
     overflow: auto;

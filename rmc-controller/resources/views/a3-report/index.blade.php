@@ -35,52 +35,62 @@
             ['type' => 'actual_stock', 'label' => 'On Hand Stock'],
         ];
     @endphp
-    <div class="card mb-4">
-        <form method="GET" action="{{ route('a3-report.index') }}" class="filter-bar border-0">
+    <form method="GET" action="{{ route('a3-report.index') }}" class="card mb-3 a3-report-filter-card">
+        <div class="card-body a3-report-filter-bar">
             @if ($columnFilters)
                 <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
             @endif
-            <div>
-                <label class="form-label" for="date_from">Tanggal dari</label>
-                <input class="form-control" type="date" name="date_from" id="date_from" value="{{ $dateFrom }}"
-                    min="{{ $periods->first()?->month->startOfMonth()->format('Y-m-d') }}" max="{{ $periods->last()?->month->endOfMonth()->format('Y-m-d') }}"
-                    @disabled(! $period) required />
-            </div>
-            <div>
-                <label class="form-label" for="date_to">Tanggal sampai</label>
-                <input class="form-control" type="date" name="date_to" id="date_to" value="{{ $dateTo }}"
-                    min="{{ $dateFrom }}" max="{{ $periods->last()?->month->endOfMonth()->format('Y-m-d') }}"
-                    @disabled(! $period) required />
-            </div>
-            <div>
-                <label class="form-label" for="source">SOURCE</label>
-                <select class="form-select" name="source" id="source">
-                    <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
-                    @foreach (['LOCAL', 'IMPORT'] as $value)
-                        <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="form-label" for="warehouse">Gudang</label>
-                @if (auth()->user()->isWarehouseUser())
-                    <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
-                    <input class="form-control" value="{{ $selectedWarehouse?->code }} · {{ $selectedWarehouse?->name }}" disabled />
-                @else
-                    <select class="form-select" name="warehouse" id="warehouse">
-                        <option value="">Final Stock · Semua gudang</option>
-                        @foreach ($warehouses as $warehouse)
-                            <option value="{{ $warehouse->id }}" @selected($warehouseId === $warehouse->id)>{{ $warehouse->code }} · {{ $warehouse->name }}</option>
+            <div class="a3-report-filter-fields">
+                <div>
+                    <label class="form-label" for="date_from">Tanggal dari</label>
+                    <input class="form-control" type="date" name="date_from" id="date_from" value="{{ $dateFrom }}"
+                        min="{{ $periods->first()?->month->startOfMonth()->format('Y-m-d') }}" max="{{ $periods->last()?->month->endOfMonth()->format('Y-m-d') }}"
+                        @disabled(! $period) required />
+                </div>
+                <div>
+                    <label class="form-label" for="date_to">Tanggal sampai</label>
+                    <input class="form-control" type="date" name="date_to" id="date_to" value="{{ $dateTo }}"
+                        min="{{ $dateFrom }}" max="{{ $periods->last()?->month->endOfMonth()->format('Y-m-d') }}"
+                        @disabled(! $period) required />
+                </div>
+                <div>
+                    <label class="form-label" for="source">SOURCE</label>
+                    <select class="form-select" name="source" id="source">
+                        <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
+                        @foreach (['LOCAL', 'IMPORT'] as $value)
+                            <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
                         @endforeach
                     </select>
-                @endif
+                </div>
+                <div>
+                    <label class="form-label" for="warehouse">Gudang</label>
+                    @if (auth()->user()->isWarehouseUser())
+                        <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
+                        <input class="form-control" value="{{ $selectedWarehouse?->code }} · {{ $selectedWarehouse?->name }}" disabled />
+                    @else
+                        <select class="form-select" name="warehouse" id="warehouse">
+                            <option value="">Final Stock · Semua gudang</option>
+                            @foreach ($warehouses as $warehouse)
+                                <option value="{{ $warehouse->id }}" @selected($warehouseId === $warehouse->id)>{{ $warehouse->code }} · {{ $warehouse->name }}</option>
+                            @endforeach
+                        </select>
+                    @endif
+                </div>
+                <x-pagination :records="$rangeRows" controls />
+                <button class="btn btn-primary a3-report-submit" type="submit" @disabled($periods->isEmpty())>
+                    <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
+                </button>
             </div>
-            <x-pagination :records="$rangeRows" controls />
-            <button class="btn btn-primary" type="submit" @disabled($periods->isEmpty())>
-                <i class="bi bi-search" aria-hidden="true"></i>Tampilkan
-            </button>
-            @can('a3.manage')
-                <div class="d-flex gap-2 flex-wrap ms-auto">
+        </div>
+    </form>
+    @can('a3.manage')
+        <div class="card mb-4 a3-report-actions-card">
+            <div class="card-header a3-report-card-heading">
+                <strong>Import dan kalender</strong>
+                <span class="small text-secondary">Kelola data dan hari libur</span>
+            </div>
+            <div class="card-body">
+                <div class="a3-report-action-buttons">
                     <a class="btn btn-outline-primary" data-a3-import-beginning href="{{ route('a3-report.stock-import.index', ['kind' => 'beginning', 'period' => $period?->id, 'source' => $source ?? '', 'warehouse_id' => $warehouseId]) }}">
                         <i class="bi bi-upload" aria-hidden="true"></i>Import Beginning
                     </a>
@@ -100,9 +110,9 @@
                         </button>
                     @endif
                 </div>
-            @endcan
-        </form>
-    </div>
+            </div>
+        </div>
+    @endcan
     <script>
         const dateFrom = document.getElementById('date_from');
         const dateTo = document.getElementById('date_to');
