@@ -34,10 +34,31 @@
                         <label class="form-label">Gudang</label>
                         <input class="form-control" value="{{ $warehouses->firstWhere('id', $warehouseId)?->name }}" disabled />
                     @else
-                        <x-form.select name="warehouse_id" label="Gudang"
-                            :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code.' · '.$warehouse->name])->all()"
-                            :value="$warehouseId" required />
-                    @endif
+    @php($selectedWarehouseId = old('warehouse_id', $warehouseId))
+
+    <label class="form-label" for="warehouse_id">
+        Gudang <span class="text-danger">*</span>
+    </label>
+    <select
+        class="form-select @error('warehouse_id') is-invalid @enderror"
+        name="warehouse_id"
+        id="warehouse_id"
+        required
+    >
+        <option value="">Pilih…</option>
+        @foreach ($warehouses as $warehouse)
+            <option
+                value="{{ $warehouse->id }}"
+                @selected((string) $selectedWarehouseId === (string) $warehouse->id)
+            >
+                {{ $warehouse->code }} · {{ $warehouse->name }}
+            </option>
+        @endforeach
+    </select>
+    @error('warehouse_id')
+        <div class="invalid-feedback">{{ $message }}</div>
+    @enderror
+@endif
                 </div>
             @endif
             <button class="btn btn-primary" @disabled($periods->isEmpty())>Siapkan import</button>
