@@ -42,10 +42,14 @@ class A3ReportController extends Controller
         $perPage = $this->tablePageSize($request);
         $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $warehouseId = $request->user()->warehouseScopeId();
-        if ($request->user()->isWarehouseUser() && $warehouseId === null) {
-            abort(403, 'Akun Warehouse belum memiliki gudang.');
-        }
-        if (! $request->user()->isWarehouseUser()) {
+        if ($request->user()->isWarehouseUser()) {
+            abort_if($warehouseId === null, 403, 'Akun Warehouse belum memiliki gudang.');
+            abort_if(
+                $request->filled('warehouse') && $request->integer('warehouse') !== $warehouseId,
+                403,
+                'Anda tidak memiliki akses ke gudang ini.',
+            );
+        } else {
             $warehouseId = $request->filled('warehouse') ? $request->integer('warehouse') : null;
         }
         $selectedWarehouse = $warehouseId === null ? null : $warehouses->firstWhere('id', $warehouseId);

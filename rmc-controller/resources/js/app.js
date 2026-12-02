@@ -1,4 +1,13 @@
 import * as bootstrap from 'bootstrap';
+
+if (document.querySelector('form[action$="/logout"]')) {
+    window.addEventListener('pagehide', (event) => {
+        if (event.persisted) document.documentElement.style.visibility = 'hidden';
+    });
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) window.location.reload();
+    });
+}
 const desktopToggle = document.querySelector('[data-sidebar-desktop-toggle]');
 const sidebarPreferenceKey = 'rmc-sidebar-hidden';
 let desktopSidebarHidden = false;

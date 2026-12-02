@@ -43,6 +43,16 @@ use Illuminate\Support\Facades\Route;
 
             return new DOMXPath($document);
         };
+        auth()->guard('web')->setUser($admin->fresh());
+        foreach (['/', '/a3-report'] as $protectedUrl) {
+            $protectedPage = $http('GET', $protectedUrl);
+            $check($protectedPage->getStatusCode() === 200
+                && $protectedPage->headers->hasCacheControlDirective('no-store')
+                && $protectedPage->headers->hasCacheControlDirective('private')
+                && $protectedPage->headers->hasCacheControlDirective('must-revalidate')
+                && (int) $protectedPage->headers->getCacheControlDirective('max-age') === 0,
+                'Authenticated pages must not be stored or reused without checking the session: '.$protectedUrl);
+        }
         $managementControls = '//a[contains(@href,"/a3-report/import-out") or contains(@href,"/a3-report/import-schedule-receipt")] | //button[@data-bs-target="#a3HolidayModal"]';
         $check(Role::where('is_system', true)->orderBy('name')->pluck('name')->all() === ['Admin', 'Viewer', 'Warehouse'],
             'The three built-in profiles are Admin, Warehouse and Viewer.');
@@ -181,8 +191,33 @@ use Illuminate\Support\Facades\Route;
         $scopedPage = $http('GET', '/a3-report', [
             'date_from' => '2088-01-01', 'date_to' => '2088-01-31', 'warehouse' => $secondaryWarehouse->id,
         ]);
-        $check(str_contains($scopedPage->getContent(), 'Stok UTAMA · Gudang Utama'),
-            'Warehouse users cannot switch the A3 report to another warehouse through query parameters.');
+        $check($scopedPage->getStatusCode() === 403,
+            'Warehouse A is explicitly forbidden from requesting Warehouse B through the A3 URL.');
+        $ownPage = $http('GET', '/a3-report', ['warehouse' => $primaryWarehouse->id]);
+        $check($ownPage->getStatusCode() === 200,
+            'Warehouse A can explicitly request its assigned warehouse.');
+        $warehouseB = User::create([
+            'name' => 'Warehouse B access check', 'email' => 'warehouse-b-access@example.invalid',
+            'password' => $password, 'is_active' => true, 'warehouse_id' => $secondaryWarehouse->id,
+        ]);
+        $warehouseB->roles()->attach(Role::where('name', 'Warehouse')->firstOrFail());
+        auth()->guard('web')->setUser($warehouseB->fresh());
+        $check($http('GET', '/a3-report', ['warehouse' => $primaryWarehouse->id])->getStatusCode() === 403,
+            'Warehouse B is explicitly forbidden from requesting Warehouse A through the A3 URL.');
+        $check($http('GET', '/a3-report', ['warehouse' => $secondaryWarehouse->id])->getStatusCode() === 200,
+            'Warehouse B can explicitly request its assigned warehouse.');
+        $check($http('GET', '/a3-report')->getStatusCode() === 200,
+            'Warehouse B defaults to its assigned warehouse when no warehouse is requested.');
+        $warehouseB->update(['warehouse_id' => null]);
+        auth()->guard('web')->setUser($warehouseB->fresh());
+        $check($http('GET', '/a3-report')->getStatusCode() === 403,
+            'A Warehouse account without an assignment is still forbidden.');
+        auth()->guard('web')->setUser($admin->fresh());
+        foreach ([$primaryWarehouse->id, $secondaryWarehouse->id] as $warehouseId) {
+            $check($http('GET', '/a3-report', ['warehouse' => $warehouseId])->getStatusCode() === 200,
+                'Admin can still select either warehouse.');
+        }
+        auth()->guard('web')->setUser($warehouse->fresh());
         try {
             app(A3ReportService::class)->saveTransfer($report->fresh(), [
                 'revision' => $report->fresh()->revision,
