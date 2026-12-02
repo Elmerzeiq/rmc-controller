@@ -45,6 +45,17 @@ class A3ReportLine extends DomainModel
         ];
     }
 
+    public function overuseTolerancePercent(): string
+    {
+        $value = str_replace(',', '.', trim((string) $this->address));
+        if ($value !== '' && preg_match('/^\d{1,6}(?:\.\d{1,2})?$/D', $value) &&
+            bccomp($value, '100000', 2) <= 0) {
+            return bcadd($value, '0', 2);
+        }
+
+        return bcadd((string) config('rmc.a3_overuse_default_percent', 5), '0', 2);
+    }
+
     public function report()
     {
         return $this->belongsTo(A3Report::class, 'a3_report_id');

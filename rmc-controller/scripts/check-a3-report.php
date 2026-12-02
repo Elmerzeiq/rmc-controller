@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\A3Report;
+use App\Models\A3ReportLine;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
@@ -10,7 +11,9 @@ use App\Services\A3ReportService;
 use App\Services\AuditLogService;
 use App\Services\ImportCalculationService;
 use App\Services\PlanningLockService;
+use App\Services\WorkspaceNotificationService;
 use Database\Seeders\RolePermissionSeeder;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -115,7 +118,7 @@ try {
         'revision' => $revision,
         'planning_revision' => $planningRevision,
         'line_id' => $row['line']->id,
-        'address' => 'R1',
+        'address' => '5',
         'minimum_stock' => '4',
         'maximum_stock' => '20',
         'beginning_stock' => '5',
@@ -166,8 +169,11 @@ try {
     $february = $service->report($feb);
     $februaryLine = $february['rows']->first()['line'];
     $check($februaryLine->beginning_stock === '6.000000', 'Following month begins at the previous actual stock.');
-    $check($februaryLine->address === 'R1' && $februaryLine->minimum_stock === '4.000000' &&
+    $check($februaryLine->address === '5' && $februaryLine->overuseTolerancePercent() === '5.00' &&
+        $februaryLine->minimum_stock === '4.000000' &&
         $februaryLine->maximum_stock === '20.000000', 'Material settings carry forward into a new monthly report.');
+    $check((new A3ReportLine(['address' => 'OLD-RACK']))->overuseTolerancePercent() === '5.00',
+        'Legacy nonnumeric Address values use the default overuse percentage.');
 
     $report = $report->fresh();
     $service->saveDailyValue($report, [
@@ -488,13 +494,21 @@ try {
         $filteredLine = $filteredReport->lines()->where('part_no_erp', 'A3-FILTER-25')->firstOrFail();
         $saved = $http('POST', '/a3-report/'.$filteredReport->id.'/material-settings', [
             'revision' => $filteredReport->revision, 'planning_revision' => PlanningState::current()->revision,
-            'line_id' => $filteredLine->id, 'address' => 'FILTER-ADDRESS',
+            'line_id' => $filteredLine->id, 'address' => '12.5',
             'date_from' => '2027-01-04', 'date_to' => '2027-01-08', 'source' => '',
             'filters' => '{"part_no_erp":["A3-FILTER-25"]}',
         ]);
         $check($saved->getStatusCode() === 302 && str_contains($saved->headers->get('Location'), 'filters=') &&
-            $filteredLine->fresh()->address === 'FILTER-ADDRESS',
+            $filteredLine->fresh()->address === '12.5' &&
+            $filteredLine->fresh()->overuseTolerancePercent() === '12.50',
             'Saving A3 settings preserves the selected ERP filter on redirect.');
+        $invalidTolerance = $http('POST', '/a3-report/'.$filteredReport->id.'/material-settings', [
+            'revision' => $filteredReport->fresh()->revision,
+            'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $filteredLine->id, 'address' => 'RACK-A1',
+        ]);
+        $check($invalidTolerance->getStatusCode() === 422,
+            'A3 rejects nonnumeric overuse percentages.');
         foreach (['{"source":["IMPORT"]}', '{"part_no_erp":"invalid"}', '{"part_no_erp":{"key":"MAT-1"}}', 'null'] as $invalidFilters) {
             $check($http('GET', '/a3-report', ['period' => $jan->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
                 'A3 rejects invalid header filter fields and structures.');
@@ -606,10 +620,11 @@ try {
         $settings = $http('POST', '/a3-report/'.$febReport->id.'/material-settings', [
             ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
             'planning_revision' => PlanningState::current()->revision, 'line_id' => $febLine->id,
-            'address' => 'FEB-RANGE', 'maximum_stock' => '20',
+            'address' => '8.5', 'maximum_stock' => '20',
         ]);
-        $check($settings->getStatusCode() === 302 && $febLine->fresh()->address === 'FEB-RANGE' &&
-            $januaryRow['line']->fresh()->address !== 'FEB-RANGE',
+        $check($settings->getStatusCode() === 302 && $febLine->fresh()->address === '8.5' &&
+            $febLine->fresh()->overuseTolerancePercent() === '8.50' &&
+            $januaryRow['line']->fresh()->address !== '8.5',
             'Material settings remain independent for each month in the range.');
         $holiday = $http('POST', '/a3-report/'.$febReport->id.'/holidays', [
             ...$rangeQuery, 'revision' => $febReport->fresh()->revision,
@@ -687,6 +702,39 @@ try {
     ]);
     $check($http('GET', '/a3-report?period='.$jan->id)->getStatusCode() === 200 &&
         $forbidden->getStatusCode() === 403, 'A3 permissions allow viewer access but deny transaction writes.');
+
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+    try {
+        $notifications = app(WorkspaceNotificationService::class);
+        $notifications->syncPlanUseAlerts();
+        $alertRows = DB::table('notifications')
+            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+            ->whereIn('data->kind', ['a3.plan_use.overuse', 'a3.plan_use.missing_out'])
+            ->get();
+        $alertData = $alertRows->map(fn ($row) => json_decode($row->data, true));
+        $check($alertData->contains(fn ($item) => $item['kind'] === 'a3.plan_use.overuse' &&
+            $item['date'] === '2027-01-05' && $item['tolerance_percent'] === '5.00') &&
+            $alertData->contains(fn ($item) => $item['kind'] === 'a3.plan_use.missing_out' &&
+                $item['date'] === '2027-01-04'),
+            'A3 notifies overuse using the material percentage and missing Actual Out after the day ends.');
+        $viewerAlert = $viewer->notifications()
+            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+            ->where('data->kind', 'a3.plan_use.overuse')->firstOrFail();
+        $openedAlert = $http('POST', '/notifications/'.$viewerAlert->id.'/open');
+        $check($openedAlert->getStatusCode() === 302 &&
+            str_contains($openedAlert->headers->get('Location'), '/a3-report?') &&
+            str_contains($openedAlert->headers->get('Location'), 'filters='),
+            'Opening an A3 usage notification links to the filtered A3 report.');
+        $countAfterFirstCheck = $alertRows->count();
+        $notifications->syncPlanUseAlerts();
+        $check(DB::table('notifications')
+            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+            ->whereIn('data->kind', ['a3.plan_use.overuse', 'a3.plan_use.missing_out'])
+            ->count() === $countAfterFirstCheck,
+            'A3 plan-use notifications are deduplicated per material and date.');
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
 
     echo 'Passed '.$checks." isolated A3 report checks.\n";
 } finally {

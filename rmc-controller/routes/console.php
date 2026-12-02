@@ -46,7 +46,8 @@ Artisan::command('rmc:upgrade-bom-details', function () {
 
 Artisan::command('rmc:check-stock-notifications', function (WorkspaceNotificationService $service) {
     $service->syncLowStock();
-    $this->info('Pemeriksaan notifikasi stok minimum selesai.');
-})->purpose('Periksa Actual Stock A3 terhadap MIN dan kirim notifikasi baru');
+    $service->syncPlanUseAlerts();
+    $this->info('Pemeriksaan notifikasi stok dan Plan Use A3 selesai.');
+})->purpose('Periksa notifikasi stok minimum dan penggunaan harian A3');
 
 Schedule::command('rmc:check-stock-notifications')->everyMinute()->withoutOverlapping();

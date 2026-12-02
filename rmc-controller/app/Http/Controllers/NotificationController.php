@@ -20,6 +20,7 @@ class NotificationController extends Controller
     public function feed(Request $request, WorkspaceNotificationService $service)
     {
         $service->syncLowStock();
+        $service->syncPlanUseAlerts();
         $items = $this->notifications($request)->orderByRaw('read_at IS NOT NULL')->latest()->limit(10)->get();
 
         return response()->json([
@@ -57,6 +58,14 @@ class NotificationController extends Controller
                 'date_from' => $data['month'],
                 'date_to' => CarbonImmutable::parse($data['month'])->endOfMonth()->format('Y-m-d'),
                 'source' => '',
+            ]);
+        }
+        if (in_array($data['kind'], ['a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {
+            return redirect()->route('a3-report.index', [
+                'date_from' => $data['month'],
+                'date_to' => $data['date'],
+                'source' => '',
+                'filters' => json_encode(['part_no_erp' => [$data['part_no_erp']]]),
             ]);
         }
 

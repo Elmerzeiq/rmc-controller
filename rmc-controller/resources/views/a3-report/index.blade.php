@@ -3,6 +3,11 @@
 @section('content')
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $formatPercent = static function (string $value): string {
+            $formatted = number_format((float) $value, 2, ',', '.');
+
+            return rtrim(rtrim($formatted, '0'), ',').'%';
+        };
         $formatInteger = static function (?string $value) use ($format): string {
             if ($value === null) {
                 return $format(null);
@@ -155,7 +160,7 @@
             <details class="a3-column-picker" data-a3-column-picker>
                 <summary>Atur kolom <span class="text-secondary ms-2" data-a3-column-summary aria-live="polite"></span></summary>
                 <div class="a3-column-options">
-                    @foreach ([0 => 'NO', 1 => 'ADDRESS', 2 => 'PART NO ERP', 3 => 'PART NO', 4 => 'DESCRIPTION', 5 => 'SNP', 6 => 'MIN', 7 => 'MAX', 8 => 'BEGINNING', 9 => 'STATUS', 10 => 'CONTROL', 11 => 'TOTAL BULAN'] as $columnKey => $columnLabel)
+                    @foreach ([0 => 'NO', 1 => 'BATAS OVERUSE', 2 => 'PART NO ERP', 3 => 'PART NO', 4 => 'DESCRIPTION', 5 => 'SNP', 6 => 'MIN', 7 => 'MAX', 8 => 'BEGINNING', 9 => 'STATUS', 10 => 'CONTROL', 11 => 'TOTAL BULAN'] as $columnKey => $columnLabel)
                         <label class="form-check-label">
                             <input class="form-check-input" type="checkbox" data-a3-column-toggle="{{ $columnKey }}" checked @disabled($columnKey === 2) />
                             {{ $columnLabel }}
@@ -171,7 +176,7 @@
                     <thead>
                         <tr style="height: 36px">
                             <th scope="col" rowspan="2" data-a3-freeze="0" data-column-filter-skip>NO</th>
-                            <th scope="col" rowspan="2" data-a3-freeze="1" data-column-filter-skip>ADDRESS</th>
+                            <th scope="col" rowspan="2" data-a3-freeze="1" data-column-filter-skip>BATAS OVERUSE</th>
                             <th scope="col" rowspan="2" data-a3-freeze="2" data-column-filter-field="part_no_erp">PART NO ERP</th>
                             <th scope="col" rowspan="2" data-a3-freeze="3" data-column-filter-skip>PART NO</th>
                             <th scope="col" rowspan="2" data-a3-freeze="4" data-column-filter-skip>DESCRIPTION</th>
@@ -219,7 +224,7 @@
                                                 @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                 <div class="mb-1">
                                                     @if ($reports->count() > 1)<small class="d-block text-secondary">{{ $monthData['period']->month->format('M-Y') }}</small>@endif
-                                                    {{ $monthRow ? ($monthRow['line']->address ?: '—') : '—' }}
+                                                    {{ $monthRow ? $formatPercent($monthRow['line']->overuseTolerancePercent()) : '—' }}
                                                 </div>
                                             @endforeach
                                         </td>
@@ -266,7 +271,7 @@
                                                                 data-bs-toggle="modal" data-bs-target="#a3MaterialModal"
                                                                 data-action="{{ route('a3-report.material-settings', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage()]) }}"
                                                                 data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
-                                                                data-line-id="{{ $monthRow['line']->id }}" data-address="{{ $monthRow['line']->address }}"
+                                                                data-line-id="{{ $monthRow['line']->id }}" data-address="{{ $monthRow['line']->overuseTolerancePercent() }}"
                                                                 data-minimum="{{ $monthRow['line']->minimum_stock }}" data-maximum="{{ $monthRow['line']->maximum_stock }}"
                                                                 data-beginning="{{ $monthRow['warehouse_stock']?->beginning_stock }}" data-can-set-beginning="{{ $monthRow['can_set_beginning'] ? '1' : '0' }}">
                                                                 <i class="bi bi-pencil" aria-hidden="true"></i>Atur
@@ -444,7 +449,8 @@
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                         </div>
                         <div class="modal-body">
-                            <x-form.input name="address" label="Address" maxlength="100" />
+                            <x-form.input name="address" label="Batas overuse (%)" inputmode="decimal" maxlength="9" />
+                            <p class="form-text mb-3">Kosong menggunakan batas default {{ $formatPercent((string) config('rmc.a3_overuse_default_percent', 5)) }}. Address lama yang bukan angka akan dianggap belum diatur.</p>
                             <x-form.input name="maximum_stock" label="Maximum stock (MAX)" inputmode="decimal" maxlength="21" />
                             <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
                         </div>

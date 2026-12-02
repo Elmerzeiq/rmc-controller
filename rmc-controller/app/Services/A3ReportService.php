@@ -20,6 +20,8 @@ class A3ReportService
 {
     private const SCALE = 6;
 
+    private array $planWorkingDatesCache = [];
+
     public function __construct(
         private ImportCalculationService $calculations,
         private AuditLogService $audit,
@@ -335,6 +337,23 @@ class A3ReportService
         return ['dates' => $dates, 'working_dates' => $workingDates, 'days' => $days];
     }
 
+    public function planUseForDate(?string $forecast, string $date): ?string
+    {
+        if ($forecast === null) {
+            return null;
+        }
+
+        $month = CarbonImmutable::parse($date)->startOfMonth();
+        $monthKey = $month->format('Y-m-d');
+        if (! array_key_exists($monthKey, $this->planWorkingDatesCache)) {
+            $this->planWorkingDatesCache[$monthKey] = $this->calendarDates($month)['working_dates'];
+        }
+
+        $allocation = $this->planAllocation($forecast, $this->planWorkingDatesCache[$monthKey]);
+
+        return $allocation[$date] ?? null;
+    }
+
     private function planAllocation(?string $forecast, array $dates): array
     {
         if ($forecast === null) {
@@ -538,7 +557,7 @@ class A3ReportService
                     'beginning_stock' => 'stok awal',
                     'minimum_stock' => 'MIN',
                     'maximum_stock' => 'MAX',
-                    'address' => 'alamat material',
+                    'address' => 'batas overuse (%)',
                 ];
                 $action = implode(', ', array_map(
                     fn ($field) => $labels[$field] ?? $field,

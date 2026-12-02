@@ -7,6 +7,7 @@ use App\Models\A3ReportLine;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -172,6 +173,95 @@ class WorkspaceNotificationService
                 ]);
             }
         }, 3);
+    }
+
+    public function syncPlanUseAlerts(): void
+    {
+        $today = CarbonImmutable::today();
+        $yesterday = $today->subDay();
+
+        DB::transaction(function () use ($today, $yesterday) {
+            PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+            $this->syncPlanUseAlertsForDate($today, true);
+            $this->syncPlanUseAlertsForDate($yesterday, false);
+        }, 3);
+    }
+
+    private function syncPlanUseAlertsForDate(CarbonImmutable $date, bool $checkOveruse): void
+    {
+        $dateKey = $date->format('Y-m-d');
+        $report = A3Report::query()->whereDate('month', $date->startOfMonth()->format('Y-m-d'))
+            ->with(['lines.dailyValues' => fn ($query) => $query
+                ->whereDate('date', $dateKey)->where('type', 'actual_out')])
+            ->first();
+        if (! $report) {
+            return;
+        }
+
+        $reports = app(A3ReportService::class);
+        foreach ($report->lines as $line) {
+            $planUse = $reports->planUseForDate($line->forecast_usage, $dateKey);
+            if ($planUse === null) {
+                continue;
+            }
+
+            $actualOut = $line->dailyValues->reduce(
+                fn (string $total, $value) => bcadd($total, $value->quantity, 6),
+                '0.000000',
+            );
+            $tolerance = $line->overuseTolerancePercent();
+            $limit = bcadd(
+                $planUse,
+                bcdiv(bcmul($planUse, $tolerance, 8), '100', 6),
+                6,
+            );
+
+            if ($checkOveruse && bccomp($actualOut, $limit, 6) > 0) {
+                $this->sendPlanUseAlert($line, $dateKey, 'a3.plan_use.overuse', [
+                    'title' => $line->part_no_erp.' overuse Plan Use',
+                    'message' => 'Actual Out '.$this->number($actualOut).' '.($line->unit ?? '').
+                        ' melebihi batas '.$this->number($limit).' (Plan Use '.$this->number($planUse).
+                        ' + '.$this->number($tolerance).'%) pada '.$dateKey.'.',
+                    'plan_use' => $planUse,
+                    'actual_out' => $actualOut,
+                    'tolerance_percent' => $tolerance,
+                    'limit' => $limit,
+                ]);
+            }
+
+            if (! $checkOveruse && bccomp($planUse, '0', 6) > 0 && bccomp($actualOut, '0', 6) === 0) {
+                $this->sendPlanUseAlert($line, $dateKey, 'a3.plan_use.missing_out', [
+                    'title' => $line->part_no_erp.' belum ada Actual Out',
+                    'message' => 'Plan Use '.$this->number($planUse).' '.($line->unit ?? '').
+                        ' tetapi belum ada Actual Out pada '.$dateKey.'.',
+                    'plan_use' => $planUse,
+                    'actual_out' => $actualOut,
+                ]);
+            }
+        }
+    }
+
+    private function sendPlanUseAlert(A3ReportLine $line, string $date, string $kind, array $details): void
+    {
+        $alertKey = $kind.':'.$line->material_key.':'.$date;
+        $exists = DB::table('notifications')
+            ->where('type', WorkspaceNotification::DATABASE_TYPE)
+            ->where('data->alert_key', $alertKey)
+            ->exists();
+        if ($exists) {
+            return;
+        }
+
+        $this->send([
+            'kind' => $kind,
+            ...$details,
+            'alert_key' => $alertKey,
+            'material_key' => $line->material_key,
+            'part_no_erp' => $line->part_no_erp,
+            'unit' => $line->unit,
+            'date' => $date,
+            'month' => $line->report->month->format('Y-m-d'),
+        ], 'a3.view');
     }
 
     private function number(string $value): string
