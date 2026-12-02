@@ -54,6 +54,7 @@
                 <input class="form-control" type="search" id="q" name="q" value="{{ request('q') }}" maxlength="255"
                     placeholder="Part no ERP/customer, nama, supplier, kategori, atau unit" />
             </div>
+            <x-pagination :records="$rows" controls />
             <button class="btn btn-primary" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Tampilkan</button>
             <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period?->id, 'source' => $source ?? '']) }}">Reset</a>
         </form>
@@ -202,7 +203,7 @@
             </tbody>
         </x-table>
         </x-table-column-filters>
-        <x-pagination :records="$rows" />
+        <x-pagination :records="$rows" detailed />
     </div>
     <details class="ci-help mt-3">
         <summary><i class="bi bi-info-circle" aria-hidden="true"></i>Dasar perhitungan</summary>

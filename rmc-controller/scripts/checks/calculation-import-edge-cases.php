@@ -433,10 +433,17 @@ for ($index = 0; $index < 22; $index++) {
         'part_no_erp' => 'CI-PAD-'.str_pad($index, 3, '0', STR_PAD_LEFT), 'is_current' => true, 'is_active' => true]));
 }
 $ciFirst = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-']);
-$ciLast = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2]);
-$check($ciXpath($ciFirst)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 20 &&
-    $ciXpath($ciLast)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2,
+$ciLast = $http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 3]);
+$check($ciXpath($ciFirst)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 10 &&
+    $ciXpath($ciLast)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 2 &&
+    $ciXpath($ciFirst)->query('//select[@name="per_page"]/option[@value="10" and @selected]')->length === 1,
     'Pagination applies after search and ERP/UNIT grouping.');
+$ciPageSize = $http('GET', '/calculation-import', [
+    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'per_page' => 25,
+]);
+$check($ciPageSize->original->getData()['rows']->perPage() === 25 &&
+    $ciXpath($ciPageSize)->query('//select[@name="per_page"]/option[@value="25" and @selected]')->length === 1,
+    'Calculation Material uses the shared page-size choices.');
 $ciBook = $readCiExport(['period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2], 'ci-all-pages');
 $check($ciBook->getActiveSheet()->getHighestRow() === 23, 'Export includes all filtered material rows independently of pagination.');
 $ciBook->disconnectWorksheets();
@@ -457,13 +464,14 @@ $check($ciXpath($ciSelected)->query('//th[@data-column-filter-field="part_no_erp
     'Calculation uses the server header filter and retains it in the main form and export link.');
 $ciSelection = array_map(fn ($index) => 'CI-PAD-'.str_pad($index, 3, '0', STR_PAD_LEFT), range(1, 21));
 $ciPaginated = $http('GET', '/calculation-import', [
-    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'source' => 'IMPORT', 'page' => 2,
+    'period' => $ciDec->id, 'q' => 'CI-PAD-', 'source' => 'IMPORT', 'page' => 3, 'per_page' => 10,
     'filters' => json_encode(['part_no_erp' => $ciSelection]),
 ]);
 $ciPaginatedRows = $ciPaginated->original->getData()['rows'];
 $check($ciPaginated->getStatusCode() === 200 && $ciPaginatedRows->total() === 21 &&
     $ciPaginatedRows->count() === 1 && str_contains($ciPaginatedRows->previousPageUrl(), 'filters=') &&
-    str_contains($ciPaginatedRows->previousPageUrl(), 'source=IMPORT'),
+    str_contains($ciPaginatedRows->previousPageUrl(), 'source=IMPORT') &&
+    str_contains($ciPaginatedRows->previousPageUrl(), 'per_page=10'),
     'Calculation pagination uses filtered totals and preserves ERP, source and search filters.');
 $ciBook = $readCiExport([
     'period' => $ciDec->id, 'q' => 'CI-PAD-', 'page' => 2,
@@ -528,8 +536,8 @@ try {
     DB::disableQueryLog();
     $months = (int) $ciDec->month->diffInMonths(PlanningPeriod::orderByDesc('month')->first()->month) + 1;
     $check($benchmarkPage->getStatusCode() === 200 && $benchmarkPage->original->getData()['rows']->total() === 500 &&
-        $countedFormula->calls === 20 * $months,
-        '500-material performance fixture computes projections for only 20 visible rows.');
+        $countedFormula->calls === 10 * $months,
+        '500-material performance fixture computes projections for only 10 visible rows.');
     $demandReads = array_filter($benchmarkQueries, fn ($entry) => str_contains($entry['query'], '"sales_order_quantities"."quantity"') &&
         str_contains($entry['query'], '"so"."erp_no"'));
     $check(count($demandReads) === 1, 'Calculation reads and sums active SO only once per page.');
@@ -553,7 +561,7 @@ try {
     DB::disableQueryLog();
     $check(count($converted) === 500 && count($demandReads) === 1,
         'Streaming 500 conversion rows across multiple chunks reads active SO quantities only once.');
-    echo 'Performance fixture: 500 materials; projections computed for 20 rows per page and 1 row after filtering; SO read once across conversion chunks.'.PHP_EOL;
+    echo 'Performance fixture: 500 materials; projections computed for 10 rows per page and 1 row after filtering; SO read once across conversion chunks.'.PHP_EOL;
 } finally {
     DB::disableQueryLog();
     DB::flushQueryLog();

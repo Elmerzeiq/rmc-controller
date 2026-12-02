@@ -442,6 +442,17 @@ try {
             return $response;
         };
         $all = $a3Page();
+        $allRangeRows = $all->original->getData()['rangeRows'];
+        $check($allRangeRows->total() === 28 && $allRangeRows->count() === 10 &&
+            $allRangeRows->perPage() === 10,
+            'A3 Report uses the shared default pagination size across material rows.');
+        $largeA3Page = $a3Page([], ['page' => 2, 'per_page' => 25]);
+        $largeRangeRows = $largeA3Page->original->getData()['rangeRows'];
+        $check($largeRangeRows->total() === 28 && $largeRangeRows->count() === 3 &&
+            $largeRangeRows->perPage() === 25 &&
+            str_contains($largeRangeRows->previousPageUrl(), 'per_page=25') &&
+            str_contains($largeRangeRows->previousPageUrl(), 'date_from=2027-01-04'),
+            'A3 page-size pagination retains date range and page size.');
         DB::flushQueryLog();
         DB::enableQueryLog();
         $warmPage = $a3Page();
@@ -496,9 +507,11 @@ try {
             'revision' => $filteredReport->revision, 'planning_revision' => PlanningState::current()->revision,
             'line_id' => $filteredLine->id, 'address' => '12.5',
             'date_from' => '2027-01-04', 'date_to' => '2027-01-08', 'source' => '',
+            'page' => 2, 'per_page' => 25,
             'filters' => '{"part_no_erp":["A3-FILTER-25"]}',
         ]);
         $check($saved->getStatusCode() === 302 && str_contains($saved->headers->get('Location'), 'filters=') &&
+            str_contains($saved->headers->get('Location'), 'per_page=25') &&
             $filteredLine->fresh()->address === '12.5' &&
             $filteredLine->fresh()->overuseTolerancePercent() === '12.50',
             'Saving A3 settings preserves the selected ERP filter on redirect.');

@@ -121,7 +121,7 @@ try {
         ->whereHas('line', fn ($q) => $q->where('material_key', $key)->where('a3_report_id', $monthReport?->id ?? $report->id))->firstOrFail();
     $settings = fn ($line, $extra = []) => ['line_id' => $line->id, 'revision' => $line->report->fresh()->revision,
         'planning_revision' => PlanningState::current()->revision, 'source' => null, ...$extra];
-    $a3->saveMaterialSettings($report->fresh(), $settings($pcs, ['address' => 'KEEP-RACK', 'minimum_stock' => '5', 'maximum_stock' => '500']));
+    $a3->saveMaterialSettings($report->fresh(), $settings($pcs, ['address' => '7.5', 'minimum_stock' => '5', 'maximum_stock' => '500']));
     $snapshot = fn () => [
         \App\Models\A3Report::orderBy('id')->get()->toArray(),
         \App\Models\A3ReportLine::orderBy('id')->get()->toArray(),
@@ -150,7 +150,7 @@ try {
     $check($stock($ciKey, $secondary->id)->beginning_stock === null &&
         $stock($ci->key('CI-UNUSED', 'PCS'))->beginning_stock === null, 'Other warehouse and blank materials are preserved.');
     $check($pcs->fresh()->minimum_stock === '5.000000' && $pcs->fresh()->maximum_stock === '500.000000' &&
-        $pcs->fresh()->address === 'KEEP-RACK', 'Beginning import preserves MIN, MAX and Address.');
+        $pcs->fresh()->address === '7.5', 'Beginning import preserves MIN, MAX and overuse percentage.');
     $before = $snapshot();
     $stockImports->commit('beginning', $batch->fresh());
     $check($snapshot() === $before, 'Repeated commit is idempotent.');
@@ -172,16 +172,17 @@ try {
     $response = $http('POST', $path.'minimum/'.$minimum->id.'/commit', ['confirmed' => 1]);
     $check($response->getStatusCode() === 302 && $pcs->fresh()->minimum_stock === '50.000000' &&
         $lines[$kgCiKey]->fresh()->minimum_stock === '0.000000' && $lines[$localKey]->fresh()->minimum_stock === '40.500000', 'MIN confirmation updates values per material, UNIT and SOURCE.');
-    $check($stock($ciKey)->beginning_stock === '100.500000' && $pcs->fresh()->address === 'KEEP-RACK' &&
-        $pcs->fresh()->maximum_stock === '500.000000', 'MIN import preserves Beginning, Address and MAX.');
+    $check($stock($ciKey)->beginning_stock === '100.500000' && $pcs->fresh()->address === '7.5' &&
+        $pcs->fresh()->maximum_stock === '500.000000', 'MIN import preserves Beginning, overuse percentage and MAX.');
     $main = $http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => '', 'warehouse' => $primary->id]);
     $dom = $ciXpath($main);
     $check($main->getStatusCode() === 200 && $dom->query('//a[@data-a3-import-beginning]')->length === 1 &&
         $dom->query('//a[@data-a3-import-minimum]')->length === 1 &&
         $dom->query('//input[@name="beginning_stock" or @name="minimum_stock"]')->length === 0, 'A3 exposes two import actions and removes manual Beginning/MIN fields.');
-    $manual = ['revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision, 'line_id' => $pcs->id, 'address' => 'NEW-RACK', 'maximum_stock' => '600'];
+    $manual = ['revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision, 'line_id' => $pcs->id, 'address' => '8.5', 'maximum_stock' => '600'];
     $check($http('POST', '/a3-report/'.$report->id.'/material-settings', $manual)->getStatusCode() === 302 &&
-        $pcs->fresh()->minimum_stock === '50.000000' && $stock($ciKey)->beginning_stock === '100.500000', 'Address/MAX editing preserves imported values.');
+        $pcs->fresh()->address === '8.5' && $pcs->fresh()->minimum_stock === '50.000000' &&
+        $stock($ciKey)->beginning_stock === '100.500000', 'Overuse/MAX editing preserves imported stock settings.');
     foreach (['minimum_stock', 'beginning_stock'] as $field) {
         foreach (['0', null] as $value) {
             $check($http('POST', '/a3-report/'.$report->id.'/material-settings', [...$manual, $field => $value])->getStatusCode() === 422,
@@ -242,7 +243,7 @@ try {
     $wrongSource = $stockImports->preview('minimum', $workbook($headers('minimum'), [['LOCAL','000-CI-MAT','PCS',1]]), [...$base,'source'=>'IMPORT']);
     $check($wrongSource->status === 'invalid', 'Workbook cannot bypass selected SOURCE.');
     $stale = $stockImports->preview('minimum', $workbook($headers('minimum'), [['IMPORT','000-CI-MAT','PCS',1]]), $base);
-    $a3->saveMaterialSettings($report->fresh(), ['revision'=>$report->fresh()->revision,'planning_revision'=>PlanningState::current()->revision,'line_id'=>$pcs->id,'address'=>'CHANGED']);
+    $a3->saveMaterialSettings($report->fresh(), ['revision'=>$report->fresh()->revision,'planning_revision'=>PlanningState::current()->revision,'line_id'=>$pcs->id,'address'=>'9']);
     $reject(fn () => $stockImports->commit('minimum', $stale), 'State changes invalidate preview.');
     $expired = $stockImports->preview('minimum', $workbook($headers('minimum'), [['IMPORT','000-CI-MAT','PCS',1]]), $base);
     $expired->forceFill(['created_at'=>now()->subMinutes(31)])->save();

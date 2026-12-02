@@ -39,6 +39,7 @@ class A3ReportController extends Controller
             'date_to' => ['nullable', 'date_format:Y-m-d'],
             'warehouse' => ['nullable', 'integer', 'exists:warehouses,id'],
         ]);
+        $perPage = $this->tablePageSize($request);
         $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $warehouseId = $request->user()->warehouseScopeId();
         if ($request->user()->isWarehouseUser() && $warehouseId === null) {
@@ -102,7 +103,7 @@ class A3ReportController extends Controller
             ?: strcmp($a['line']->unit ?? '', $b['line']->unit ?? ''))->values();
         $page = max(1, $request->integer('page', 1));
         $rangeRows = new LengthAwarePaginator(
-            $rangeRows->forPage($page, 5)->values(), $rangeRows->count(), 5, $page,
+            $rangeRows->forPage($page, $perPage)->values(), $rangeRows->count(), $perPage, $page,
             ['path' => $request->url(), 'query' => $request->query()],
         );
         $data = $reports->first();
@@ -118,6 +119,7 @@ class A3ReportController extends Controller
                     'warehouse' => $warehouseId,
                     'filters' => $columnFilters ? json_encode($columnFilters) : null,
                     'page' => $rangeRows->currentPage(),
+                    'per_page' => $rangeRows->perPage(),
                 ]),
                 'revision' => $monthly['revision'], 'planningRevision' => $monthly['planning_revision'],
             ],
@@ -440,7 +442,7 @@ class A3ReportController extends Controller
     private function dateFilters(Request $request): array
     {
         return [...array_filter(
-            $request->only(['date_from', 'date_to', 'filters', 'page', 'warehouse']),
+            $request->only(['date_from', 'date_to', 'filters', 'page', 'per_page', 'warehouse']),
             fn ($value) => $value !== null && $value !== '',
         ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }

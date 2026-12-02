@@ -32,6 +32,7 @@ class ImportCalculationController extends Controller
     public function index(Request $request, ImportCalculationService $service, ReportExportService $exports)
     {
         [$periods, $period, $source] = $this->context($request);
+        $perPage = $this->tablePageSize($request);
         $columns = ImportCalculationService::COLUMNS;
         $monthColumns = ImportCalculationService::MONTH_COLUMNS;
         $projectionPeriods = $period
@@ -89,8 +90,8 @@ class ImportCalculationController extends Controller
                 $headers, $values, [7, 9, ...range(count($columns), count($headers) - 2)], $numberFormats);
         }
         $page = $request->integer('page', 1);
-        $rows = new LengthAwarePaginator($all->forPage($page, 20)->values(), $all->count(), 20, $page,
-            ['path' => $request->url(), 'query' => $query]);
+        $rows = new LengthAwarePaginator($all->forPage($page, $perPage)->values(), $all->count(), $perPage, $page,
+            ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
         $rows->setCollection($service->calculateRows($rows->getCollection(), $period, $projectionPeriods->last(), $source));
 
         return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters'));

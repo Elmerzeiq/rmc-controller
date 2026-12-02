@@ -175,7 +175,7 @@ use Illuminate\Support\Facades\Route;
         }
         $settings = $http('POST', route('a3-report.material-settings', $report), [
             'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
-            'line_id' => $row['line']->id, 'address' => 'WH-01',
+            'line_id' => $row['line']->id, 'address' => '5',
         ]);
         $check($settings->getStatusCode() === 302, 'Warehouse can save A3 material settings.');
         $daily = $http('POST', route('a3-report.daily-values', $report), [

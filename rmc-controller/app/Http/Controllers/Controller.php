@@ -7,17 +7,25 @@ use Illuminate\Validation\Rule;
 
 abstract class Controller
 {
-    protected function masterTableOptions(Request $request, array $columns, string $defaultSort = 'name'): array
+    protected function tablePageSize(Request $request): int
     {
         $request->validate([
             'per_page' => ['nullable', 'integer', Rule::in([10, 25, 50, 100])],
+        ]);
+
+        return (int) ($request->input('per_page') ?? 10);
+    }
+
+    protected function masterTableOptions(Request $request, array $columns, string $defaultSort = 'name'): array
+    {
+        $request->validate([
             'sort' => ['nullable', 'string', Rule::in($columns)],
             'direction' => ['nullable', 'in:asc,desc'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
         return [
-            'perPage' => (int) ($request->input('per_page') ?? 10),
+            'perPage' => $this->tablePageSize($request),
             'sort' => $request->input('sort') ?? $defaultSort,
             'direction' => $request->input('direction') ?? 'asc',
         ];
