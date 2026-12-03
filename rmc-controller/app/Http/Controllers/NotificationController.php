@@ -127,14 +127,18 @@ class NotificationController extends Controller
             'category' => ['required', 'in:all,so,bom,a3,calculation'],
             'confirmed' => ['required', 'accepted'],
         ]);
-        $deleted = $this->categoryQuery($this->notifications($request), $data['category'])->delete();
+        $deleted = app(WorkspaceNotificationService::class)->dismissNotifications(
+            $this->categoryQuery($this->notifications($request), $data['category']),
+        );
 
         return redirect()->route('notifications.index', ['category' => $data['category']])
             ->with('success', $deleted.' notifikasi dihapus.');
     }
     public function destroy(Request $request, string $notification)
     {
-        $this->notifications($request)->whereKey($notification)->firstOrFail()->delete();
+        $query = $this->notifications($request)->whereKey($notification);
+        (clone $query)->firstOrFail();
+        app(WorkspaceNotificationService::class)->dismissNotifications($query);
 
         return $request->expectsJson()
             ? response()->noContent()
@@ -143,6 +147,7 @@ class NotificationController extends Controller
 
     private function notifications(Request $request)
     {
-        return $request->user()->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE);
+        return $request->user()->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
+            ->whereNull('data->dismissed_at');
     }
 }

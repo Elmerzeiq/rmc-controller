@@ -273,14 +273,6 @@ class WorkspaceNotificationService
     private function sendPlanUseAlert(A3ReportLine $line, string $date, string $kind, array $details): void
     {
         $alertKey = $kind.':'.$line->material_key.':'.$date;
-        $exists = DB::table('notifications')
-            ->where('type', WorkspaceNotification::DATABASE_TYPE)
-            ->where('data->alert_key', $alertKey)
-            ->exists();
-        if ($exists) {
-            return;
-        }
-
         $this->send([
             'kind' => $kind,
             ...$details,
@@ -302,12 +294,43 @@ class WorkspaceNotificationService
         return $whole.($fraction === '' ? '' : ','.$fraction);
     }
 
+    public function dismissNotifications($query): int
+    {
+        return DB::transaction(function () use ($query) {
+            // Serialize removal with automatic alert checks, including browser polls.
+            PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+            $deleted = 0;
+            foreach ((clone $query)->lockForUpdate()->get() as $notification) {
+                $data = $notification->data;
+                if (! empty($data['dismissed_at'])) {
+                    continue;
+                }
+                $data['dismissed_at'] = now()->toIso8601String();
+                $data['dismissal_hash'] = WorkspaceNotification::dismissalHash($data);
+                $notification->forceFill(['data' => $data, 'read_at' => $notification->read_at ?? now()])->save();
+                $deleted++;
+            }
+
+            return $deleted;
+        }, 3);
+    }
     private function send(array $data, string $permission = 'import.view'): void
     {
         User::where('is_active', true)
             ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', $permission))
             ->orderBy('id')->chunkById(100, function ($users) use ($data) {
                 foreach ($users as $user) {
+                    $hash = WorkspaceNotification::dismissalHash($data);
+                    if ($hash !== null && $user->notifications()
+                        ->where('type', WorkspaceNotification::DATABASE_TYPE)
+                        ->whereNotNull('data->dismissed_at')->where('data->dismissal_hash', $hash)->exists()) {
+                        continue;
+                    }
+                    if (isset($data['alert_key']) && $user->notifications()
+                        ->where('type', WorkspaceNotification::DATABASE_TYPE)
+                        ->where('data->alert_key', $data['alert_key'])->exists()) {
+                        continue;
+                    }
                     $user->notify(new WorkspaceNotification($data));
                 }
             });

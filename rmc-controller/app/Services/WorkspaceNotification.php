@@ -161,6 +161,17 @@ class WorkspaceNotification extends Notification
             'cards' => $cards, 'changes' => [],
         ]);
     }
+    public static function dismissalHash(array $data): ?string
+    {
+        if (! in_array($data['kind'] ?? '', ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {
+            return null;
+        }
+        if (empty($data['material_key']) || empty($data['date'])) {
+            return null;
+        }
+
+        return hash('sha256', json_encode([$data['kind'], $data['material_key'], $data['date']], JSON_THROW_ON_ERROR));
+    }
     public function __construct(private array $data) {}
 
     public function via(object $notifiable): array
