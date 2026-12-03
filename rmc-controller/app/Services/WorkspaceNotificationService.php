@@ -58,6 +58,20 @@ class WorkspaceNotificationService
 
     public function a3Changed(A3Report $report, string $action, array $changes = []): void
     {
+        // Keep report initialization, forecast refreshes, and rollover quiet.
+        $allowedFields = [
+            'Schedule Receipt', 'Schedule Receipt diubah',
+            'Actual Receipt', 'Actual Receipt diubah',
+            'Transfer In', 'Transfer Out', 'Transfer Out ke Transfer In',
+            'On Hand Stock',
+        ];
+        $changes = array_values(array_filter($changes,
+            static fn (array $change): bool => in_array($change['field'] ?? '', $allowedFields, true),
+        ));
+        if (! $changes) {
+            return;
+        }
+
         $month = $report->month->translatedFormat('F Y');
         $actor = auth()->user()?->name ?? 'Sistem';
         $this->send([
