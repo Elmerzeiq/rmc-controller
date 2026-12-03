@@ -49,17 +49,19 @@
                         @foreach ($roles as $role)
                             <div class="form-check mb-2">
                                 <input
-                                    type="checkbox"
+                                    type="radio"
                                     class="form-check-input"
                                     id="role_{{ $role->id }}"
                                     name="roles[]"
+                                    required
                                     value="{{ $role->id }}"
-                                    @checked(in_array($role->id, old('roles', $user->roles->pluck('id')->all())))
+                                    @checked((string) $role->id === (string) collect(old('roles', $user->roles->pluck('id')->all()))->first())
                                 />
                                 <label class="form-check-label small" for="role_{{ $role->id }}">{{ $role->name }}</label>
                             </div>
                         @endforeach
                     </div>
+                    <p class="form-text">Setiap akun hanya memiliki satu role.</p>
                     <x-form.select name="warehouse_id" label="Gudang pengguna"
                         :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
                         :value="$user->warehouse_id" help="Wajib untuk role Warehouse. User hanya dapat mengakses stok gudang ini." />
