@@ -23,7 +23,7 @@ class A3OutImportService
 
     public const HEADERS = [
         'SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit',
-        'QTY KELUAR' => 'quantity', 'REFERENSI' => 'reference', 'KETERANGAN' => 'notes',
+        'QTY KELUAR' => 'quantity',
     ];
 
     public const TRANSFER_HEADERS = [
