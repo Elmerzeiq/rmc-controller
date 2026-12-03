@@ -37,7 +37,7 @@
                             <td>{{ $log->created_at->format('d M Y H:i:s') }}</td>
                             <td>{{ $log->user?->name ?? 'Sistem / CLI' }}</td>
                             <td><span class="badge badge-soft-blue">{{ $log->action }}</span></td>
-                            <td>{{ class_basename($log->entity_type) }} #{{ $log->entity_id ?? '—' }}</td>
+                            <td>{{ class_basename($log->entity_type) }} - {{ $log->entity_id ?? '—' }}</td>
                             <td>
                                 <details>
                                     <summary>Sebelum / sesudah</summary>
