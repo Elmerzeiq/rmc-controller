@@ -42,7 +42,7 @@ class UserController extends Controller
         $user->load('roles');
 
         return view('users.edit', ['user' => $user, 'roles' => Role::all(),
-            'warehouses' => Warehouse::where('is_active', true)->orWhereKey($user->warehouse_id)->orderBy('code')->get()]);
+            'warehouses' => Warehouse::where('is_active', true)->orWhere('id', $user->warehouse_id)->orderBy('code')->get()]);
     }
 
     public function show(User $user)
