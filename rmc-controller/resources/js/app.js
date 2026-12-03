@@ -274,29 +274,46 @@ document.addEventListener('submit', (event) => {
     price.value = integer + (fraction ? `.${fraction}` : '');
 });
 
-let confirmedForm = null;
 const modalEl = document.getElementById('confirmModal');
-document.addEventListener('submit', (e) => {
-    const form = e.target;
-    if (form.dataset.confirm && !form.dataset.confirmed && modalEl) {
-        e.preventDefault();
-        confirmedForm = form;
+if (modalEl && !modalEl.dataset.confirmationInitialized) {
+    modalEl.dataset.confirmationInitialized = '1';
+    let pendingForm = null;
+    const submittedForms = new WeakSet();
+    const acceptButton = modalEl.querySelector('[data-confirm-accept]');
+
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !form.dataset.confirm) return;
+        event.preventDefault();
+        if (submittedForms.has(form) || pendingForm) return;
+        pendingForm = form;
+        acceptButton.disabled = false;
         modalEl.querySelector('[data-confirm-message]').textContent = form.dataset.confirm;
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        return;
-    }
-    if (!e.defaultPrevented)
-        form.querySelectorAll('button[type=submit]').forEach((button) => {
-            button.disabled = true;
-            button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Memproses…';
-        });
-});
-document.querySelector('[data-confirm-accept]')?.addEventListener('click', () => {
-    if (!confirmedForm) return;
-    confirmedForm.dataset.confirmed = '1';
-    bootstrap.Modal.getOrCreateInstance(modalEl).hide();
-    confirmedForm.requestSubmit();
-});
+    });
+
+    acceptButton.addEventListener('click', () => {
+        const form = pendingForm;
+        if (!form || submittedForms.has(form)) return;
+        if (!form.reportValidity()) {
+            pendingForm = null;
+            bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            return;
+        }
+        submittedForms.add(form);
+        pendingForm = null;
+        acceptButton.disabled = true;
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+        // The initial submit already ran input normalization. Send once without
+        // dispatching submit again and reopening confirmation handlers.
+        HTMLFormElement.prototype.submit.call(form);
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', () => {
+        pendingForm = null;
+        acceptButton.disabled = false;
+    });
+}
 document.querySelectorAll('[data-import-form]').forEach((form) => {
     const mode = form.querySelector('[name=mode]');
     const base = form.querySelector('[name=base_month]');

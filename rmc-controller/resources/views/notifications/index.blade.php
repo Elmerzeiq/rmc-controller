@@ -35,7 +35,7 @@
                 </button>
             </form>
             <form method="POST" action="{{ route('notifications.destroy-all') }}"
-                onsubmit="return confirm(this.dataset.confirm)"
+
                 data-confirm="{{ $category === 'all' ? 'Hapus SEMUA notifikasi Anda dari seluruh kategori?' : 'Hapus semua notifikasi Anda di kategori '.$categories[$category].'?' }} Data yang dihapus tidak dapat dikembalikan. Pencarian dan status baca tidak membatasi penghapusan.">
                 @csrf
                 @method('DELETE')
