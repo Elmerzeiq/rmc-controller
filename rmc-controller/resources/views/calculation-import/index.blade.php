@@ -33,8 +33,11 @@
             <div>
                 <label class="form-label" for="period">Bulan awal perhitungan</label>
                 <select class="form-select" name="period" id="period" @disabled($periods->isEmpty())>
+                    @if ($periods->isNotEmpty())
+                        <option value="all" @selected($allMonths)>Semua bulan</option>
+                    @endif
                     @forelse ($periods as $option)
-                        <option value="{{ $option->id }}" @selected($period?->id === $option->id)>{{ $option->month->translatedFormat('F Y') }}</option>
+                        <option value="{{ $option->id }}" @selected(! $allMonths && $period?->id === $option->id)>{{ $option->month->translatedFormat('F Y') }}</option>
                     @empty
                         <option value="">Belum ada bulan forecast</option>
                     @endforelse
@@ -56,7 +59,7 @@
             </div>
             <x-pagination :records="$rows" controls />
             <button class="btn btn-primary" type="submit"><i class="bi bi-search" aria-hidden="true"></i>Tampilkan</button>
-            <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $period?->id, 'source' => $source ?? '']) }}">Reset</a>
+            <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $allMonths ? 'all' : $period?->id, 'source' => $source ?? '']) }}">Reset</a>
         </form>
     </div>
     @if (! $period)

@@ -31,7 +31,15 @@ class ImportCalculationController extends Controller
 
     public function index(Request $request, ImportCalculationService $service, ReportExportService $exports)
     {
-        [$periods, $period, $source] = $this->context($request);
+        $allMonths = ! $request->filled('period') || $request->input('period') === 'all';
+        $contextRequest = clone $request;
+        if ($allMonths) {
+            $contextRequest->merge(['period' => null]);
+        }
+        [$periods, $period, $source] = $this->context($contextRequest);
+        if ($allMonths) {
+            $period = $periods->first();
+        }
         $perPage = $this->tablePageSize($request);
         $columns = ImportCalculationService::COLUMNS;
         $monthColumns = ImportCalculationService::MONTH_COLUMNS;
@@ -48,7 +56,7 @@ class ImportCalculationController extends Controller
         if ($columnFilters) {
             $all = $all->only($matchingKeys)->values();
         }
-        $query = array_filter(['period' => $period?->id, 'q' => $request->input('q')], fn ($value) => $value !== null && $value !== '');
+        $query = array_filter(['period' => $allMonths ? 'all' : $period?->id, 'q' => $request->input('q')], fn ($value) => $value !== null && $value !== '');
         $query['source'] = $source ?? '';
         if ($columnFilters) {
             $query['filters'] = json_encode($columnFilters);
@@ -94,7 +102,7 @@ class ImportCalculationController extends Controller
             ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
         $rows->setCollection($service->calculateRows($rows->getCollection(), $period, $projectionPeriods->last(), $source));
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters'));
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths'));
     }
 
     public function create(Request $request, ImportCalculationLevelImportService $imports)
