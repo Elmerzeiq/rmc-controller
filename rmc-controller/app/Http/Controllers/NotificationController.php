@@ -9,24 +9,64 @@ use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
-    public function index(Request $request)
+    private const CATEGORIES = [
+        'all' => 'Semua', 'so' => 'SO', 'bom' => 'BOM', 'a3' => 'A3',
+        'calculation' => 'Calculation Material',
+    ];
+
+    private function categoryQuery($query, string $category)
     {
-        return view('notifications.index', [
-            'notifications' => $this->notifications($request)->orderByRaw('read_at IS NOT NULL')->latest()->paginate(20),
-            'unreadCount' => $this->notifications($request)->whereNull('read_at')->count(),
-        ]);
+        return $query->when($category !== 'all', fn ($query) =>
+            $query->where('data->kind', 'like', $category.'.%'));
     }
 
+    public function index(Request $request)
+    {
+        $filters = $request->validate([
+            'category' => ['nullable', 'in:all,so,bom,a3,calculation'],
+            'status' => ['nullable', 'in:all,unread,read'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+        $category = $filters['category'] ?? 'all';
+        $status = $filters['status'] ?? 'all';
+        $search = trim($filters['q'] ?? '');
+        $categories = self::CATEGORIES;
+        $counts = [];
+        foreach ($categories as $key => $label) {
+            $counts[$key] = $this->categoryQuery($this->notifications($request), $key)->whereNull('read_at')->count();
+        }
+        $query = $this->categoryQuery($this->notifications($request), $category);
+        if ($status === 'unread') {
+            $query->whereNull('read_at');
+        } elseif ($status === 'read') {
+            $query->whereNotNull('read_at');
+        }
+        if ($search !== '') {
+            $query->where('data', 'like', '%'.$search.'%');
+        }
+        $notifications = $query->latest()->paginate(20)->withQueryString();
+        $unreadCount = $counts[$category];
+        $categoryTotal = $this->categoryQuery($this->notifications($request), $category)->count();
+
+        return view('notifications.index', compact(
+            'notifications', 'unreadCount', 'categories', 'category', 'status', 'search', 'counts', 'categoryTotal',
+        ));
+    }
     public function feed(Request $request, WorkspaceNotificationService $service)
     {
         $service->syncLowStock();
         $service->syncPlanUseAlerts();
         $items = $this->notifications($request)->orderByRaw('read_at IS NOT NULL')->latest()->limit(10)->get();
 
+        foreach ($items as $item) {
+            $item->data = WorkspaceNotification::presentation($item->data);
+        }
+
         return response()->json([
             'unread_count' => $this->notifications($request)->whereNull('read_at')->count(),
             'items' => $items->map(fn ($notification) => [
                 'title' => $notification->data['title'], 'message' => $notification->data['message'],
+                'cards' => $notification->data['cards'] ?? [],
                 'kind' => $notification->data['kind'], 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at->format('d/m/Y H:i'),
                 'open_url' => route('notifications.open', $notification->id),
@@ -74,18 +114,31 @@ class NotificationController extends Controller
 
     public function readAll(Request $request)
     {
-        $this->notifications($request)->whereNull('read_at')->update(['read_at' => now()]);
+        $request->validate(['category' => ['nullable', 'in:all,so,bom,a3,calculation']]);
+        $this->categoryQuery($this->notifications($request), $request->input('category', 'all'))
+            ->whereNull('read_at')->update(['read_at' => now()]);
 
         return $request->expectsJson() ? response()->noContent() : back()->with('success', 'Semua notifikasi ditandai dibaca.');
     }
 
+    public function destroyAll(Request $request)
+    {
+        $data = $request->validate([
+            'category' => ['required', 'in:all,so,bom,a3,calculation'],
+            'confirmed' => ['required', 'accepted'],
+        ]);
+        $deleted = $this->categoryQuery($this->notifications($request), $data['category'])->delete();
+
+        return redirect()->route('notifications.index', ['category' => $data['category']])
+            ->with('success', $deleted.' notifikasi dihapus.');
+    }
     public function destroy(Request $request, string $notification)
     {
         $this->notifications($request)->whereKey($notification)->firstOrFail()->delete();
 
         return $request->expectsJson()
             ? response()->noContent()
-            : redirect()->route('notifications.index')->with('success', 'Notifikasi dihapus.');
+            : back()->with('success', 'Notifikasi dihapus.');
     }
 
     private function notifications(Request $request)

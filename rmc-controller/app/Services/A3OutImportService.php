@@ -486,6 +486,8 @@ class A3OutImportService
                         'source' => $batch->summary['source'],
                         'unit' => $line->unit,
                         'date' => $date,
+                        'warehouse' => Warehouse::findOrFail($warehouseId)->code,
+                        'stock_after' => $line->warehouseStocks()->where('warehouse_id', $warehouseId)->firstOrFail()->actualStockAt($date),
                         'field' => 'Actual Out',
                         'before' => $before['quantity'] ?? '0.000000',
                         'after' => $entry['quantity'],
@@ -521,6 +523,9 @@ class A3OutImportService
                 A3Report::whereIn('id', array_keys($changedReports))->increment('revision');
             }
             $batch->update(['status' => 'committed', 'committed_at' => now()]);
+            app(WorkspaceNotificationService::class)->syncOveruseAlerts(
+                $date, array_column($entries, 'material_key'),
+            );
             app(WorkspaceNotificationService::class)->syncLowStock(array_column($entries, 'material_key'));
             $this->audit->record('a3.out_import.commit', $batch, null, ['date' => $date, 'rows' => count($entries)]);
             foreach (A3Report::whereIn('id', array_keys($changedReports))->get() as $changedReport) {

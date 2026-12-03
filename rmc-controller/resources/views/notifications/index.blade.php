@@ -1,84 +1,97 @@
 @extends('layouts.app')
 @section('title', 'Notifikasi')
 @section('content')
-    <x-page-header title="Notifikasi" section="Monitoring" subtitle="Perubahan SO dan A3 Report, serta peringatan stok minimum.">
-        <form method="POST" action="{{ route('notifications.read-all') }}">
-            @csrf
-            <button class="btn btn-outline-primary" @disabled($unreadCount === 0)>Tandai semua dibaca</button>
-        </form>
-    </x-page-header>
-    <div class="card">
-        <div class="card-header">{{ $unreadCount }} belum dibaca</div>
-        <div class="list-group list-group-flush">
-            @forelse ($notifications as $notification)
-                <div class="list-group-item {{ $notification->read_at ? '' : 'notification-unread' }}">
-                    <div class="d-flex align-items-start gap-2">
-                        <form class="flex-grow-1 notification-history-content" method="POST" action="{{ route('notifications.open', $notification->id) }}">
+    <x-page-header title="Notifikasi" section="Monitoring" subtitle="Semua pembaruan pekerjaan dalam satu inbox." />
+    <section class="notification-inbox" aria-label="Inbox notifikasi">
+        <nav class="inbox-tabs" aria-label="Kategori notifikasi">
+            @foreach ($categories as $key => $label)
+                <a class="inbox-tab {{ $category === $key ? 'is-active' : '' }}"
+                    href="{{ route('notifications.index', array_filter(['category' => $key, 'status' => $status, 'q' => $search])) }}"
+                    @if ($category === $key) aria-current="page" @endif>
+                    <i class="bi {{ ['all' => 'bi-inbox', 'so' => 'bi-file-earmark-text', 'bom' => 'bi-diagram-3', 'a3' => 'bi-box-seam', 'calculation' => 'bi-calculator'][$key] }}" aria-hidden="true"></i>
+                    {{ $label }}
+                    @if ($counts[$key])<span class="inbox-count">{{ $counts[$key] }}</span>@endif
+                </a>
+            @endforeach
+        </nav>
+        <div class="inbox-toolbar">
+            <form method="GET" action="{{ route('notifications.index') }}" class="inbox-search">
+                <input type="hidden" name="category" value="{{ $category }}" />
+                <label class="visually-hidden" for="notification-search">Cari notifikasi</label>
+                <input class="form-control form-control-sm" id="notification-search" name="q" value="{{ $search }}" maxlength="100" placeholder="Cari part ERP atau isi notifikasi…" />
+                <label class="visually-hidden" for="notification-status">Status baca</label>
+                <select class="form-select form-select-sm" id="notification-status" name="status">
+                    <option value="all" @selected($status === 'all')>Semua status</option>
+                    <option value="unread" @selected($status === 'unread')>Belum dibaca</option>
+                    <option value="read" @selected($status === 'read')>Sudah dibaca</option>
+                </select>
+                <button class="btn btn-light btn-sm" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Cari</span></button>
+            </form>
+            <form method="POST" action="{{ route('notifications.read-all') }}">
+                @csrf
+                <input type="hidden" name="category" value="{{ $category }}" />
+                <button class="btn btn-light btn-sm" @disabled($unreadCount === 0) title="Tandai semua notifikasi kategori ini sebagai dibaca">
+                    <i class="bi bi-envelope-open me-1" aria-hidden="true"></i>Tandai dibaca
+                </button>
+            </form>
+            <form method="POST" action="{{ route('notifications.destroy-all') }}"
+                onsubmit="return confirm(this.dataset.confirm)"
+                data-confirm="{{ $category === 'all' ? 'Hapus SEMUA notifikasi Anda dari seluruh kategori?' : 'Hapus semua notifikasi Anda di kategori '.$categories[$category].'?' }} Data yang dihapus tidak dapat dikembalikan. Pencarian dan status baca tidak membatasi penghapusan.">
+                @csrf
+                @method('DELETE')
+                <input type="hidden" name="category" value="{{ $category }}" />
+                <input type="hidden" name="confirmed" value="1" />
+                <button class="btn btn-outline-danger btn-sm" @disabled($categoryTotal === 0)>
+                    <i class="bi bi-trash me-1" aria-hidden="true"></i>{{ $category === 'all' ? 'Hapus semua' : 'Hapus semua '.$categories[$category] }}
+                </button>
+            </form>
+        </div>
+        <div class="inbox-caption"><span>{{ $categories[$category] }} · {{ $unreadCount }} belum dibaca</span><span>{{ $notifications->total() }} notifikasi</span></div>
+        @forelse ($notifications as $notification)
+            @php
+                $data = \App\Services\WorkspaceNotification::presentation($notification->data);
+                $module = explode('.', $data['kind'] ?? '')[0];
+                $moduleLabel = $categories[$module] ?? 'Lainnya';
+                $cards = $data['cards'] ?? [];
+                $preview = collect($cards)->take(2)->map(fn ($card) => $card['part'].' · '.$card['label'].' '.$card['value']
+                    .collect($card['metrics'] ?? [])->map(fn ($metric) => ' · '.$metric['label'].' '.$metric['value'])->implode(''))->implode(' | ');
+                $isAlert = in_array($data['kind'], ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true);
+            @endphp
+            <article class="inbox-row {{ $notification->read_at ? '' : 'is-unread' }}">
+                <span class="inbox-dot" title="{{ $notification->read_at ? 'Sudah dibaca' : 'Belum dibaca' }}"></span>
+                <details class="inbox-entry">
+                    <summary class="inbox-summary">
+                        <span class="inbox-module {{ $isAlert ? 'is-alert' : '' }}">{{ $moduleLabel }}</span>
+                        <span class="inbox-subject"><strong>{{ $data['title'] }}</strong><span class="inbox-preview">{{ $preview ?: $data['message'] }}</span></span>
+                        <time datetime="{{ $notification->created_at->toIso8601String() }}" title="{{ $notification->created_at->format('d/m/Y H:i') }}">{{ $notification->created_at->format('d M, H:i') }}</time>
+                    </summary>
+                    <div class="inbox-detail">
+                        @if ($data['message'])<p class="small text-secondary">{{ $data['message'] }}</p>@endif
+                        @foreach ($cards as $card)
+                            <div class="inbox-material">
+                                <strong>{{ $card['part'] }}</strong>
+                                <div class="inbox-values"><span>{{ $card['label'] }} <b>{{ $card['value'] }}</b></span>
+                                    @foreach ($card['metrics'] ?? [] as $metric)<span>{{ $metric['label'] }} <b>{{ $metric['value'] }}</b></span>@endforeach
+                                </div>
+                                @if ($card['context'])<small class="text-secondary">{{ $card['context'] }}</small>@endif
+                            </div>
+                        @endforeach
+                        @if (! str_starts_with($data['kind'], 'a3.'))<x-notification-so-changes :changes="$data['changes'] ?? []" />@endif
+                        <form method="POST" action="{{ route('notifications.open', $notification->id) }}" class="mt-2">
                             @csrf
-                            <button class="notification-history-open text-start w-100">
-                                <span class="d-flex align-items-center gap-2">
-                                    <i class="bi {{ $notification->data['kind'] === 'a3.minimum' ? 'bi-exclamation-triangle text-danger' : (str_starts_with($notification->data['kind'], 'a3.') ? 'bi-box-seam text-primary' : 'bi-file-earmark-text text-primary') }}" aria-hidden="true"></i>
-                                    <strong>{{ $notification->data['title'] }}</strong>
-                                    @if (! $notification->read_at)<span class="badge bg-primary">Baru</span>@endif
-                                </span>
-                                <span class="d-block small mt-1">{{ $notification->data['message'] }}</span>
-                                <span class="d-block small text-secondary mt-1">{{ $notification->created_at->format('d/m/Y H:i') }}</span>
-                            </button>
-                        </form>
-                        <form class="flex-shrink-0" method="POST" action="{{ route('notifications.destroy', $notification->id) }}">
-                            @csrf
-                            @method('DELETE')
-                            <button class="btn btn-outline-danger btn-sm" title="Hapus notifikasi" aria-label="Hapus notifikasi: {{ $notification->data['title'] }}">
-                                <i class="bi bi-trash" aria-hidden="true"></i>
-                                <span class="d-none d-sm-inline">Hapus</span>
-                            </button>
+                            <button class="btn btn-outline-primary btn-sm">Buka laporan <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i></button>
                         </form>
                     </div>
-                    @if ($notification->data['kind'] === 'a3.changed' && ! empty($notification->data['changes']))
-                        <details class="notification-so-changes mt-2" @if (count($notification->data['changes']) <= 5) open @endif>
-                            <summary class="small fw-semibold">Rincian perubahan A3 ({{ count($notification->data['changes']) }})</summary>
-                            <div class="table-responsive mt-2">
-                                <table class="table table-sm small notification-so-table mb-0">
-                                    <caption class="visually-hidden">Part number ERP, nilai sebelum dan sesudah, serta selisih perubahan A3.</caption>
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">PART NO ERP / SOURCE</th>
-                                            <th scope="col">Perubahan</th>
-                                            <th scope="col">Tanggal</th>
-                                            <th scope="col" class="text-end text-nowrap">Sebelum</th>
-                                            <th scope="col" class="text-end text-nowrap">Sesudah</th>
-                                            <th scope="col" class="text-end">Selisih</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach ($notification->data['changes'] as $change)
-                                            @php($detail = \App\Services\WorkspaceNotification::a3ChangeDetails($change))
-                                            <tr data-a3-change data-erp="{{ $detail['part_no_erp'] }}">
-                                                <td>
-                                                    <strong>{{ $detail['part_no_erp'] ?: '—' }}</strong>
-                                                    <div class="text-secondary">{{ implode(' · ', array_filter([$detail['source'], $detail['unit']])) }}</div>
-                                                </td>
-                                                <td>{{ $detail['field'] }}</td>
-                                                <td>{{ $detail['date'] ?: '—' }}</td>
-                                                <td class="text-end text-nowrap">{{ $detail['before'] }}</td>
-                                                <td class="text-end text-nowrap">{{ $detail['after'] }}</td>
-                                                <td class="text-end text-nowrap fw-semibold {{ $detail['direction'] < 0 ? 'text-danger' : ($detail['direction'] > 0 ? 'text-success' : 'text-secondary') }}">
-                                                    {{ $detail['difference'] ?? '—' }}
-                                                </td>
-                                            </tr>
-                                        @endforeach
-                                    </tbody>
-                                </table>
-                            </div>
-                        </details>
-                    @else
-                        <x-notification-so-changes :changes="$notification->data['changes'] ?? []" />
-                    @endif
-                </div>
-            @empty
-                <div class="text-center text-secondary p-5"><i class="bi bi-bell me-2" aria-hidden="true"></i>Belum ada notifikasi.</div>
-            @endforelse
-        </div>
-    </div>
-    <div class="mt-3">{{ $notifications->links() }}</div>
+                </details>
+                <form method="POST" action="{{ route('notifications.destroy', $notification->id) }}" class="inbox-delete">
+                    @csrf
+                    @method('DELETE')
+                    <button class="btn btn-sm" title="Hapus notifikasi" aria-label="Hapus notifikasi {{ $data['title'] }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                </form>
+            </article>
+        @empty
+            <div class="inbox-empty"><i class="bi bi-inbox" aria-hidden="true"></i><strong>Tidak ada notifikasi</strong><span>{{ $search || $status !== 'all' ? 'Tidak ada yang cocok dengan pencarian dan filter ini.' : 'Pembaruan '.$categories[$category].' akan muncul di sini.' }}</span></div>
+        @endforelse
+        @if ($notifications->hasPages())<div class="p-3 border-top">{{ $notifications->links() }}</div>@endif
+    </section>
 @endsection

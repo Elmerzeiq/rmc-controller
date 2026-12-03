@@ -603,6 +603,7 @@ class A3ReportService
                     'date' => 'Pilih hari kerja dalam bulan laporan.',
                 ]);
             }
+            $stockBefore = $stock->actualStockAt($date->format('Y-m-d'));
             $quantity = $this->decimal($data['quantity']) ?? '0.000000';
             $value = A3DailyValue::where('a3_report_line_id', $line->id)
                 ->where('warehouse_id', $warehouse->id)
@@ -642,10 +643,18 @@ class A3ReportService
                     'field' => $action,
                     'before' => $before['quantity'] ?? '0.000000',
                     'after' => $value->quantity,
+                    'warehouse' => $warehouse->code,
+                    'stock_before' => $stockBefore,
+                    'stock_after' => $stock->actualStockAt($date->format('Y-m-d')),
                 ])]);
             }
             if (in_array($data['type'], ['actual_receipt', 'actual_out'], true)) {
                 $this->refreshFutureWarehouseBeginnings($line, $warehouse->id);
+            }
+            if ($data['type'] === 'actual_out') {
+                app(WorkspaceNotificationService::class)->syncOveruseAlerts(
+                    $date->format('Y-m-d'), [$line->material_key],
+                );
             }
             app(WorkspaceNotificationService::class)->syncLowStock([$line->material_key]);
         }, 3));
@@ -731,11 +740,6 @@ class A3ReportService
             }
 
             $report->increment('revision');
-            app(WorkspaceNotificationService::class)->a3Changed(
-                $report->fresh(),
-                'import Transfer tanggal '.$date->format('Y-m-d'),
-                $changes,
-            );
             app(WorkspaceNotificationService::class)->syncLowStock(array_values(array_unique($materialKeys)));
         }, 3));
     }
@@ -751,6 +755,9 @@ class A3ReportService
     ): A3WarehouseTransfer {
         $fromStock = $line->warehouseStocks()->where('warehouse_id', $from->id)->firstOrFail();
         $line->warehouseStocks()->firstOrCreate(['warehouse_id' => $to->id], ['beginning_stock' => null]);
+        $toStock = $line->warehouseStocks()->where('warehouse_id', $to->id)->firstOrFail();
+        $fromBefore = $fromStock->actualStockAt($date->format('Y-m-d'));
+        $toBefore = $toStock->actualStockAt($date->format('Y-m-d'));
         $transfer = A3WarehouseTransfer::create([
             'a3_report_line_id' => $line->id,
             'date' => $date->format('Y-m-d'),
@@ -766,6 +773,17 @@ class A3ReportService
         $this->refreshFutureWarehouseBeginnings($line, $from->id);
         $this->refreshFutureWarehouseBeginnings($line, $to->id);
 
+        $changes = [];
+        foreach ([[$from, $fromStock, $fromBefore, 'Transfer Out'], [$to, $toStock, $toBefore, 'Transfer In']] as [$warehouse, $stock, $beforeStock, $field]) {
+            $changes[] = WorkspaceNotification::a3Change([
+                'part_no_erp' => $line->part_no_erp, 'unit' => $line->unit,
+                'date' => $date->format('Y-m-d'), 'field' => $field,
+                'before' => '0.000000', 'after' => $quantity,
+                'warehouse' => $warehouse->code,
+                'stock_before' => $beforeStock, 'stock_after' => $stock->actualStockAt($date->format('Y-m-d')),
+            ]);
+        }
+        app(WorkspaceNotificationService::class)->a3Changed($line->report, 'transfer antar-gudang', $changes);
         return $transfer;
     }
 

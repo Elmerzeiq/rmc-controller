@@ -79,6 +79,88 @@ class WorkspaceNotification extends Notification
         ];
     }
 
+    public static function presentation(array $data): array
+    {
+        if (! str_starts_with($data['kind'] ?? '', 'a3.')) {
+            return $data;
+        }
+        $cards = [];
+        $quantity = static fn ($value, $unit = null) => $value === null
+            ? 'Belum diatur' : self::formatQuantity((string) $value).($unit ? ' '.$unit : '');
+        $kind = $data['kind'];
+        $title = match ($kind) {
+            'a3.minimum' => 'On Hand Stock',
+            'a3.plan_use.overuse' => 'Pemakaian melebihi batas',
+            'a3.plan_use.missing_out' => 'Actual Out belum diisi',
+            default => 'Perubahan A3',
+        };
+        if ($kind === 'a3.changed') {
+            $labels = [
+                'Schedule Receipt' => 'Schedule Receipt', 'Schedule Receipt diubah' => 'Schedule Receipt',
+                'Actual Receipt' => 'Actual Receipt', 'Actual Receipt diubah' => 'Actual Receipt',
+                'Actual Out' => 'Actual Out', 'Actual Out diubah' => 'Actual Out',
+                'Transfer In' => 'Transfer In', 'Transfer Out' => 'Transfer Out',
+                'Transfer Out ke Transfer In' => 'Transfer Out / Transfer In',
+                'On Hand Stock' => 'On Hand Stock',
+            ];
+            foreach ($data['changes'] ?? [] as $change) {
+                $label = $labels[$change['field'] ?? ''] ?? null;
+                if ($label === null) {
+                    continue;
+                }
+                $cards[] = [
+                    'part' => $change['part_no_erp'] ?? '-', 'label' => $label,
+                    'context' => implode(' · ', array_filter([$change['source'] ?? null, $change['date'] ?? null])),
+                    'value' => $quantity($change['after'] ?? null, $change['unit'] ?? null),
+                    'metrics' => [],
+                ];
+            }
+            foreach ($cards as $index => &$card) {
+                // Match only supported changes; old unrelated fields are skipped above.
+                $supported = array_values(array_filter($data['changes'] ?? [],
+                    static fn ($change) => isset($labels[$change['field'] ?? ''])));
+                $change = $supported[$index];
+                if (! empty($change['warehouse'])) {
+                    $card['context'] = $change['warehouse'].' · '.$card['context'];
+                }
+                if ($card['label'] !== 'Actual Out' && array_key_exists('stock_before', $change) && $card['label'] !== 'Schedule Receipt') {
+                    $card['metrics'][] = ['label' => 'On Hand sebelum', 'value' => $quantity($change['stock_before'], $change['unit'] ?? null)];
+                }
+                if (array_key_exists('stock_after', $change) && $card['label'] !== 'Schedule Receipt') {
+                    $card['metrics'][] = ['label' => $card['label'] === 'Actual Out' ? 'Sisa On Hand' : 'On Hand sesudah',
+                        'value' => $quantity($change['stock_after'], $change['unit'] ?? null)];
+                }
+            }
+            unset($card);
+            if ($cards) {
+                $labels = array_unique(array_column($cards, 'label'));
+                $title = count($labels) === 1 ? reset($labels) : 'Perubahan A3';
+            }
+        } else {
+            $cards[] = [
+                'part' => $data['part_no_erp'] ?? '-',
+                'label' => $kind === 'a3.minimum' ? 'On Hand Stock' : 'Actual Out',
+                'context' => $data['date'] ?? '',
+                'value' => $quantity($kind === 'a3.minimum' ? ($data['stock'] ?? null) : ($data['actual_out'] ?? null), $data['unit'] ?? null),
+            ];
+            if ($kind === 'a3.plan_use.overuse') {
+                $cards[0]['context'] .= ' · Plan Use '.$quantity($data['plan_use'] ?? null, $data['unit'] ?? null).
+                    ' · Batas '.$quantity($data['limit'] ?? null, $data['unit'] ?? null);
+            }
+        }
+        // Stock-only alerts created before the new presentation retain their saved balance.
+        if (! $cards && empty($data['changes'])) {
+            $cards[] = ['part' => $data['part_no_erp'] ?? $data['title'] ?? '-',
+                'label' => 'On Hand Stock', 'context' => $data['date'] ?? '',
+                'value' => array_key_exists('stock', $data) ? $quantity($data['stock'], $data['unit'] ?? null)
+                    : preg_replace('/^On Hand Stock:\s*/', '', $data['message'] ?? '')];
+            $title = 'On Hand Stock';
+        }
+        return array_replace($data, [
+            'title' => $title, 'message' => $cards ? '' : 'Tidak ada rincian penerimaan, transfer, atau stok.',
+            'cards' => $cards, 'changes' => [],
+        ]);
+    }
     public function __construct(private array $data) {}
 
     public function via(object $notifiable): array

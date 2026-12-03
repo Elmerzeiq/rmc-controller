@@ -62,6 +62,7 @@ class WorkspaceNotificationService
         $allowedFields = [
             'Schedule Receipt', 'Schedule Receipt diubah',
             'Actual Receipt', 'Actual Receipt diubah',
+            'Actual Out', 'Actual Out diubah',
             'Transfer In', 'Transfer Out', 'Transfer Out ke Transfer In',
             'On Hand Stock',
         ];
@@ -178,9 +179,8 @@ class WorkspaceNotificationService
                 $source = $materials[$line->material_key]['source'];
                 $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
                 $this->send([
-                    'kind' => 'a3.minimum', 'title' => $line->part_no_erp.' mencapai MIN',
-                    'message' => $source.' | Actual Stock '.$this->number($stock).' '.($line->unit ?? '').
-                        ' <= MIN '.$this->number($line->minimum_stock).' pada '.$date.'.',
+                    'kind' => 'a3.minimum', 'title' => $line->part_no_erp,
+                    'message' => 'On Hand Stock: '.$this->number($stock).' '.($line->unit ?? ''),
                     'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
                     'source' => $source, 'unit' => $line->unit, 'stock' => $stock, 'minimum' => $line->minimum_stock,
                     'date' => $date, 'month' => $line->report->month->toDateString(),
@@ -189,6 +189,18 @@ class WorkspaceNotificationService
         }, 3);
     }
 
+    public function syncOveruseAlerts(string $date, array $materialKeys): void
+    {
+        $date = CarbonImmutable::parse($date);
+        if (! $date->isToday() || ! $materialKeys) {
+            return;
+        }
+
+        DB::transaction(function () use ($date, $materialKeys) {
+            PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+            $this->syncPlanUseAlertsForDate($date, true, $materialKeys);
+        }, 3);
+    }
     public function syncPlanUseAlerts(): void
     {
         $today = CarbonImmutable::today();
@@ -201,7 +213,7 @@ class WorkspaceNotificationService
         }, 3);
     }
 
-    private function syncPlanUseAlertsForDate(CarbonImmutable $date, bool $checkOveruse): void
+    private function syncPlanUseAlertsForDate(CarbonImmutable $date, bool $checkOveruse, ?array $materialKeys = null): void
     {
         $dateKey = $date->format('Y-m-d');
         $report = A3Report::query()->whereDate('month', $date->startOfMonth()->format('Y-m-d'))
@@ -214,6 +226,9 @@ class WorkspaceNotificationService
 
         $reports = app(A3ReportService::class);
         foreach ($report->lines as $line) {
+            if ($materialKeys !== null && ! in_array($line->material_key, $materialKeys, true)) {
+                continue;
+            }
             $planUse = $reports->planUseForDate($line->forecast_usage, $dateKey);
             if ($planUse === null) {
                 continue;

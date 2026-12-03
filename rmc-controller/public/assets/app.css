@@ -1153,3 +1153,54 @@ fieldset:disabled .upload-zone {
     gap: 6px;
 }
 .a3-column-options .form-check-input { margin: 0; flex-shrink: 0; }
+
+/* Notification inbox */
+.notification-inbox { background: var(--bs-body-bg, #fff); border: 1px solid var(--bs-border-color, #e5e7eb); border-radius: 14px; overflow: hidden; }
+.inbox-tabs { display: flex; overflow-x: auto; gap: 6px; padding: 0 16px; border-bottom: 1px solid var(--bs-border-color); }
+.inbox-tab { display: flex; align-items: center; gap: 9px; padding: 18px 16px 15px; white-space: nowrap; text-decoration: none; color: var(--bs-secondary-color); border-bottom: 3px solid transparent; font-weight: 600; }
+.inbox-tab:hover { background: var(--bs-tertiary-bg); color: var(--bs-primary); }
+.inbox-tab.is-active { color: var(--bs-primary); border-color: var(--bs-primary); }
+.inbox-count { background: var(--bs-tertiary-bg); border-radius: 12px; padding: 1px 7px; font-size: 11px; }
+.inbox-toolbar { display: flex; justify-content: space-between; gap: 16px; padding: 16px 20px 10px; align-items: center; flex-wrap: wrap; }
+.inbox-search { display: flex; gap: 8px; flex: 1; max-width: 660px; }
+.inbox-search .form-select { width: 155px; flex-shrink: 0; }
+.inbox-caption { display: flex; justify-content: space-between; padding: 8px 20px 12px; color: var(--bs-secondary-color); font-size: 12px; }
+.inbox-row { display: flex; align-items: flex-start; gap: 12px; padding: 0 14px 0 20px; border-top: 1px solid var(--bs-border-color); background: var(--bs-tertiary-bg, #f8f9fa); }
+.inbox-row.is-unread { background: var(--bs-body-bg, #fff); }
+.inbox-row:hover { box-shadow: inset 3px 0 var(--bs-primary); }
+.inbox-dot { width: 7px; height: 7px; border-radius: 50%; background: transparent; flex-shrink: 0; margin-top: 24px; }
+.is-unread .inbox-dot { background: var(--bs-primary); }
+.inbox-entry { flex: 1; min-width: 0; }
+.inbox-summary { display: flex; gap: 16px; align-items: center; min-height: 56px; padding: 12px 0; cursor: pointer; list-style: none; }
+.inbox-summary::-webkit-details-marker { display: none; }
+.inbox-summary:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: -2px; }
+.inbox-module { width: 88px; flex-shrink: 0; font-size: 12px; color: var(--bs-secondary-color); }
+.inbox-module.is-alert { color: var(--bs-warning-text-emphasis, #995c00); }
+.inbox-subject { display: flex; gap: 12px; min-width: 0; flex: 1; align-items: baseline; font-size: 13px; }
+.inbox-subject > strong { flex-shrink: 0; font-weight: 500; }
+.is-unread .inbox-subject > strong { font-weight: 700; }
+.inbox-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--bs-secondary-color); }
+.inbox-summary time { flex-shrink: 0; font-size: 11px; color: var(--bs-secondary-color); }
+.inbox-delete { margin-top: 11px; }
+.inbox-delete button { color: var(--bs-secondary-color); }
+.inbox-delete button:hover { color: var(--bs-danger); background: var(--bs-danger-bg-subtle); }
+.inbox-detail { padding: 4px 0 18px; }
+.inbox-material { padding: 10px 0; border-bottom: 1px solid var(--bs-border-color); font-size: 13px; }
+.inbox-values { display: flex; gap: 10px 24px; flex-wrap: wrap; margin: 6px 0; }
+.inbox-values span { color: var(--bs-secondary-color); }
+.inbox-values b { color: var(--bs-body-color); margin-left: 5px; }
+.inbox-empty { min-height: 230px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: var(--bs-secondary-color); padding: 25px; }
+.inbox-empty > i { font-size: 32px; }
+@media (max-width: 767px) {
+    .inbox-tabs { padding: 0 6px; }
+    .inbox-tab { padding: 14px 10px 11px; font-size: 12px; }
+    .inbox-row { padding-left: 10px; gap: 8px; }
+    .inbox-summary { flex-wrap: wrap; gap: 4px 10px; }
+    .inbox-module { width: auto; }
+    .inbox-summary time { margin-left: auto; }
+    .inbox-subject { order: 3; flex-basis: 100%; display: block; }
+    .inbox-preview { display: block; margin-top: 4px; }
+    .inbox-search { flex-wrap: wrap; }
+    .inbox-search > input.form-control { flex-basis: 100%; }
+    .inbox-toolbar { padding: 12px; }
+}

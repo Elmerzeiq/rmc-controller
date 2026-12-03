@@ -442,6 +442,19 @@ if (notificationBell) {
                 title.append(icon, node('strong', 'small', item.title));
                 if (!item.read) title.append(node('span', 'badge bg-primary', 'Baru'));
                 button.append(title, node('span', 'notification-message', item.message));
+                for (const card of (item.cards ?? []).slice(0, 3)) {
+                    const detail = node('span', 'd-block border rounded p-2 mt-2');
+                    detail.append(node('strong', 'd-block small', card.part));
+                    detail.append(node('span', 'd-block mt-1', `${card.label}: ${card.value}`));
+                    for (const metric of card.metrics ?? []) {
+                        detail.append(node('span', 'd-block mt-1', `${metric.label}: ${metric.value}`));
+                    }
+                    if (card.context) detail.append(node('span', 'd-block small text-secondary mt-1', card.context));
+                    button.append(detail);
+                }
+                if ((item.cards?.length ?? 0) > 3) {
+                    button.append(node('span', 'd-block small text-primary mt-2', `+${item.cards.length - 3} material lainnya di Lihat semua notifikasi`));
+                }
                 for (const change of item.changes ?? []) {
                     const detail = node('span', 'notification-so-preview');
                     if (item.kind === 'a3.changed') {

@@ -464,7 +464,7 @@
                         </div>
                         <div class="modal-body">
                             <x-form.input name="address" label="Batas overuse (%)" inputmode="decimal" maxlength="9" />
-                            <p class="form-text mb-3">Kosong menggunakan batas default {{ $formatPercent((string) config('rmc.a3_overuse_default_percent', 5)) }}. Address lama yang bukan angka akan dianggap belum diatur.</p>
+                            <p class="form-text mb-3">Kosong menggunakan batas default {{ $formatPercent((string) config('rmc.a3_overuse_default_percent', 0)) }}. Address lama yang bukan angka akan dianggap belum diatur.</p>
                             <x-form.input name="maximum_stock" label="Maximum stock (MAX)" inputmode="decimal" maxlength="21" />
                             <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
                         </div>

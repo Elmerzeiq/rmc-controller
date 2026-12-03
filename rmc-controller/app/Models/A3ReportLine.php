@@ -53,7 +53,7 @@ class A3ReportLine extends DomainModel
             return bcadd($value, '0', 2);
         }
 
-        return bcadd((string) config('rmc.a3_overuse_default_percent', 5), '0', 2);
+        return bcadd((string) config('rmc.a3_overuse_default_percent', 0), '0', 2);
     }
 
     public function report()
