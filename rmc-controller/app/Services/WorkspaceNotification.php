@@ -79,9 +79,29 @@ class WorkspaceNotification extends Notification
         ];
     }
 
+    public static function formatUse(?string $value): string
+    {
+        if ($value === null) {
+            return 'Belum tersedia';
+        }
+        $rounded = bcadd(bcadd($value, str_starts_with($value, '-') ? '-0.5' : '0.5', 6), '0', 0);
+
+        return self::formatQuantity($rounded);
+    }
     public static function presentation(array $data): array
     {
-        if (! str_starts_with($data['kind'] ?? '', 'a3.')) {
+        if (($data['kind'] ?? '') === 'calculation.changed') {
+            foreach ($data['cards'] ?? [] as $index => $card) {
+                if (($card['label'] ?? '') !== 'USE' || ! array_key_exists('forecast', $data['after'] ?? [])) {
+                    continue;
+                }
+                $unit = $data['after']['unit'] ?? null;
+                $data['cards'][$index]['value'] = self::formatUse($data['before']['forecast'] ?? null).' → '.
+                    self::formatUse($data['after']['forecast']).($unit ? ' '.$unit : '');
+            }
+
+            return $data;
+        }        if (! str_starts_with($data['kind'] ?? '', 'a3.')) {
             return $data;
         }
         $cards = [];

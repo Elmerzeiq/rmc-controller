@@ -341,7 +341,7 @@ class WorkspaceNotificationService
                 $isLow = $field === 'stock_level' && $current !== null && bccomp($current, $limit, 6) <= 0;
                 $low = $low || $isLow;
                 $format = static fn ($value) => $value === null ? 'Belum tersedia' :
-                    ($field === 'forecast' ? WorkspaceNotification::formatQuantity($value) : ImportCalculationFormula::formatTwoDecimals($value));
+                    ($field === 'forecast' ? WorkspaceNotification::formatUse($value) : ImportCalculationFormula::formatTwoDecimals($value));
                 $cards[] = [
                     'part' => $row['part_no_erp'], 'label' => $label,
                     'value' => $format($previous).' → '.$format($current).($field === 'forecast' && $row['unit'] ? ' '.$row['unit'] : ''),
