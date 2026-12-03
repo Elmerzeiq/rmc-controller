@@ -12,9 +12,13 @@ class PlanningState extends DomainModel
 
     protected function casts(): array
     {
-        return ['revision' => 'integer'];
+        return ['revision' => 'integer', 'calculation_warning_level' => 'decimal:6'];
     }
 
+    public static function calculationWarningLevel(): string
+    {
+        return static::current()->calculation_warning_level ?? '0.500000';
+    }
     public static function current(): self
     {
         return static::findOrFail(1);

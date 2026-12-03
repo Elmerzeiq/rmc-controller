@@ -452,7 +452,7 @@ if (notificationBell) {
                 const button = node('button', `notification-item${item.read ? '' : ' notification-unread'}`);
                 button.type = 'submit';
                 const title = node('span', 'd-flex align-items-center gap-2');
-                const icon = node('i', item.kind === 'a3.minimum'
+                const icon = node('i', (item.kind === 'a3.minimum' || item.severity === 'danger')
                     ? 'bi bi-exclamation-triangle text-danger'
                     : (item.kind.startsWith('a3.') ? 'bi bi-box-seam text-primary' : 'bi bi-file-earmark-text text-primary'));
                 icon.setAttribute('aria-hidden', 'true');
@@ -462,7 +462,7 @@ if (notificationBell) {
                 for (const card of (item.cards ?? []).slice(0, 3)) {
                     const detail = node('span', 'd-block border rounded p-2 mt-2');
                     detail.append(node('strong', 'd-block small', card.part));
-                    detail.append(node('span', 'd-block mt-1', `${card.label}: ${card.value}`));
+                    detail.append(node('span', card.low ? 'd-block mt-1 text-danger fw-semibold' : 'd-block mt-1', `${card.label}: ${card.value}`));
                     for (const metric of card.metrics ?? []) {
                         detail.append(node('span', 'd-block mt-1', `${metric.label}: ${metric.value}`));
                     }

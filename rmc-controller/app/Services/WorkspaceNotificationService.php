@@ -294,6 +294,74 @@ class WorkspaceNotificationService
         return $whole.($fraction === '' ? '' : ','.$fraction);
     }
 
+    public function calculationSnapshot(): array
+    {
+        $periods = \App\Models\PlanningPeriod::orderBy('month')->get();
+        if ($periods->isEmpty()) {
+            return [];
+        }
+        $snapshot = [];
+        $warningLevel = PlanningState::calculationWarningLevel();
+        $calculations = app(ImportCalculationService::class);
+        foreach ($calculations->rows($periods->first(), through: $periods->last(), source: null) as $row) {
+            foreach ($row['months'] as $month => $values) {
+                if ($values['closed_id'] !== null) {
+                    continue;
+                }
+                $snapshot[$row['material_key'].'|'.$month] = [
+                    'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'],
+                    'source' => $row['source'], 'unit' => $row['unit'], 'month' => $month,
+                    'forecast' => $values['forecast'], 'stock_level' => $values['stock_level'],
+                    'target_level' => $values['target_level'], 'warning_level' => $warningLevel,
+                ];
+            }
+        }
+
+        return $snapshot;
+    }
+
+    public function calculationChanged(array $before, array $after): void
+    {
+        $warningLevel = PlanningState::calculationWarningLevel();
+        foreach ($after as $key => $row) {
+            $old = $before[$key] ?? null;
+            $cards = [];
+            $low = false;
+            foreach (['forecast' => 'USE', 'stock_level' => 'Level Stock', 'target_level' => 'Target level stok'] as $field => $label) {
+                $previous = $old[$field] ?? null;
+                $current = $row[$field];
+                $limit = $row['warning_level'] ?? $warningLevel;
+                $crossedByLimit = $field === 'stock_level' && $current !== null && $old !== null &&
+                    bccomp($current, $limit, 6) <= 0 &&
+                    bccomp($current, $old['warning_level'] ?? $limit, 6) > 0;
+                if (! $crossedByLimit && (($previous === null && $current === null) ||
+                    ($previous !== null && $current !== null && bccomp($previous, $current, 6) === 0))) {
+                    continue;
+                }
+                $isLow = $field === 'stock_level' && $current !== null && bccomp($current, $limit, 6) <= 0;
+                $low = $low || $isLow;
+                $format = static fn ($value) => $value === null ? 'Belum tersedia' :
+                    ($field === 'forecast' ? WorkspaceNotification::formatQuantity($value) : ImportCalculationFormula::formatTwoDecimals($value));
+                $cards[] = [
+                    'part' => $row['part_no_erp'], 'label' => $label,
+                    'value' => $format($previous).' → '.$format($current).($field === 'forecast' && $row['unit'] ? ' '.$row['unit'] : ''),
+                    'context' => $row['source'].' · '.CarbonImmutable::parse($row['month'])->translatedFormat('F Y'),
+                    'metrics' => [], 'low' => $isLow,
+                ];
+            }
+            if (! $cards) {
+                continue;
+            }
+            $this->send([
+                'kind' => 'calculation.changed',
+                'title' => $low ? 'Level Stock rendah (≤ '.WorkspaceNotification::formatQuantity($limit).')' : 'Calculation Material berubah',
+                'message' => '', 'severity' => $low ? 'danger' : 'info',
+                'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'],
+                'source' => $row['source'], 'month' => $row['month'], 'cards' => $cards,
+                'before' => $old, 'after' => $row, 'changes' => [],
+            ]);
+        }
+    }
     public function dismissNotifications($query): int
     {
         return DB::transaction(function () use ($query) {

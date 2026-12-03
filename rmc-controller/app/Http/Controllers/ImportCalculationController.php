@@ -40,6 +40,7 @@ class ImportCalculationController extends Controller
         if ($allMonths) {
             $period = $periods->first();
         }
+        $warningLevel = \App\Models\PlanningState::calculationWarningLevel();
         $perPage = $this->tablePageSize($request);
         $columns = ImportCalculationService::COLUMNS;
         $monthColumns = ImportCalculationService::MONTH_COLUMNS;
@@ -102,9 +103,33 @@ class ImportCalculationController extends Controller
             ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
         $rows->setCollection($service->calculateRows($rows->getCollection(), $period, $projectionPeriods->last(), $source));
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths'));
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths', 'warningLevel'));
     }
 
+    public function saveWarningLevel(Request $request)
+    {
+        $value = $request->input('warning_level');
+        if (is_string($value)) {
+            $request->merge(['warning_level' => str_replace(',', '.', trim($value))]);
+        }
+        $data = $request->validate([
+            'warning_level' => ['required', 'numeric', 'min:0', 'max:100000', 'regex:/^\d{1,6}(?:\.\d{1,6})?$/D'],
+        ], ['warning_level.regex' => 'Isi angka tanpa pemisah ribuan, maksimal 6 desimal.']);
+        app(\App\Services\PlanningLockService::class)->masters(function () use ($data) {
+            $state = \App\Models\PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+            $before = $state->calculation_warning_level;
+            $value = bcadd((string) $data['warning_level'], '0', 6);
+            if ($before !== null && bccomp($before, $value, 6) === 0) {
+                return;
+            }
+            $state->calculation_warning_level = $value;
+            $state->save();
+            app(\App\Services\AuditLogService::class)->record('calculation.warning_level.updated', $state,
+                ['warning_level' => $before], ['warning_level' => $value]);
+        });
+
+        return back()->with('success', 'Batas peringatan Level Stock berhasil disimpan.');
+    }
     public function create(Request $request, ImportCalculationLevelImportService $imports)
     {
         return $this->levelImportPage($request, $imports);

@@ -1204,3 +1204,4 @@ fieldset:disabled .upload-zone {
     .inbox-search > input.form-control { flex-basis: 100%; }
     .inbox-toolbar { padding: 12px; }
 }
+.ci-level-danger { color: #b42318; background: #fee4e2; font-weight: 700; }

@@ -55,14 +55,14 @@
                 $cards = $data['cards'] ?? [];
                 $preview = collect($cards)->take(2)->map(fn ($card) => $card['part'].' · '.$card['label'].' '.$card['value']
                     .collect($card['metrics'] ?? [])->map(fn ($metric) => ' · '.$metric['label'].' '.$metric['value'])->implode(''))->implode(' | ');
-                $isAlert = in_array($data['kind'], ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true);
+                $isAlert = ($data['severity'] ?? '') === 'danger' || in_array($data['kind'], ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true);
             @endphp
             <article class="inbox-row {{ $notification->read_at ? '' : 'is-unread' }}">
                 <span class="inbox-dot" title="{{ $notification->read_at ? 'Sudah dibaca' : 'Belum dibaca' }}"></span>
                 <details class="inbox-entry">
                     <summary class="inbox-summary">
                         <span class="inbox-module {{ $isAlert ? 'is-alert' : '' }}">{{ $moduleLabel }}</span>
-                        <span class="inbox-subject"><strong>{{ $data['title'] }}</strong><span class="inbox-preview">{{ $preview ?: $data['message'] }}</span></span>
+                        <span class="inbox-subject"><strong @class(['text-danger' => ($data['severity'] ?? '') === 'danger'])>{{ $data['title'] }}</strong><span class="inbox-preview">{{ $preview ?: $data['message'] }}</span></span>
                         <time datetime="{{ $notification->created_at->toIso8601String() }}" title="{{ $notification->created_at->format('d/m/Y H:i') }}">{{ $notification->created_at->format('d M, H:i') }}</time>
                     </summary>
                     <div class="inbox-detail">
@@ -70,7 +70,7 @@
                         @foreach ($cards as $card)
                             <div class="inbox-material">
                                 <strong>{{ $card['part'] }}</strong>
-                                <div class="inbox-values"><span>{{ $card['label'] }} <b>{{ $card['value'] }}</b></span>
+                                <div class="inbox-values"><span>{{ $card['label'] }} <b @class(['text-danger' => $card['low'] ?? false])>{{ $card['value'] }}</b></span>
                                     @foreach ($card['metrics'] ?? [] as $metric)<span>{{ $metric['label'] }} <b>{{ $metric['value'] }}</b></span>@endforeach
                                 </div>
                                 @if ($card['context'])<small class="text-secondary">{{ $card['context'] }}</small>@endif

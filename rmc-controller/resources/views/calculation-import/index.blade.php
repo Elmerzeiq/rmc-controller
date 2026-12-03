@@ -62,6 +62,25 @@
             <a class="btn btn-light" href="{{ route('calculation-import.index', ['period' => $allMonths ? 'all' : $period?->id, 'source' => $source ?? '']) }}">Reset</a>
         </form>
     </div>
+    @can('import.manage')
+        <details class="card mb-3">
+            <summary class="card-body py-2 small">Batas peringatan Level Stock: <strong>{{ $format($warningLevel) }}</strong> · Ubah pengaturan</summary>
+            <form method="POST" action="{{ route('calculation-import.warning-level') }}" class="card-body pt-0">
+                @csrf
+                <div class="d-flex align-items-end flex-wrap gap-3">
+                    <div>
+                        <label class="form-label" for="warning_level">Batas peringatan Level Stock</label>
+                        <input class="form-control" name="warning_level" id="warning_level" inputmode="decimal" maxlength="13"
+                            value="{{ old('warning_level', str_replace('.', ',', rtrim(rtrim($warningLevel, '0'), '.'))) }}" required aria-describedby="warning-level-help" />
+                    </div>
+                    <button class="btn btn-primary" type="submit">Simpan batas</button>
+                </div>
+                <p class="form-text mb-0" id="warning-level-help">Level Stock proyeksi pada atau di bawah batas ini ditandai merah. Berlaku untuk semua material LOCAL dan IMPORT serta notifikasinya. Contoh: 0,8. Target perhitungan PO tetap diatur per material.</p>
+            </form>
+        </details>
+    @else
+        <p class="small text-secondary">Batas peringatan Level Stock: {{ $format($warningLevel) }}.</p>
+    @endcan
     @if (! $period)
         <x-alert type="info">Input atau import SO untuk menambahkan bulan forecast. Material sesuai SOURCE tetap tampil di bawah.</x-alert>
     @endif
@@ -141,6 +160,9 @@
                                 $levelState = $calculation['stock_level'] === null || $calculation['target_level'] === null
                                     ? 'empty'
                                     : (bccomp($calculation['stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');
+                                if ($calculation['stock_level'] !== null && bccomp($calculation['stock_level'], $warningLevel, 6) <= 0) {
+                                    $levelState = 'danger';
+                                }
                                 $actualLevelState = $calculation['actual_stock_level'] === null || $calculation['target_level'] === null
                                     ? 'empty'
                                     : (bccomp($calculation['actual_stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');

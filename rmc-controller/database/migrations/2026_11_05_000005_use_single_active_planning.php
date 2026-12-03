@@ -27,6 +27,7 @@ return new class extends Migration
         Schema::create('planning_state', function (Blueprint $table) {
             $table->unsignedTinyInteger('id')->primary();
             $table->unsignedBigInteger('revision')->default(0);
+            $table->decimal('calculation_warning_level', 12, 6)->default('0.5');
             $table->timestamps();
         });
         DB::table('planning_state')->insert(['id' => 1, 'revision' => $revision, 'created_at' => now(), 'updated_at' => now()]);
@@ -80,6 +81,7 @@ return new class extends Migration
             $table->date('end_month');
             $table->boolean('is_active')->default(true);
             $table->unsignedBigInteger('revision')->default(0);
+
             $table->foreignId('created_by')->nullable()->constrained('users')->restrictOnDelete();
             $table->timestamps();
         });

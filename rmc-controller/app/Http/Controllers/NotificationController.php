@@ -67,6 +67,7 @@ class NotificationController extends Controller
             'items' => $items->map(fn ($notification) => [
                 'title' => $notification->data['title'], 'message' => $notification->data['message'],
                 'cards' => $notification->data['cards'] ?? [],
+                'severity' => $notification->data['severity'] ?? 'info',
                 'kind' => $notification->data['kind'], 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at->format('d/m/Y H:i'),
                 'open_url' => route('notifications.open', $notification->id),
@@ -87,7 +88,12 @@ class NotificationController extends Controller
         $item = $this->notifications($request)->whereKey($notification)->firstOrFail();
         $data = $item->data;
         $item->markAsRead();
-        if ($data['kind'] === 'a3.minimum') {
+        if (str_starts_with($data['kind'], 'calculation.')) {
+            return redirect()->route('calculation-import.index', [
+                'period' => \App\Models\PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all',
+                'source' => $data['source'] ?? '', 'q' => $data['part_no_erp'],
+            ]);
+        }        if ($data['kind'] === 'a3.minimum') {
             return redirect()->route('a3-report.index', [
                 'date_from' => $data['month'], 'date_to' => $data['date'], 'source' => $data['source'],
                 'filters' => json_encode(['part_no_erp' => [$data['part_no_erp']]]),

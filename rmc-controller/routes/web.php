@@ -139,6 +139,8 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         ->name('material-accumulation.index');
     Route::get('calculation-import', [ImportCalculationController::class, 'index'])
         ->middleware('can:import.view')->name('calculation-import.index');
+    Route::post('calculation-import/warning-level', [ImportCalculationController::class, 'saveWarningLevel'])
+        ->middleware('can:import.manage')->name('calculation-import.warning-level');
     Route::get('calculation-import/input-level', [ImportCalculationController::class, 'create'])
         ->middleware('can:import.manage')->name('calculation-import.create');
     Route::middleware('can:import.manage')->prefix('calculation-import/input-level')->name('calculation-import.levels.')->group(function () {
