@@ -9,6 +9,7 @@ use App\Http\Requests\A3OutImportRequest;
 use App\Http\Requests\A3StockSettingsImportRequest;
 use App\Http\Requests\A3RevisionRequest;
 use App\Http\Requests\A3ScheduleReceiptImportRequest;
+use App\Http\Requests\A3ActualReceiptImportRequest;
 use App\Http\Requests\A3WarehouseTransferRequest;
 use App\Http\Requests\ImportCommitRequest;
 use App\Models\A3Holiday;
@@ -20,6 +21,7 @@ use App\Services\A3OutImportService;
 use App\Services\A3StockSettingsImportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
+use App\Services\A3ActualReceiptImportService;
 use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -347,6 +349,66 @@ class A3ReportController extends Controller
             ->where('user_id', auth()->id())->latest()->limit(10)->get();
 
         return view('a3-report.import-schedule-receipt', compact('date', 'batch', 'rows', 'history', 'warehouses', 'warehouseId'));
+    }
+
+    public function actualReceiptImport(Request $request)
+    {
+        $request->validate(['date' => ['nullable', 'date_format:Y-m-d'],
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id']]);
+        $date = $request->input('date') ?? now()->format('Y-m-d');
+
+        return $this->actualReceiptImportPage($date, request: $request);
+    }
+
+    public function actualReceiptImportTemplate(ReportExportService $exports)
+    {
+        return $exports->download(
+            'template-a3-actual-receipt',
+            array_keys(A3ActualReceiptImportService::HEADERS),
+            [],
+            textColumns: [0, 1, 2, 4, 5],
+        );
+    }
+
+    public function previewActualReceiptImport(A3ActualReceiptImportRequest $request, A3ActualReceiptImportService $service)
+    {
+        $batch = $service->preview($request->file('file'), $request->validated());
+
+        return redirect()->route('a3-report.actual-receipt-import.show', $batch);
+    }
+
+    public function showActualReceiptImport(ImportBatch $batch, A3ActualReceiptImportService $service)
+    {
+        $service->check($batch);
+
+        return $this->actualReceiptImportPage($batch->summary['date'], $batch);
+    }
+
+    public function commitActualReceiptImport(ImportCommitRequest $request, ImportBatch $batch, A3ActualReceiptImportService $service)
+    {
+        $batch = $service->commit($batch);
+
+        return redirect()->route('a3-report.actual-receipt-import.show', $batch)
+            ->with('success', 'Import Actual Receipt berhasil disimpan.');
+    }
+
+    public function actualReceiptImportSource(ImportBatch $batch, A3ActualReceiptImportService $service)
+    {
+        $service->check($batch);
+        abort_unless($batch->stored_path && Storage::disk('local')->exists($batch->stored_path), 404);
+
+        return Storage::disk('local')->download($batch->stored_path, basename($batch->filename));
+    }
+
+    private function actualReceiptImportPage(string $date, ?ImportBatch $batch = null, ?Request $request = null)
+    {
+        $warehouseId = $batch?->summary['warehouse_id'] ?? $this->importWarehouseId($request ?? request());
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
+        $rows = $batch?->rows()->orderBy('line_number')->paginate(50);
+        $history = ImportBatch::where('type', A3ActualReceiptImportService::TYPE)
+            ->where('user_id', auth()->id())->latest()->limit(10)->get();
+
+        return view('a3-report.import-actual-receipt', compact('date', 'batch', 'rows', 'history', 'warehouses', 'warehouseId'));
     }
 
     private function outImportPage(Request $request, ?ImportBatch $batch = null)

@@ -104,6 +104,9 @@
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.schedule-import.index', ['warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Schedule Receipt
                     </a>
+                    <a class="btn btn-outline-primary" href="{{ route('a3-report.actual-receipt-import.index', ['warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
+                        <i class="bi bi-calendar-check" aria-hidden="true"></i>Import Actual Receipt
+                    </a>
                     @if ($data)
                         <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#a3HolidayModal">
                             <i class="bi bi-calendar-plus" aria-hidden="true"></i>Tambah hari libur

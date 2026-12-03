@@ -178,6 +178,14 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         Route::post('{batch}/commit', [A3ReportController::class, 'commitScheduleReceiptImport'])->whereNumber('batch')->name('commit');
         Route::get('{batch}/source', [A3ReportController::class, 'scheduleReceiptImportSource'])->whereNumber('batch')->name('source');
     });
+    Route::middleware('can:a3.manage')->prefix('a3-report/import-actual-receipt')->name('a3-report.actual-receipt-import.')->group(function () {
+        Route::get('/', [A3ReportController::class, 'actualReceiptImport'])->name('index');
+        Route::get('template', [A3ReportController::class, 'actualReceiptImportTemplate'])->name('template');
+        Route::post('preview', [A3ReportController::class, 'previewActualReceiptImport'])->name('preview');
+        Route::get('{batch}', [A3ReportController::class, 'showActualReceiptImport'])->whereNumber('batch')->name('show');
+        Route::post('{batch}/commit', [A3ReportController::class, 'commitActualReceiptImport'])->whereNumber('batch')->name('commit');
+        Route::get('{batch}/source', [A3ReportController::class, 'actualReceiptImportSource'])->whereNumber('batch')->name('source');
+    });
     Route::middleware('can:a3.manage')->prefix('a3-report/import-stock/{kind}')->name('a3-report.stock-import.')
         ->where(['kind' => 'beginning|minimum'])->group(function () {
             Route::get('/', [A3ReportController::class, 'stockImport'])->name('index');
