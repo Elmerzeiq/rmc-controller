@@ -459,9 +459,35 @@ class A3ReportService
                 'simulated_stock' => $lastDay['simulated_stock'] ?? $beginning,
                 'actual_stock' => $lastDay['actual_stock'] ?? $beginning,
             ],
-            'status' => $this->stockStatus($lastDay['actual_stock'] ?? null, $line->minimum_stock, $line->snp),
+            'status' => $this->stockStatus(
+                $this->allWarehouseStockAt($line, $dates[count($dates) - 1]->format('Y-m-d')),
+                $line->minimum_stock,
+                $line->snp,
+            ),
             'can_set_beginning' => $canSetBeginning,
         ];
+    }
+
+    private function allWarehouseStockAt(A3ReportLine $line, string $date): ?string
+    {
+        if ($line->beginning_stock === null) {
+            return null;
+        }
+
+        $stock = $line->beginning_stock;
+        foreach ($line->dailyValues as $value) {
+            if ($value->date->format('Y-m-d') > $date) {
+                continue;
+            }
+            if ($value->type === 'actual_receipt') {
+                $stock = bcadd($stock, $value->quantity, self::SCALE);
+            } elseif ($value->type === 'actual_out') {
+                $stock = bcsub($stock, $value->quantity, self::SCALE);
+            }
+        }
+
+        // Transfers are internal, so they net to zero in the all-warehouse balance.
+        return $stock;
     }
 
     private function stockStatus(?string $stock, ?string $minimum, ?string $snp): string

@@ -109,7 +109,7 @@ class WorkspaceNotification extends Notification
             ? 'Belum diatur' : self::formatQuantity((string) $value).($unit ? ' '.$unit : '');
         $kind = $data['kind'];
         $title = match ($kind) {
-            'a3.minimum' => 'On Hand Stock',
+            'a3.minimum' => 'Peringatan MIN',
             'a3.plan_use.overuse' => 'Pemakaian melebihi batas',
             'a3.plan_use.missing_out' => 'Actual Out belum diisi',
             default => 'Perubahan A3',
@@ -121,7 +121,7 @@ class WorkspaceNotification extends Notification
                 'Actual Out' => 'Actual Out', 'Actual Out diubah' => 'Actual Out',
                 'Transfer In' => 'Transfer In', 'Transfer Out' => 'Transfer Out',
                 'Transfer Out ke Transfer In' => 'Transfer Out / Transfer In',
-                'On Hand Stock' => 'On Hand Stock',
+                'On Hand Stock' => 'On Hand Stock', 'Hari libur' => 'Hari libur',
             ];
             foreach ($data['changes'] ?? [] as $change) {
                 $label = $labels[$change['field'] ?? ''] ?? null;
@@ -131,7 +131,9 @@ class WorkspaceNotification extends Notification
                 $cards[] = [
                     'part' => $change['part_no_erp'] ?? '-', 'label' => $label,
                     'context' => implode(' · ', array_filter([$change['source'] ?? null, $change['date'] ?? null])),
-                    'value' => $quantity($change['after'] ?? null, $change['unit'] ?? null),
+                    'value' => ($change['field'] ?? '') === 'Hari libur'
+                        ? ($change['after'] ?? '—')
+                        : $quantity($change['after'] ?? null, $change['unit'] ?? null),
                     'metrics' => [],
                 ];
             }
@@ -162,6 +164,10 @@ class WorkspaceNotification extends Notification
                 'label' => $kind === 'a3.minimum' ? 'On Hand Stock' : 'Actual Out',
                 'context' => $data['date'] ?? '',
                 'value' => $quantity($kind === 'a3.minimum' ? ($data['stock'] ?? null) : ($data['actual_out'] ?? null), $data['unit'] ?? null),
+                'metrics' => $kind === 'a3.minimum' ? [[
+                    'label' => 'Batas MIN',
+                    'value' => $quantity($data['minimum'] ?? null, $data['unit'] ?? null),
+                ]] : [],
             ];
             if ($kind === 'a3.plan_use.overuse') {
                 $cards[0]['context'] .= ' · Plan Use '.$quantity($data['plan_use'] ?? null, $data['unit'] ?? null).
@@ -177,7 +183,10 @@ class WorkspaceNotification extends Notification
             $title = 'On Hand Stock';
         }
         return array_replace($data, [
-            'title' => $title, 'message' => $cards ? '' : 'Tidak ada rincian penerimaan, transfer, atau stok.',
+            'title' => $title,
+            'message' => $kind === 'a3.minimum'
+                ? 'Stok sudah mencapai atau berada di bawah batas MIN.'
+                : ($cards ? '' : 'Tidak ada rincian penerimaan, transfer, atau stok.'),
             'cards' => $cards, 'changes' => [],
         ]);
     }

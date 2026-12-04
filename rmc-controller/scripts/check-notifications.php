@@ -166,9 +166,9 @@ try {
     $period = PlanningPeriod::whereDate('month', '2026-11-01')->firstOrFail();
     $a3ChangesBeforeReport = $countKind('a3.changed');
     $reportData = $a3->report($period, null);
-    $check($countKind('a3.changed') === $a3ChangesBeforeReport + 3 &&
-        $warehouse->notifications()->get()->contains(fn ($item) => $item->data['kind'] === 'a3.changed'),
-        'Creating an A3 report notifies active A3 viewers, including Warehouse without import.view.');
+    $check($countKind('a3.changed') === $a3ChangesBeforeReport &&
+        ! $warehouse->notifications()->get()->contains(fn ($item) => $item->data['kind'] === 'a3.changed'),
+        'Creating an A3 report stays quiet while initializing its baseline.');
     $importLine = $reportData['rows']->firstWhere('source.source', 'IMPORT')['line'];
     $localLine = $reportData['rows']->firstWhere('source.source', 'LOCAL')['line'];
     $sources = [$importLine->id => 'IMPORT', $localLine->id => 'LOCAL'];
@@ -207,6 +207,14 @@ try {
         'date' => '2026-11-27', 'name' => 'Notification check']);
     $check($countKind('a3.changed') === $a3ChangesBeforeHoliday + 3,
         'Adding an A3 holiday notifies A3 viewers.');
+    $holidayNotification = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.changed' &&
+        collect($item->data['changes'] ?? [])->contains(fn ($change) => ($change['field'] ?? '') === 'Hari libur'));
+    $holidayPresentation = $holidayNotification
+        ? WorkspaceNotification::presentation($holidayNotification->data)
+        : [];
+    $check(($holidayPresentation['cards'][0]['label'] ?? null) === 'Hari libur' &&
+        ($holidayPresentation['cards'][0]['value'] ?? null) === 'Notification check',
+        'Holiday notifications render their date and name without quantity formatting.');
     $holiday = A3Holiday::whereDate('date', '2026-11-27')->firstOrFail();
     $report->refresh();
     $a3ChangesBeforeHolidayDelete = $countKind('a3.changed');
@@ -221,12 +229,12 @@ try {
     $settings($importLine, '10', '5');
     $settings($localLine, '10', '5');
     $daily($importLine, '2026-11-24', 'schedule_receipt', '50');
-    $check($countKind('a3.changed') === $a3ChangesBeforeWrites + 9,
-        'Material settings and daily Schedule Receipt changes each notify A3 viewers.');
+    $check($countKind('a3.changed') === $a3ChangesBeforeWrites + 3,
+        'Daily Schedule Receipt changes notify A3 viewers; material settings stay quiet.');
     $check($countKind('a3.minimum') === $count, 'Healthy stock and scheduled receipts do not trigger low-stock alerts.');
     $daily($importLine, '2026-11-24', 'actual_out', '5');
     $a3ChangesAfterOut = $countKind('a3.changed');
-    $check($a3ChangesAfterOut === $a3ChangesBeforeWrites + 12, 'Actual Out changes notify A3 viewers.');
+    $check($a3ChangesAfterOut === $a3ChangesBeforeWrites + 6, 'Actual Out changes notify A3 viewers.');
     $actualOutChange = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.changed' &&
         collect($item->data['changes'] ?? [])->contains(fn ($change) => str_contains($change['field'] ?? '', 'Actual Out') &&
             ($change['part_no_erp'] ?? '') === 'MAT-1' && ($change['date'] ?? '') === '2026-11-24'));
@@ -237,29 +245,39 @@ try {
         $actualOutDetails['before'] === '0.000000' && $actualOutDetails['after'] === '5.000000' &&
         $actualOutDetails['difference'] === '5.000000',
         'A3 notification identifies ERP, SOURCE, date, and exact before/after/difference quantities.');
-    $check($countKind('a3.minimum') === $count + 2, 'Exact equality with MIN sends notification immediately.');
+    $check($countKind('a3.minimum') === $count + 3 &&
+        $warehouse->notifications()->get()->contains(fn ($item) => $item->data['kind'] === 'a3.minimum'),
+        'Exact equality with MIN notifies active A3 viewers, including Warehouse.');
+    $minimumNotification = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.minimum');
+    $minimumPresentation = $minimumNotification
+        ? WorkspaceNotification::presentation($minimumNotification->data)
+        : [];
+    $check(($minimumPresentation['title'] ?? null) === 'Peringatan MIN' &&
+        str_contains($minimumPresentation['message'] ?? '', 'batas MIN') &&
+        ($minimumPresentation['cards'][0]['metrics'][0]['label'] ?? null) === 'Batas MIN',
+        'Low-stock notification explicitly explains the MIN threshold.');
     $notifications->syncLowStock();
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $a3ChangesAfterUpdate = $countKind('a3.changed');
-    $check($countKind('a3.minimum') === $count + 2, 'Polling and remaining below MIN do not repeat low-stock alerts.');
+    $check($countKind('a3.minimum') === $count + 3, 'Polling and remaining below MIN do not repeat low-stock alerts.');
     $check($a3ChangesAfterUpdate === $a3ChangesAfterOut + 3, 'A changed daily value notifies even without a new MIN transition.');
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $check($countKind('a3.changed') === $a3ChangesAfterUpdate, 'Saving an unchanged daily value does not duplicate A3 change notifications.');
     $daily($localLine, '2026-11-24', 'actual_out', '5');
-    $check($countKind('a3.minimum') === $count + 4, 'LOCAL and IMPORT with the same ERP/unit have independent transitions.');
+    $check($countKind('a3.minimum') === $count + 6, 'LOCAL and IMPORT with the same ERP/unit have independent transitions.');
     $daily($importLine, '2026-11-24', 'actual_receipt', '10');
     $daily($importLine, '2026-11-25', 'actual_out', '10');
-    $check($countKind('a3.minimum') === $count + 4, 'Tomorrow actual out does not trigger today.');
+    $check($countKind('a3.minimum') === $count + 6, 'Tomorrow actual out does not trigger today.');
     Carbon::setTestNow(Carbon::parse('2026-11-25 12:00:00', config('app.timezone')));
     $notifications->syncLowStock();
-    $check($countKind('a3.minimum') === $count + 6, 'Date advancement detects the next genuine low-stock transition.');
+    $check($countKind('a3.minimum') === $count + 9, 'Date advancement detects the next genuine low-stock transition.');
     $reject(fn () => $daily($importLine, '2026-11-25', 'actual_out', '100'), 'Negative stock transaction is rejected.');
-    $check($countKind('a3.minimum') === $count + 6, 'Failed A3 write leaves no low-stock notification.');
+    $check($countKind('a3.minimum') === $count + 9, 'Failed A3 write leaves no low-stock notification.');
     $daily($importLine, '2026-11-25', 'actual_out', '0');
     $outFile = $workbook(['SOURCE', 'PART NO ERP', 'UNIT', 'QTY KELUAR'], [['IMPORT', 'MAT-1', 'KG', '9']]);
     $out = app(A3OutImportService::class);
     $preview = $out->preview($outFile, ['date' => '2026-11-25', 'source' => 'IMPORT']);
-    $check($preview->failed_rows === 0 && $countKind('a3.minimum') === $count + 6, 'Actual Out preview is quiet.');
+    $check($preview->failed_rows === 0 && $countKind('a3.minimum') === $count + 9, 'Actual Out preview is quiet.');
     $a3ChangesBeforeImport = $countKind('a3.changed');
     $out->commit($preview);
     $check($countKind('a3.changed') === $a3ChangesBeforeImport + 3, 'Committed Actual Out import notifies A3 viewers.');
@@ -270,37 +288,39 @@ try {
     $check($outDetails !== null && $outDetails['before'] === '0.000000' && $outDetails['after'] === '9.000000' &&
         $outDetails['difference'] === '9.000000',
         'Actual Out import notification includes ERP and exact quantity details.');
-    $check($countKind('a3.minimum') === $count + 8, 'Actual Out import triggers MIN after committed balances.');
+    $check($countKind('a3.minimum') === $count + 12, 'Actual Out import triggers MIN after committed balances.');
     $out->commit($preview->fresh());
     $check($countKind('a3.changed') === $a3ChangesBeforeImport + 3, 'Repeated A3 commit does not duplicate change notifications.');
-    $check($countKind('a3.minimum') === $count + 8, 'Repeated A3 commit does not duplicate alerts.');
+    $check($countKind('a3.minimum') === $count + 12, 'Repeated A3 commit does not duplicate alerts.');
 
     $a3ChangesBeforeFuture = $countKind('a3.changed');
     $future = $a3->report(PlanningPeriod::whereDate('month', '2026-12-01')->firstOrFail(), null);
-    $check($countKind('a3.changed') === $a3ChangesBeforeFuture + 3, 'Creating a future A3 report notifies A3 viewers.');
+    $check($countKind('a3.changed') === $a3ChangesBeforeFuture, 'Creating a future A3 report stays quiet.');
     $futureLine = $future['rows']->firstWhere('source.source', 'IMPORT')['line'];
     $futureReport = $futureLine->report()->first();
     $a3ChangesBeforeSettings = $countKind('a3.changed');
     $a3->saveMaterialSettings($futureReport, ['revision' => $futureReport->revision, 'planning_revision' => PlanningState::current()->revision,
         'line_id' => $futureLine->id, 'minimum_stock' => '100', 'maximum_stock' => '100']);
-    $check($countKind('a3.changed') === $a3ChangesBeforeSettings + 3, 'Future A3 settings changes notify A3 viewers.');
+    $check($countKind('a3.changed') === $a3ChangesBeforeSettings, 'Future A3 settings changes stay quiet.');
     $notifications->syncLowStock();
-    $check($countKind('a3.minimum') === $count + 8, 'A future report does not replace the current actual balance.');
+    $check($countKind('a3.minimum') === $count + 12, 'A future report does not replace the current actual balance.');
     $beforeRollbackChanges = $countKind('a3.changed');
     $beforeRollbackMinimum = $countKind('a3.minimum');
     $daily($importLine, '2026-11-25', 'actual_out', '0');
     $afterRollbackSetup = $countKind('a3.changed');
-    $check($afterRollbackSetup === $beforeRollbackChanges + 6,
-        'A3 change and its future stock rollover are announced before the rollback scenario.');
+    $check($afterRollbackSetup === $beforeRollbackChanges + 3,
+        'The changed Actual Out is announced before the rollback scenario.');
     DB::beginTransaction();
     $daily($importLine, '2026-11-25', 'actual_out', '9');
     DB::rollBack();
     $check($countKind('a3.changed') === $afterRollbackSetup &&
         $countKind('a3.minimum') === $beforeRollbackMinimum, 'Outer rollback also removes notifications and alert-state changes.');
     $daily($importLine, '2026-11-25', 'actual_out', '9');
-    $check($countKind('a3.changed') === $afterRollbackSetup + 6 &&
-        $countKind('a3.minimum') === $beforeRollbackMinimum + 2, 'Rollback does not suppress later valid A3 and low-stock notifications.');
+    $check($countKind('a3.changed') === $afterRollbackSetup + 3 &&
+        $countKind('a3.minimum') === $beforeRollbackMinimum + 3, 'Rollback does not suppress later valid A3 and low-stock notifications.');
 
+    $otherUnreadIds = $admin->unreadNotifications()->where('id', '!=', $actualOutChange->id)->pluck('id');
+    $admin->notifications()->where('id', '!=', $actualOutChange->id)->update(['read_at' => now()]);
     $kernel = $app->make(HttpKernel::class);
     $cookies = [];
     $http = function (string $method, string $uri, array $payload = []) use ($kernel, &$cookies) {
@@ -313,18 +333,25 @@ try {
     };
     $feed = $http('GET', '/notifications/feed');
     $feedData = json_decode($feed->getContent(), true);
+    $admin->notifications()->whereIn('id', $otherUnreadIds)->update(['read_at' => null]);
     $check($feed->getStatusCode() === 200 && count($feedData['items']) === min(10, $admin->notifications()->count()), 'Feed returns bounded latest items.');
-    $a3FeedItem = collect($feedData['items'])->first(fn ($item) => $item['kind'] === 'a3.changed' && $item['changes_count'] > 0);
-    $check($a3FeedItem !== null && isset($a3FeedItem['changes'][0]['part_no_erp'], $a3FeedItem['changes'][0]['before'],
-        $a3FeedItem['changes'][0]['after'], $a3FeedItem['changes'][0]['difference']),
-        'Notification feed exposes A3 material and quantity change details.');
+    $a3FeedItem = collect($feedData['items'])->first(fn ($item) => $item['kind'] === 'a3.changed' &&
+        collect($item['cards'] ?? [])->contains(fn ($card) => ($card['part'] ?? null) === 'MAT-1' &&
+            ($card['label'] ?? '') === 'Actual Out' && str_contains($card['context'] ?? '', '2026-11-24')));
+    $a3ChangeCard = $a3FeedItem
+        ? collect($a3FeedItem['cards'])->first(fn ($card) => ($card['part'] ?? null) === 'MAT-1' &&
+            ($card['label'] ?? '') === 'Actual Out' && str_contains($card['context'] ?? '', '2026-11-24'))
+        : null;
+    $check($a3ChangeCard !== null && isset($a3ChangeCard['part'], $a3ChangeCard['label'], $a3ChangeCard['value']) &&
+        $a3ChangeCard['value'] === '5 KG',
+        'Notification feed exposes A3 material and quantity change cards.');
     $check(str_contains($feed->headers->get('Cache-Control'), 'no-store'), 'Notification feed cannot be cached.');
     $page = $http('GET', '/notifications');
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'data-notification-bell') &&
         str_contains($page->getContent(), 'Tandai semua dibaca'), 'Bell and paginated history render.');
-    $check(str_contains($page->getContent(), 'Rincian perubahan A3') &&
-        str_contains($page->getContent(), 'MAT-1') && str_contains($page->getContent(), 'Actual Out'),
-        'Notification history displays A3 ERP and quantity change rows.');
+    $check(str_contains($page->getContent(), 'MAT-1') &&
+        str_contains($page->getContent(), 'Actual Out') && str_contains($page->getContent(), 'Sisa On Hand'),
+        'Notification history displays A3 material and stock change cards.');
     $foreign = $viewer->notifications()->first();
     $check($http('POST', '/notifications/'.$foreign->id.'/open')->getStatusCode() === 404 && $foreign->fresh()->read_at === null, 'Opening another user notification is rejected.');
     $own = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.minimum');

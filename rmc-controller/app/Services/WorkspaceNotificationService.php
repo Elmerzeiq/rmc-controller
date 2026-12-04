@@ -64,7 +64,7 @@ class WorkspaceNotificationService
             'Actual Receipt', 'Actual Receipt diubah',
             'Actual Out', 'Actual Out diubah',
             'Transfer In', 'Transfer Out', 'Transfer Out ke Transfer In',
-            'On Hand Stock',
+            'On Hand Stock', 'Hari libur',
         ];
         $changes = array_values(array_filter($changes,
             static fn (array $change): bool => in_array($change['field'] ?? '', $allowedFields, true),
@@ -184,7 +184,7 @@ class WorkspaceNotificationService
                     'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
                     'source' => $source, 'unit' => $line->unit, 'stock' => $stock, 'minimum' => $line->minimum_stock,
                     'date' => $date, 'month' => $line->report->month->toDateString(),
-                ]);
+                ], 'a3.view');
             }
         }, 3);
     }

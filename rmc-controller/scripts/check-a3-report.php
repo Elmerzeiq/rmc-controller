@@ -172,7 +172,8 @@ try {
     $check($februaryLine->address === '5' && $februaryLine->overuseTolerancePercent() === '5.00' &&
         $februaryLine->minimum_stock === '4.000000' &&
         $februaryLine->maximum_stock === '20.000000', 'Material settings carry forward into a new monthly report.');
-    $check((new A3ReportLine(['address' => 'OLD-RACK']))->overuseTolerancePercent() === '5.00',
+    $check((new A3ReportLine(['address' => 'OLD-RACK']))->overuseTolerancePercent() ===
+        bcadd((string) config('rmc.a3_overuse_default_percent', 0), '0', 2),
         'Legacy nonnumeric Address values use the default overuse percentage.');
 
     $report = $report->fresh();
@@ -745,6 +746,33 @@ try {
             ->whereIn('data->kind', ['a3.plan_use.overuse', 'a3.plan_use.missing_out'])
             ->count() === $countAfterFirstCheck,
             'A3 plan-use notifications are deduplicated per material and date.');
+
+        DB::beginTransaction();
+        try {
+            auth()->guard('web')->setUser($user->fresh());
+            $secondWarehouse = Warehouse::create([
+                'code' => 'A3-SECOND', 'name' => 'A3 Second', 'is_active' => true,
+            ]);
+            $currentReport = A3Report::whereDate('month', '2027-01-01')->firstOrFail();
+            $service->report($jan, 'IMPORT', $warehouse->id);
+            $line = $currentReport->lines()->where('material_key', $key)->firstOrFail();
+            $primaryStock = $line->warehouseStocks()->where('warehouse_id', $warehouse->id)
+                ->firstOrFail()->actualStockAt('2027-01-31');
+            $service->saveMaterialSettings($currentReport->fresh(), [
+                'revision' => $currentReport->fresh()->revision,
+                'planning_revision' => PlanningState::current()->revision,
+                'line_id' => $line->id, 'source' => 'IMPORT', 'warehouse_id' => $secondWarehouse->id,
+                'beginning_stock' => '1000', 'minimum_stock' => $primaryStock,
+                'maximum_stock' => bcadd($primaryStock, '100', 6),
+            ]);
+            $selectedWarehouseRow = $service->report($jan, 'IMPORT', $warehouse->id)['rows']->first();
+            $check($selectedWarehouseRow['daily']['2027-01-31']['actual_stock'] === $primaryStock &&
+                $selectedWarehouseRow['status'] === 'ok',
+                'STATUS uses total stock from all warehouses while daily stock remains warehouse-filtered.');
+        } finally {
+            DB::rollBack();
+            auth()->guard('web')->setUser($viewer->fresh());
+        }
     } finally {
         CarbonImmutable::setTestNow();
     }
