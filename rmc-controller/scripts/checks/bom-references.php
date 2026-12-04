@@ -327,10 +327,10 @@ try {
             && $legacyBatch->rows()->firstOrFail()->differences['before']['supplier_raw'] === 'Ref Legacy Supplier',
             'Import matches the legacy identity and combines rows differing only in reference capitals.');
         $imports->commit($legacyBatch);
-        $check(! $legacy->fresh()->is_current && $legacy->fresh()->supplier_raw === 'Ref Legacy Supplier'
+        $check($legacy->fresh()->is_current && $legacy->fresh()->supplier_raw === 'Ref Legacy Supplier'
             && BomMaster::currentMaster()->where('part_no_erp', 'SYNTH-REF-LEGACY-MAT')->count() === 1
-            && BomMaster::currentMaster()->where('part_no_erp', 'SYNTH-REF-LEGACY-MAT')->value('supplier_raw') === 'REF LEGACY SUPPLIER',
-            'Import creates one uppercase current version and preserves the legacy history.');
+            && BomMaster::currentMaster()->where('part_no_erp', 'SYNTH-REF-LEGACY-MAT')->value('supplier_raw') === 'Ref Legacy Supplier',
+            'An import differing only by supplier capitalization preserves the existing current BOM version.');
         $check($legacyName->fresh()->name === 'REF LEGACY SUPPLIER'
             && Supplier::whereRaw('UPPER(name) = ?', ['REF LEGACY SUPPLIER'])->count() === 1,
             'Registering a legacy master name updates its capitalization without creating another master.');

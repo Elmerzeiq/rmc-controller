@@ -804,11 +804,18 @@ try {
             $check($variants->count() === 5 && $variants->where('use', '2256.000000')->count() === 2 &&
                 $variants->where('use', '0.000000')->count() === 1,
                 'Commit retains every active variant, including identical USE with different PART NO FG.');
+            $revisionBeforeRepeat = $master->revision();
             $repeatedBatch = $imports->preview('BOM', [], $file($variantRows));
+            $check($repeatedBatch->summary['bom_grouping']['unchanged_rows'] === 5 &&
+                $repeatedBatch->summary['bom_grouping']['commit_rows'] === 0,
+                'Preview identifies every unchanged active BOM and marks it to be skipped.');
             $imports->commit($repeatedBatch);
             $check(BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5 &&
-                $variants->every(fn ($item) => ! $item->fresh()->is_current),
-                'Reimport updates the matching variant without replacing other variants or duplicating active rows.');
+                $variants->every(fn ($item) => $item->fresh()->is_current) &&
+                $master->revision() === $revisionBeforeRepeat &&
+                $repeatedBatch->fresh()->status === 'committed' &&
+                $repeatedBatch->bomMasters()->count() === 0,
+                'Identical reimport is archived without creating BOM versions or advancing master revision.');
             $duplicateVariants = $imports->preview('BOM', [], $file([
                 $variantRows[2], [...$variantRows[2], 'use' => '2256,0000'],
             ]));
@@ -818,9 +825,10 @@ try {
                 $duplicateVariants->rows()->orderBy('line_number')->get()[1]->warnings,
                 'Identical normalized BOM rows with numerically equal USE remain valid and are merged.');
             $imports->commit($duplicateVariants);
-            $check($duplicateVariants->bomMasters()->count() === 1 &&
-                $duplicateVariants->rows()->where('status', 'committed')->count() === 2,
-                'Commit creates one BOM version while preserving both source rows as committed.');
+            $check($duplicateVariants->bomMasters()->count() === 0 &&
+                $duplicateVariants->rows()->where('status', 'committed')->count() === 2 &&
+                $variants->every(fn ($item) => $item->fresh()->is_current),
+                'Identical master data is skipped while both duplicate source rows remain archived as committed.');
             $zeroDuplicate = $imports->preview('BOM', [], $file([
                 $variantBase, [...$variantBase, 'use' => 0],
             ]));
@@ -903,10 +911,13 @@ try {
             $modelRepeat = $imports->preview('BOM', [], $file($modelRows));
             $check($modelRepeat->rows()->get()->every(fn ($row) => $row->differences['before'] !== null),
                 'Reimport preview finds the previous values for each matching model variant.');
+            $modelRevisionBeforeRepeat = $master->revision();
             $imports->commit($modelRepeat);
             $check(BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4 &&
-                $modelVariants->every(fn ($item) => ! $item->fresh()->is_current),
-                'Reimport versions only matching model identities without adding duplicate active rows.');
+                $modelVariants->every(fn ($item) => $item->fresh()->is_current) &&
+                $master->revision() === $modelRevisionBeforeRepeat &&
+                $modelRepeat->bomMasters()->count() === 0,
+                'Identical model variants remain current and do not create new versions on reimport.');
             $modelTarget = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
                 ->where('model_code', 'MODEL-A')->where('model_name', 'Model A')->firstOrFail();
             $modelPeerIds = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
@@ -973,13 +984,13 @@ try {
             $check($dedupePage->getStatusCode() === 200 &&
                 str_contains($dedupePage->getContent(), '7 baris sumber valid menghasilkan 4 baris master BOM') &&
                 str_contains($dedupePage->getContent(), '3 baris duplikat identik') &&
-                str_contains($dedupePage->getContent(), 'Commit 4 baris master BOM'),
+                str_contains($dedupePage->getContent(), '1 versi akan dibuat atau diperbarui; 3 identitas yang sama akan dilewati'),
                 'Preview and confirmation report the unique BOM count and explain duplicate consolidation.');
             $imports->commit($dedupeBatch);
-            $check($dedupeBatch->bomMasters()->count() === 4 &&
+            $check($dedupeBatch->bomMasters()->count() === 1 &&
                 $dedupeBatch->rows()->where('status', 'committed')->count() === 7 &&
                 BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
-                'A duplicate-heavy file writes exactly one version per identity, with every original row archived.');
+                'A duplicate-heavy reimport skips unchanged versions while archiving every original row.');
             $check(hash_file('sha256', $dedupeFile) === $dedupeHash &&
                 hash('sha256', Storage::disk('local')->get($dedupeBatch->stored_path)) === $dedupeHash,
                 'Consolidating duplicate rows leaves the source workbook and stored original unchanged.');
@@ -1000,9 +1011,9 @@ try {
                 $dedupeReprocess->summary['bom_grouping']['duplicate_rows'] === 3,
                 'Reprocess applies the same consolidation to the original stored workbook.');
             $imports->commit($dedupeReprocess);
-            $check($dedupeReprocess->bomMasters()->count() === 4 &&
+            $check($dedupeReprocess->bomMasters()->count() === 0 &&
                 BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
-                'Reimporting a consolidated workbook versions four identities without growing the active master.');
+                'Reprocessing an unchanged consolidated workbook skips all four existing versions.');
             foreach (['price' => 99, 'status' => 'DIFFERENT STATUS', 'unit' => 'KG', 'rasio_ng' => '1.1'] as $field => $value) {
                 $conflictingDuplicate = $imports->preview('BOM', [], $file([
                     $modelBase, [...$modelBase, $field => $value], $modelBase,

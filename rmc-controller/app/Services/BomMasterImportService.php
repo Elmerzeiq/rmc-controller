@@ -126,11 +126,30 @@ class BomMasterImportService
             $rows[$index]['warnings'] = [...$rows[$index]['warnings'], ...($sizePlan['warnings'][$index] ?? [])];
         }
         $groups = $this->groupRows($rows);
+        $unchanged = [];
+        foreach ($groups as $key => $group) {
+            $old = $existing[$key] ?? null;
+            if ($old && $old->is_active && $this->sameBomInputs($group['values'], $old->toArray())) {
+                $unchanged[$key] = true;
+            }
+        }
+        foreach ($rows as &$row) {
+            if ($row['status'] !== 'valid') {
+                continue;
+            }
+            $key = $this->diff->identity('BOM', $row['normalized_values']);
+            if (isset($unchanged[$key])) {
+                $row['warnings'][] = 'Data sama dengan BOM master aktif; versi baru tidak akan dibuat.';
+            }
+        }
+        unset($row);
         $valid = count(array_filter($rows, fn ($row) => $row['status'] === 'valid'));
         $summary = [
             'errors' => $header['errors'],
             'bom_grouping' => [
                 'effective_rows' => count($groups),
+                'commit_rows' => count($groups) - count($unchanged) + count($sizePlan['updates']),
+                'unchanged_rows' => count($unchanged),
                 'duplicate_rows' => array_sum(array_map(fn ($group) => count($group['duplicate_lines']), $groups)),
                 'groups' => array_values(array_map(
                     fn ($group) => ['first_line' => $group['first_line'], 'duplicate_lines' => $group['duplicate_lines']],
@@ -243,6 +262,49 @@ class BomMasterImportService
         return $groups;
     }
 
+    private function sameBomInputs(array $values, array $existing): bool
+    {
+        $numericFields = ['price', 'snp', 'use', 'rasio_ng'];
+        $uppercaseFields = ['div', 'customer', 'supplier_raw', 'status', 'category', 'source', 'unit'];
+        foreach (array_values(ExcelHeaderMapper::bomInputFields()) as $field) {
+            $incoming = $values[$field] ?? null;
+            $current = $existing[$field] ?? null;
+            if ($incoming === '' || $incoming === null) {
+                $incoming = null;
+            }
+            if ($current === '' || $current === null) {
+                $current = null;
+            }
+            if ($incoming !== null && in_array($field, $numericFields, true)) {
+                $incoming = bcadd((string) $incoming, '0', 6);
+            }
+            if ($current !== null && in_array($field, $numericFields, true)) {
+                $current = bcadd((string) $current, '0', 6);
+            }
+            if ($incoming !== null && $field === 'ukuran_material') {
+                $incoming = (int) $incoming;
+            }
+            if ($current !== null && $field === 'ukuran_material') {
+                $current = (int) $current;
+            }
+            if ($incoming !== null && in_array($field, $uppercaseFields, true)) {
+                $incoming = mb_strtoupper(trim((string) $incoming));
+            } elseif (is_string($incoming)) {
+                $incoming = trim($incoming);
+            }
+            if ($current !== null && in_array($field, $uppercaseFields, true)) {
+                $current = mb_strtoupper(trim((string) $current));
+            } elseif (is_string($current)) {
+                $current = trim($current);
+            }
+            if ($incoming !== $current) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public function commit(ImportBatch $batch): ImportBatch
     {
         return app(PlanningLockService::class)->masters(
@@ -262,13 +324,28 @@ class BomMasterImportService
                 if (array_filter($rows, fn ($row) => $row['status'] !== 'valid')) {
                     throw ValidationException::withMessages(['bom' => 'Identitas BOM sama memiliki data berbeda. Lakukan reprocess.']);
                 }
+                $existing = [];
+                foreach (BomMaster::where('is_current', true)->get() as $item) {
+                    $existing[$this->diff->identity('BOM', $item->toArray())] = $item;
+                }
+                $changed = false;
                 foreach ($groups as $group) {
+                    $old = $existing[$this->diff->identity('BOM', $group['values'])] ?? null;
+                    if ($old && $old->is_active && $this->sameBomInputs($group['values'], $old->toArray())) {
+                        $this->master->registerReferences($this->master->values($group['values']));
+
+                        continue;
+                    }
                     $this->master->saveImported($batch, $group['values']);
+                    $changed = true;
                 }
                 $batch->rows()->update(['status' => 'committed']);
-                $this->master->saveMaterialSizeUpdates($batch, $batch->summary['material_size_updates'] ?? []);
+                $materialSizeUpdates = $batch->summary['material_size_updates'] ?? [];
+                $this->master->saveMaterialSizeUpdates($batch, $materialSizeUpdates);
                 $batch->update(['status' => 'committed', 'committed_at' => now()]);
-                $this->master->changed();
+                if ($changed || $materialSizeUpdates) {
+                    $this->master->changed();
+                }
                 $this->audit->record('import.commit', $batch, null, [
                     'type' => 'BOM',
                     'master_revision' => $this->master->revision(),

@@ -140,7 +140,8 @@
             <div class="card-header"><strong>Hasil penggabungan BOM</strong></div>
             <div class="card-body">
                 <p class="mb-2">{{ $batch->valid_rows }} baris sumber valid menghasilkan {{ $bomGrouping['effective_rows'] }} baris master BOM.
-                    {{ $bomGrouping['duplicate_rows'] }} baris duplikat identik digabung dan disimpan sekali.</p>
+                    {{ $bomGrouping['duplicate_rows'] }} baris duplikat identik digabung dan disimpan sekali.
+                    {{ $bomGrouping['unchanged_rows'] ?? 0 }} identitas yang sudah sama dengan master aktif tidak membuat versi baru.</p>
                 <p class="small text-secondary mb-0">Seluruh data BOM dibandingkan setelah normalisasi.
                     USE tidak dijumlahkan. Semua baris sumber tetap diarsipkan.
                     Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</p>
@@ -392,7 +393,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="Commit {{ $type === 'SO' ? ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) : ($batch->summary['bom_grouping']['effective_rows'] ?? $batch->total_rows) }} {{ $type === 'SO' ? 'identitas SO hasil pengelompokan' : 'baris master BOM untuk seluruh periode' }}? {{ $batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '' }}"
+                    data-confirm="{{ $type === 'BOM' ? 'Simpan hasil import BOM? ' . ($batch->summary['bom_grouping']['commit_rows'] ?? $batch->total_rows) . ' versi akan dibuat atau diperbarui; ' . ($batch->summary['bom_grouping']['unchanged_rows'] ?? 0) . ' identitas yang sama akan dilewati.' : 'Commit ' . ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) . ' identitas SO hasil pengelompokan? ' . ($batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '') }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

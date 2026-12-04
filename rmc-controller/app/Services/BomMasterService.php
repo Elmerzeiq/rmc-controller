@@ -294,9 +294,8 @@ class BomMasterService
         return $query;
     }
 
-    public function saveImported(ImportBatch $batch, array $values): BomMaster
+    public function registerReferences(array $values): void
     {
-        $values = $this->values($values);
         app(DivisionManagementService::class)->register($values['div']);
         app(CustomerManagementService::class)->register($values['customer']);
         app(SupplierManagementService::class)->register($values['supplier_raw']);
@@ -307,6 +306,12 @@ class BomMasterService
                 app(AuditLogService::class)->record('category.create', $category, null, $category->toArray());
             }
         }
+    }
+
+    public function saveImported(ImportBatch $batch, array $values): BomMaster
+    {
+        $values = $this->values($values);
+        $this->registerReferences($values);
         $this->identityQuery($values)->where('is_current', true)
             ->update(['is_current' => false, 'is_active' => false]);
 
