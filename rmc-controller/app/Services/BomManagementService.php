@@ -23,7 +23,7 @@ class BomManagementService
             ->exists();
         if ($duplicate) {
             throw ValidationException::withMessages([
-                'bom' => 'Identitas ERP FG, PART NO FG, material, SOURCE, supplier, USE, MODEL CODE dan MODEL NAME sudah dipakai master BOM aktif.',
+                'Seluruh data BOM yang sama sudah dipakai master BOM aktif.',
             ]);
         }
 
@@ -77,10 +77,9 @@ class BomManagementService
                     'failed_rows' => 0,
                     'committed_at' => now(),
                 ]);
-                $item = $this->master->saveImported($batch, $fields);
-                if ($old) {
-                    $old->update(['is_current' => false, 'is_active' => false]);
-                }
+                $item = $old
+                    ? $this->master->updateImported($old, $batch, $fields)
+                    : $this->master->saveImported($batch, $fields);
                 $normalized = collect($fields)->only(array_values(ExcelHeaderMapper::BOM))->all();
                 $batch->rows()->create([
                     'line_number' => 2,

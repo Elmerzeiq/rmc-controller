@@ -68,8 +68,9 @@ try {
     $comboExistingSaved = $comboHttp('POST', route('bom.commit'), ['token' => $comboToken($comboExistingPreview), 'confirmed' => 1]);
     $check($comboExistingSaved->getStatusCode() === 302 && Category::count() === $comboCount + 1 &&
         BomMaster::currentMaster()->where('part_no_erp', $comboFields['part_no_erp'])->firstOrFail()->category === 'CHECK CHOOSE' &&
-        $comboBom->fresh()->category === 'TYPED NEW',
-        'Choosing an existing category must reuse the master and preserve the previous BOM version.');
+        $comboBom->fresh()->category === 'CHECK CHOOSE' &&
+        BomMaster::currentMaster()->where('part_no_erp', $comboFields['part_no_erp'])->count() === 1,
+        'Choosing an existing category must reuse the master and update the BOM row in place.');
 
     $invalidCombo = $comboHttp('POST', route('bom.preview'), [...$comboFields, 'category' => str_repeat('X', 101)]);
     $check($invalidCombo->getStatusCode() === 422 && Category::count() === $comboCount + 1,

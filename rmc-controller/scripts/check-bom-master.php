@@ -278,6 +278,12 @@ try {
 
         return;
     }
+    if (in_array('--bom-categories', $argv, true)) {
+        require __DIR__.'/checks/bom-categories.php';
+        echo 'BOM categories: '.$checks." checks passed.\n";
+
+        return;
+    }
     $initial = $http('GET', '/sales-orders/create', ['base_month' => '2026-12', 'end_month' => '2027-02']);
     $check($initial->getStatusCode() === 200 && str_contains($initial->getContent(), 'quantities[2027-01-01]'), 'Manual input must work before the first period exists.');
     $check(PlanningPeriod::count() === 0, 'Opening an input form must not create periods.');
@@ -706,9 +712,9 @@ try {
             $check($exception->fresh()->ukuran_material === 4700 && $exception->fresh()->is_current &&
                 collect($unrelated)->every(fn ($item) => $item->fresh()->ukuran_material === null),
                 'Filled exceptions, different full text, case, spacing, leading zeros, inactive rows and history remain untouched.');
-            $check($manual->every(fn ($item) => ! $item->fresh()->is_current && $item->fresh()->ukuran_material === null) &&
+            $check($manual->every(fn ($item) => $current($item)->ukuran_material === 4800) &&
                 AuditLog::where('action', 'bom.material_size_autofill')->count() === $autofillAuditCount + 8,
-                'Autofill creates audited new versions and preserves all historical blank values.');
+                'Autofill updates each matching active row in place and audits every changed peer.');
             $override = $current($manual[1]);
             $manager->save(completeBomFixture($fields($override, ['bom_id' => $override->id, 'ukuran_material' => 4600])), $master->revision());
             $check($current($override)->ukuran_material === 4600 && $current($manual[2])->ukuran_material === 4800 &&
@@ -734,8 +740,8 @@ try {
                 'Complete import rows can still fill a matching legacy master size.');
             $imports->commit($importBatch);
             $check(BomMaster::currentMaster()->where('part_no_old', 'IMPORT X 4800')->where('ukuran_material', 4800)->count() === 11
-                && ! $outside->fresh()->is_current && $outside->fresh()->ukuran_material === null,
-                'Size propagation preserves legacy history while committing complete new rows.');
+                && $outside->fresh()->is_current && $outside->fresh()->ukuran_material === 4800,
+                'Size propagation updates the matching active legacy row in place while committing new rows.');
             $importException = BomMaster::currentMaster()->where('part_no_erp', 'IMPORT-MAT-1')->firstOrFail();
             $manager->save($fields($importException, ['bom_id' => $importException->id, 'ukuran_material' => 4700]), $master->revision());
             $reimport = $imports->preview('BOM', [], $file([[...$importRows[0], 'ukuran_material' => null]]));
@@ -776,7 +782,7 @@ try {
                 }
                 $check($failed && DB::table('bom_master')->orderBy('id')->get()->toJson() === $snapshot &&
                     $rollbackBatch->fresh()->status === 'preview',
-                    'Propagation failure rolls back workbook rows, related versions and batch status together.');
+                    'Propagation failure rolls back workbook rows, related updates and batch status together.');
             } finally {
                 $app->instance(AuditLogService::class, $audit);
             }
@@ -815,7 +821,7 @@ try {
                 $master->revision() === $revisionBeforeRepeat &&
                 $repeatedBatch->fresh()->status === 'committed' &&
                 $repeatedBatch->bomMasters()->count() === 0,
-                'Identical reimport is archived without creating BOM versions or advancing master revision.');
+                'Identical reimport is archived without changing BOM rows or advancing master revision.');
             $duplicateVariants = $imports->preview('BOM', [], $file([
                 $variantRows[2], [...$variantRows[2], 'use' => '2256,0000'],
             ]));
@@ -882,13 +888,20 @@ try {
                 'The browser requires a USE value.');
             $manualVariant = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
                 ->where('part_no_fg', '16302-78060')->firstOrFail();
+            $manualVariantId = $manualVariant->id;
+            $manualVariantUse = $manualVariant->use;
+            $manualRevisionAudits = AuditLog::where('action', 'bom.revise')->count();
             $unchangedVariants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
                 ->whereKeyNot($manualVariant->id)->pluck('id')->all();
             $manager->save(completeBomFixture([...$variantBase, 'bom_id' => $manualVariant->id, 'use' => '10']), $master->revision());
-            $check(! $manualVariant->fresh()->is_current &&
+            $check($manualVariant->fresh()->is_current && $manualVariant->fresh()->use === '10.000000' &&
+                $manualVariant->fresh()->id === $manualVariantId &&
                 BomMaster::currentMaster()->whereKey($unchangedVariants)->count() === 4 &&
-                BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5,
-                'Editing a targeted variant versions only that row while all other variants remain active.');
+                BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5 &&
+                AuditLog::where('action', 'bom.revise')->count() === $manualRevisionAudits + 1 &&
+                AuditLog::where('action', 'bom.revise')->latest('id')->first()->before['use'] === $manualVariantUse &&
+                AuditLog::where('action', 'bom.revise')->latest('id')->first()->after['use'] === '10.000000',
+                'Editing a targeted variant updates its existing row while all other variants remain active.');
 
             $modelBase = completeBomFixture([
                 ...$variantBase, 'part_no_fg_erp' => 'MODEL-IDENTITY-FG', 'part_no_erp' => 'MODEL-IDENTITY-MAT',
@@ -917,17 +930,23 @@ try {
                 $modelVariants->every(fn ($item) => $item->fresh()->is_current) &&
                 $master->revision() === $modelRevisionBeforeRepeat &&
                 $modelRepeat->bomMasters()->count() === 0,
-                'Identical model variants remain current and do not create new versions on reimport.');
+                'Identical model variants remain unchanged and do not create new rows on reimport.');
             $modelTarget = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
                 ->where('model_code', 'MODEL-A')->where('model_name', 'Model A')->firstOrFail();
             $modelPeerIds = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
                 ->whereKeyNot($modelTarget->id)->pluck('id')->all();
             $modelUpdate = $imports->preview('BOM', [], $file([[...$modelBase, 'price' => 25]]));
+            $modelCountBeforeUpdate = BomMaster::where('part_no_erp', 'MODEL-IDENTITY-MAT')->count();
             $imports->commit($modelUpdate);
-            $check(! $modelTarget->fresh()->is_current &&
+            $modelPriceVariant = BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')
+                ->where('model_code', 'MODEL-A')->where('model_name', 'Model A')->where('price', '25.000000')->firstOrFail();
+            $check($modelTarget->fresh()->is_current && $modelTarget->fresh()->price !== '25.000000' &&
+                $modelPriceVariant->id !== $modelTarget->id &&
                 BomMaster::currentMaster()->whereKey($modelPeerIds)->count() === 3 &&
-                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
-                'Updating one model identity leaves all other model variants active.');
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 5 &&
+                BomMaster::where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === $modelCountBeforeUpdate + 1 &&
+                $modelUpdate->bomMasters()->whereKey($modelPriceVariant->id)->exists(),
+                'Importing a changed price creates a distinct active BOM row and preserves the previous row.');
             $duplicateModels = $imports->preview('BOM', [], $file([
                 $modelBase, [...$modelBase, 'use' => '1,0000'],
             ]));
@@ -956,15 +975,15 @@ try {
                 $conversion->items($planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-FG')->get(),
                 $planning, [$variantPeriod->id],
             );
-            $check($modelConverted->count() === 4 &&
+            $check($modelConverted->count() === 5 &&
                 $modelConverted->every(fn ($row) => $row['months'][$variantPeriod->id]['requirement'] === '100.000000'),
-                'BOM Conversion retains and calculates every model identity separately.');
+                'BOM Conversion calculates every full-row identity separately.');
             $modelAccumulated = app(MaterialAccumulationService::class)->rows(
                 $planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-MAT',
             );
-            $check($modelAccumulated->count() === 1 && $modelAccumulated->first()['bom_rows'] === 4 &&
-                $modelAccumulated->first()['months'][$variantPeriod->id] === '400.000000',
-                'Material accumulation includes every active model identity exactly once.');
+            $check($modelAccumulated->count() === 1 && $modelAccumulated->first()['bom_rows'] === 5 &&
+                $modelAccumulated->first()['months'][$variantPeriod->id] === '500.000000',
+                'Material accumulation includes every active full-row identity exactly once.');
 
             $dedupeFile = $file([
                 $modelRows[0], [...$modelRows[0], 'use' => '1,0000'], $modelRows[1],
@@ -984,13 +1003,14 @@ try {
             $check($dedupePage->getStatusCode() === 200 &&
                 str_contains($dedupePage->getContent(), '7 baris sumber valid menghasilkan 4 baris master BOM') &&
                 str_contains($dedupePage->getContent(), '3 baris duplikat identik') &&
-                str_contains($dedupePage->getContent(), '1 versi akan dibuat atau diperbarui; 3 identitas yang sama akan dilewati'),
+                str_contains($dedupePage->getContent(), '0 baris BOM akan ditambahkan; 4 baris yang sama persis akan dilewati'),
                 'Preview and confirmation report the unique BOM count and explain duplicate consolidation.');
             $imports->commit($dedupeBatch);
-            $check($dedupeBatch->bomMasters()->count() === 1 &&
+            $check($dedupeBatch->bomMasters()->count() === 0 &&
                 $dedupeBatch->rows()->where('status', 'committed')->count() === 7 &&
-                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
-                'A duplicate-heavy reimport skips unchanged versions while archiving every original row.');
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 5 &&
+                $modelVariants->every(fn ($item) => $item->fresh()->is_current),
+                'A duplicate-heavy import skips exact rows while archiving every source row.');
             $check(hash_file('sha256', $dedupeFile) === $dedupeHash &&
                 hash('sha256', Storage::disk('local')->get($dedupeBatch->stored_path)) === $dedupeHash,
                 'Consolidating duplicate rows leaves the source workbook and stored original unchanged.');
@@ -1001,9 +1021,9 @@ try {
             $dedupeAccumulated = app(MaterialAccumulationService::class)->rows(
                 $planning, [$variantPeriod->id], null, 'MODEL-IDENTITY-MAT',
             );
-            $check($dedupeConverted->count() === 4 &&
+            $check($dedupeConverted->count() === 5 &&
                 $dedupeConverted->every(fn ($row) => $row['months'][$variantPeriod->id]['requirement'] === '100.000000') &&
-                $dedupeAccumulated->first()['months'][$variantPeriod->id] === '400.000000',
+                $dedupeAccumulated->first()['months'][$variantPeriod->id] === '500.000000',
                 'Duplicate consolidation never sums USE or multiplies conversion and material accumulation.');
             $dedupeReprocess = $imports->reprocess($dedupeBatch);
             $check($dedupeReprocess->status === 'preview' &&
@@ -1012,19 +1032,39 @@ try {
                 'Reprocess applies the same consolidation to the original stored workbook.');
             $imports->commit($dedupeReprocess);
             $check($dedupeReprocess->bomMasters()->count() === 0 &&
-                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 4,
-                'Reprocessing an unchanged consolidated workbook skips all four existing versions.');
-            foreach (['price' => 99, 'status' => 'DIFFERENT STATUS', 'unit' => 'KG', 'rasio_ng' => '1.1'] as $field => $value) {
-                $conflictingDuplicate = $imports->preview('BOM', [], $file([
-                    $modelBase, [...$modelBase, $field => $value], $modelBase,
-                ]));
-                $check($conflictingDuplicate->status === 'invalid' && $conflictingDuplicate->failed_rows === 1 &&
-                    str_contains(implode(' ', $conflictingDuplicate->rows()->orderBy('line_number')->get()[1]->errors),
-                        'data BOM lainnya berbeda'),
-                    'Same-identity rows with conflicting '.$field.' require correction instead of silently dropping data.');
-                $reject(fn () => $imports->commit($conflictingDuplicate),
-                    'A conflicting duplicate cannot be committed.');
-            }
+                BomMaster::currentMaster()->where('part_no_erp', 'MODEL-IDENTITY-MAT')->count() === 5,
+                'Reprocessing an unchanged consolidated workbook skips all four existing rows.');
+            $fullRowBase = completeBomFixture([
+                ...$template, 'part_no_fg_erp' => 'ALL-FIELDS-FG', 'part_no_erp' => 'ALL-FIELDS-MAT',
+                'part_no_fg' => 'ALL-FIELDS-PART',
+            ]);
+            $fieldVariants = [
+                ['div' => 'OTHER DIV'], ['customer' => 'OTHER CUSTOMER'],
+                ['status' => 'OTHER STATUS'], ['category' => 'OTHER CATEGORY'],
+                ['part_name' => 'OTHER PART NAME'], ['specification' => 'OTHER SPECIFICATION'],
+                ['ukuran_material' => 2], ['price' => 99], ['part_no_old' => 'OTHER OLD PART'],
+                ['snp' => '2.5'], ['rasio_ng' => '1.5'], ['unit' => 'KG'],
+            ];
+            $fullRowRows = [
+                $fullRowBase,
+                ...array_map(fn ($changes) => [...$fullRowBase, ...$changes], $fieldVariants),
+                $fullRowBase,
+            ];
+            $fullRowBatch = $imports->preview('BOM', [], $file($fullRowRows));
+            $check($fullRowBatch->status === 'preview' && $fullRowBatch->valid_rows === 14 &&
+                $fullRowBatch->summary['bom_grouping']['effective_rows'] === 13 &&
+                $fullRowBatch->summary['bom_grouping']['duplicate_rows'] === 1,
+                'Any changed non-key input field creates a distinct full-row import identity.');
+            $imports->commit($fullRowBatch);
+            $check($fullRowBatch->bomMasters()->count() === 13 &&
+                BomMaster::currentMaster()->where('part_no_fg_erp', 'ALL-FIELDS-FG')->count() === 13,
+                'Different complete BOM rows remain active independently while exact duplicates merge.');
+            $newPriceBatch = $imports->preview('BOM', [], $file([[...$fullRowBase, 'price' => 123]]));
+            $imports->commit($newPriceBatch);
+            $check(BomMaster::currentMaster()->where('part_no_fg_erp', 'ALL-FIELDS-FG')->count() === 14 &&
+                BomMaster::currentMaster()->where('part_no_fg_erp', 'ALL-FIELDS-FG')->where('price', 0)->exists() &&
+                BomMaster::currentMaster()->where('part_no_fg_erp', 'ALL-FIELDS-FG')->where('price', '123.000000')->exists(),
+                'A price-only import adds a distinct active row and leaves the previous row active.');
             $invalidDuplicates = $imports->preview('BOM', [], $file([
                 [...$modelBase, 'use' => -1], [...$modelBase, 'use' => -1],
             ]));
@@ -1035,6 +1075,30 @@ try {
             $manager->save(completeBomFixture($fields($donor, ['bom_id' => $donor->id, 'price' => '1'])), $master->revision());
             $reject(fn () => $imports->commit($rollbackBatch), 'A BOM change invalidates an earlier size propagation preview.');
             $check($rollbackPeer->fresh()->ukuran_material === null, 'A stale preview cannot modify related rows.');
+
+            $deactivatedBom = $manager->save(completeBomFixture([
+                ...$template, 'part_no_fg_erp' => 'REMOVAL-FG', 'part_no_erp' => 'REMOVAL-MAT',
+            ]), $master->revision());
+            $rowsBeforeDeactivate = BomMaster::count();
+            $deactivateAudits = AuditLog::where('action', 'bom.deactivate')->count();
+            $manager->deactivate($deactivatedBom, $master->revision());
+            $check($deactivatedBom->fresh()->is_current && ! $deactivatedBom->fresh()->is_active &&
+                BomMaster::count() === $rowsBeforeDeactivate &&
+                AuditLog::where('action', 'bom.deactivate')->count() === $deactivateAudits + 1,
+                'Deactivation retains the BOM row and records its audit without creating another version.');
+
+            $deletedBom = $manager->save(completeBomFixture([
+                ...$template, 'part_no_fg_erp' => 'DELETED-FG', 'part_no_erp' => 'DELETED-MAT',
+            ]), $master->revision());
+            $deletedSnapshot = $deletedBom->toArray();
+            $deleteAudits = AuditLog::where('action', 'bom.delete')->count();
+            $manager->delete($deletedBom, $master->revision());
+            $deleteAudit = AuditLog::where('action', 'bom.delete')->latest('id')->first();
+            $check(! BomMaster::find($deletedBom->id) &&
+                AuditLog::where('action', 'bom.delete')->count() === $deleteAudits + 1 &&
+                $deleteAudit->before['part_no_erp'] === $deletedSnapshot['part_no_erp'] &&
+                $deleteAudit->after === null,
+                'Deletion removes the BOM row while preserving its prior data in the audit snapshot.');
         } finally {
             DB::rollBack();
             $app->instance('request', $previousRequest);

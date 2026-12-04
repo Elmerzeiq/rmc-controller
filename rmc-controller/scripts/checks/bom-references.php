@@ -170,13 +170,17 @@ try {
     ]);
     $chosen = $referenceHttp('POST', route('bom.commit'), ['token' => $referenceToken($chosenPreview), 'confirmed' => 1]);
     $chosenBom = BomMaster::currentMaster()->where('part_no_erp', $referenceFields['part_no_erp'])->firstOrFail();
-    $check($chosen->getStatusCode() === 302 && ! $referenceBom->fresh()->is_current,
-        'Selecting existing reference names creates a new BOM version.');
+    $revisionAudit = AuditLog::where('action', 'bom.revise')->latest('id')->first();
+    $check($chosen->getStatusCode() === 302 && $chosenBom->id === $referenceBom->id
+        && $referenceBom->fresh()->is_current
+        && $revisionAudit->before['customer'] === $referenceFields['customer']
+        && $revisionAudit->after['customer'] === $referenceNames['customer'],
+        'Selecting existing reference names updates the BOM row in place.');
     foreach (BomReference::definitions() as $field => $model) {
         $check($model::where('name', $referenceNames[$field])->count() === 1
             && $referenceNames[$field] === $chosenBom->$field
-            && $referenceBom->fresh()->$field === $referenceFields[$field],
-            'Existing '.$field.' is reused and BOM history is preserved.');
+            && $referenceBom->fresh()->$field === $referenceNames[$field],
+            'Existing '.$field.' is reused and the active BOM is updated.');
         $invalid = $referenceHttp('POST', route('bom.preview'), [...$referenceFields, $field => str_repeat('X', 256)]);
         $check($invalid->getStatusCode() === 422, 'BOM rejects an overlength '.$field.'.');
     }
@@ -330,7 +334,7 @@ try {
         $check($legacy->fresh()->is_current && $legacy->fresh()->supplier_raw === 'Ref Legacy Supplier'
             && BomMaster::currentMaster()->where('part_no_erp', 'SYNTH-REF-LEGACY-MAT')->count() === 1
             && BomMaster::currentMaster()->where('part_no_erp', 'SYNTH-REF-LEGACY-MAT')->value('supplier_raw') === 'Ref Legacy Supplier',
-            'An import differing only by supplier capitalization preserves the existing current BOM version.');
+            'An import differing only by supplier capitalization preserves the existing current BOM row.');
         $check($legacyName->fresh()->name === 'REF LEGACY SUPPLIER'
             && Supplier::whereRaw('UPPER(name) = ?', ['REF LEGACY SUPPLIER'])->count() === 1,
             'Registering a legacy master name updates its capitalization without creating another master.');

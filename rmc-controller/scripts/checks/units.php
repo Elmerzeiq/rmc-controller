@@ -171,8 +171,12 @@ try {
     $validUnitBatch = $imports->preview('BOM', [], $workbook($unitHeaders, [$unitRow([...$unitFields, 'unit' => 'm'])]));
     $check($validUnitBatch->status === 'preview', 'Import must accept registered Unit codes and normalize case.');
     $imports->commit($validUnitBatch);
-    $currentUnitBom = BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->firstOrFail();
-    $check($currentUnitBom->unit === 'M', 'Import commit must store the selected Unit.');
+    $currentUnitBoms = BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->get();
+    $currentUnitBom = $currentUnitBoms->firstWhere('unit', 'KG');
+    $check($currentUnitBoms->count() === 2 &&
+        $currentUnitBoms->where('unit', 'KG')->count() === 1 &&
+        $currentUnitBoms->where('unit', 'M')->count() === 1,
+        'Importing a different Unit creates a distinct active BOM row and preserves the previous row.');
 
     $unitExport = $unitHttp('GET', route('bom-conversion.index'), ['q' => 'UNIT-CHECK-MAT', 'export' => 1]);
     ob_start();
@@ -182,12 +186,17 @@ try {
     file_put_contents($unitExportPath, $unitBinary);
     $unitBook = IOFactory::load($unitExportPath);
     $unitSheet = $unitBook->getActiveSheet();
+    $unitColumn = count(ExcelHeaderMapper::BOM);
+    $exportedUnits = [
+        $unitSheet->getCell([$unitColumn, 2])->getValue(),
+        $unitSheet->getCell([$unitColumn, 3])->getValue(),
+    ];
     $check(
-        $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 1])->getValue() === 'UNIT' &&
-            $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 2])->getValue() === 'M' &&
-            $unitSheet->getCell([count(ExcelHeaderMapper::BOM), 2])->getDataType() === 's' &&
-            $unitSheet->getCell([count(ExcelHeaderMapper::BOM) + 1, 2])->getDataType() === 'n',
-        'Conversion export must include Unit as text before numeric monthly requirements.',
+        $unitSheet->getCell([$unitColumn, 1])->getValue() === 'UNIT' &&
+            in_array('KG', $exportedUnits, true) && in_array('M', $exportedUnits, true) &&
+            $unitSheet->getCell([$unitColumn, 2])->getDataType() === 's' &&
+            $unitSheet->getCell([$unitColumn + 1, 2])->getDataType() === 'n',
+        'Conversion export must include distinct BOM Units as text before numeric monthly requirements.',
     );
     $unitBook->disconnectWorksheets();
 
@@ -195,6 +204,7 @@ try {
     $unitService->save(['code' => 'L', 'name' => 'Liter renamed', 'is_active' => true], Unit::where('code', 'L')->firstOrFail());
     $reject(fn () => $imports->commit($staleUnitBatch), 'Unit changes must invalidate earlier BOM previews.');
     app(BomManagementService::class)->deactivate($currentUnitBom, app(BomMasterService::class)->revision());
+    app(BomManagementService::class)->deactivate($currentUnitBoms->firstWhere('unit', 'M'), app(BomMasterService::class)->revision());
     $meter = Unit::where('code', 'M')->firstOrFail();
     $unitService->save(['code' => 'M', 'name' => 'Meter', 'is_active' => false], $meter);
     $reject(fn () => $unitService->delete($meter), 'Historical BOM references must protect Unit deletion.');
@@ -348,13 +358,17 @@ try {
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
         $detailCurrent->specification === $detailFields['specification'] && $detailCurrent->ukuran_material === 1234567,
         'Legacy import must preserve every material detail, including size.');
+    $detailOriginalId = $detailCurrent->id;
     $detailNewFields = [...$detailFields, 'part_name' => 'Baut M10 baru', 'price' => '1750,25'];
     $detailPreview = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => $detailNewFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
     $check($detailPreview->status === 'preview' && $detailPreview->rows()->first()->normalized_values['price'] === '1750.250000',
         'New Excel must import the optional material fields and decimal price.');
     $detailImports->commit($detailPreview);
-    $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
+    $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')
+        ->where('part_name', 'Baut M10 baru')->firstOrFail();
+    $check(BomMaster::currentMaster()->whereKey($detailOriginalId)->exists(),
+        'Importing changed material details preserves the previous active BOM row.');
     $detailController = app(BomController::class);
     $detailListRequest = Request::create('/bom', 'GET', ['q' => 'TEST-DETAIL-MATERIAL']);
     $app->instance('request', $detailListRequest);
@@ -384,13 +398,20 @@ try {
     $detailSizeColumn = array_search('ukuran_material', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $detailUseColumn = array_search('use', array_values(ExcelHeaderMapper::BOM), true) + 1;
     $detailNameColumn = array_search('part_name', array_values(ExcelHeaderMapper::BOM), true) + 1;
-    $check($detailSheet->getCell([$detailPriceColumn, 2])->getDataType() === 'n' &&
-        (float) $detailSheet->getCell([$detailPriceColumn, 2])->getValue() === 1750.25 &&
-        $detailSheet->getCell([$detailSizeColumn, 2])->getDataType() === 'n' &&
-        (int) $detailSheet->getCell([$detailSizeColumn, 2])->getValue() === 1234567 &&
-        $detailSheet->getCell([$detailUseColumn, 2])->getDataType() === 'n' &&
-        (float) $detailSheet->getCell([$detailUseColumn, 2])->getValue() === 1234567.1234 &&
-        $detailSheet->getCell([$detailNameColumn, 2])->getValue() === 'Baut M10 baru',
+    $detailExportRow = null;
+    for ($row = 2; $row <= $detailSheet->getHighestRow(); $row++) {
+        if ($detailSheet->getCell([$detailNameColumn, $row])->getValue() === 'Baut M10 baru') {
+            $detailExportRow = $row;
+            break;
+        }
+    }
+    $check($detailExportRow !== null &&
+        $detailSheet->getCell([$detailPriceColumn, $detailExportRow])->getDataType() === 'n' &&
+        (float) $detailSheet->getCell([$detailPriceColumn, $detailExportRow])->getValue() === 1750.25 &&
+        $detailSheet->getCell([$detailSizeColumn, $detailExportRow])->getDataType() === 'n' &&
+        (int) $detailSheet->getCell([$detailSizeColumn, $detailExportRow])->getValue() === 1234567 &&
+        $detailSheet->getCell([$detailUseColumn, $detailExportRow])->getDataType() === 'n' &&
+        (float) $detailSheet->getCell([$detailUseColumn, $detailExportRow])->getValue() === 1234567.1234,
         'Excel must export part names as text, material size and prices as numeric values.');
     $detailBook->disconnectWorksheets();
     $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null, 'ukuran_material' => null];
@@ -398,7 +419,8 @@ try {
         [array_map(fn ($field) => $detailBlankFields[$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
     $check($detailBlank->status === 'invalid', 'Explicit empty material details are rejected.');
     $reject(fn () => $detailImports->commit($detailBlank), 'A blank detail import cannot clear required fields.');
-    $detailCleared = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
+    $detailCleared = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')
+        ->where('part_name', 'Baut M10 baru')->firstOrFail();
     $check($detailCleared->price === '1750.250000' && $detailCleared->part_name === 'Baut M10 baru'
         && $detailCleared->specification === $detailFields['specification'] && $detailCleared->ukuran_material === 1234567,
         'Rejected empty detail imports preserve all existing material values.');

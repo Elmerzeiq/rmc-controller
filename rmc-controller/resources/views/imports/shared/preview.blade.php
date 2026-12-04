@@ -141,10 +141,13 @@
             <div class="card-body">
                 <p class="mb-2">{{ $batch->valid_rows }} baris sumber valid menghasilkan {{ $bomGrouping['effective_rows'] }} baris master BOM.
                     {{ $bomGrouping['duplicate_rows'] }} baris duplikat identik digabung dan disimpan sekali.
-                    {{ $bomGrouping['unchanged_rows'] ?? 0 }} identitas yang sudah sama dengan master aktif tidak membuat versi baru.</p>
+                    {{ $bomGrouping['unchanged_rows'] ?? 0 }} baris yang sudah sama persis dengan master aktif dilewati.</p>
+                @if (! empty($batch->summary['material_size_updates']))
+                    <p class="mb-2">{{ count($batch->summary['material_size_updates']) }} baris master aktif lain akan diperbarui otomatis untuk mengisi ukuran material.</p>
+                @endif
                 <p class="small text-secondary mb-0">Seluruh data BOM dibandingkan setelah normalisasi.
-                    USE tidak dijumlahkan. Semua baris sumber tetap diarsipkan.
-                    Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</p>
+                    Jika satu nilai berbeda, baris dianggap BOM berbeda dan ditambahkan; BOM lama tetap aktif.
+                    Nonaktifkan BOM lama jika baris baru menggantikannya. USE tidak dijumlahkan dan semua baris sumber diarsipkan.</p>
                 @if ($bomGrouping['groups'])
                     <details class="mt-3">
                         <summary>Rincian baris yang digabung</summary>
@@ -393,7 +396,7 @@
                 <form
                     method="POST"
                     action="{{ route($routeKey . '.commit', $batch) }}"
-                    data-confirm="{{ $type === 'BOM' ? 'Simpan hasil import BOM? ' . ($batch->summary['bom_grouping']['commit_rows'] ?? $batch->total_rows) . ' versi akan dibuat atau diperbarui; ' . ($batch->summary['bom_grouping']['unchanged_rows'] ?? 0) . ' identitas yang sama akan dilewati.' : 'Commit ' . ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) . ' identitas SO hasil pengelompokan? ' . ($batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '') }}"
+                    data-confirm="{{ $type === 'BOM' ? 'Simpan hasil import BOM? ' . ($batch->summary['bom_grouping']['commit_rows'] ?? $batch->total_rows) . ' baris BOM akan ditambahkan; ' . ($batch->summary['bom_grouping']['unchanged_rows'] ?? 0) . ' baris yang sama persis akan dilewati. Baris BOM lama tetap aktif.' . (! empty($batch->summary['material_size_updates']) ? ' ' . count($batch->summary['material_size_updates']) . ' baris lain akan diperbarui otomatis untuk mengisi ukuran.' : '') : 'Commit ' . ($batch->summary['so_grouping']['effective_rows'] ?? $batch->total_rows) . ' identitas SO hasil pengelompokan? ' . ($batch->mode === 'revise' ? 'Seluruh SO pada bulan terpilih akan diganti. SO yang tidak ada di file tidak lagi aktif; versi lama tetap tersimpan.' : '') }}"
                 >
                     @csrf
                     <div class="form-check mb-3">

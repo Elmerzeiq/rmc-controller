@@ -139,7 +139,7 @@ class BomMasterImportService
             }
             $key = $this->diff->identity('BOM', $row['normalized_values']);
             if (isset($unchanged[$key])) {
-                $row['warnings'][] = 'Data sama dengan BOM master aktif; versi baru tidak akan dibuat.';
+                $row['warnings'][] = 'Data sama dengan BOM master aktif; baris baru tidak akan dibuat.';
             }
         }
         unset($row);
@@ -148,7 +148,7 @@ class BomMasterImportService
             'errors' => $header['errors'],
             'bom_grouping' => [
                 'effective_rows' => count($groups),
-                'commit_rows' => count($groups) - count($unchanged) + count($sizePlan['updates']),
+                'commit_rows' => count($groups) - count($unchanged),
                 'unchanged_rows' => count($unchanged),
                 'duplicate_rows' => array_sum(array_map(fn ($group) => count($group['duplicate_lines']), $groups)),
                 'groups' => array_values(array_map(
@@ -215,8 +215,8 @@ class BomMasterImportService
     }
 
     /**
-     * Keep one row per identity only when every normalized BOM input field agrees.
-     * Source rows remain valid and archived; conflicting values require correction.
+     * Merge only BOM rows whose complete normalized input data is identical.
+     * Source rows remain valid and archived.
      */
     private function groupRows(array &$rows): array
     {
@@ -227,14 +227,9 @@ class BomMasterImportService
             }
             $values = $row['normalized_values'];
             $key = $this->diff->identity('BOM', $values);
-            $inputs = array_map(
-                fn ($field) => $values[$field] ?? null,
-                array_values(ExcelHeaderMapper::bomInputFields()),
-            );
             if (! isset($groups[$key])) {
                 $groups[$key] = [
                     'values' => $values,
-                    'inputs' => $inputs,
                     'first_index' => $index,
                     'first_line' => $row['line_number'],
                     'duplicate_lines' => [],
@@ -243,18 +238,10 @@ class BomMasterImportService
                 continue;
             }
             $group = $groups[$key];
-            if ($inputs !== $group['inputs']) {
-                $rows[$index]['status'] = 'invalid';
-                $rows[$index]['errors'][] =
-                    'Identitas ERP FG, PART NO FG, material, SOURCE, supplier, USE, MODEL CODE dan MODEL NAME sama dengan baris '
-                    .$group['first_line'].', tetapi data BOM lainnya berbeda. Samakan data atau koreksi identitas sebelum import.';
-
-                continue;
-            }
             $groups[$key]['duplicate_lines'][] = $row['line_number'];
             $rows[$index]['warnings'][] =
                 'Data BOM sama persis dengan baris '.$group['first_line']
-                .'; digabung menjadi satu baris master BOM tanpa menjumlahkan USE.';
+                .'; digabung menjadi satu baris master BOM.';
             $rows[$group['first_index']]['warnings'][] =
                 'Baris '.$row['line_number'].' sama persis dan digabung ke baris ini; disimpan sekali.';
         }
@@ -336,7 +323,11 @@ class BomMasterImportService
 
                         continue;
                     }
-                    $this->master->saveImported($batch, $group['values']);
+                    if ($old && $old->is_active) {
+                        $this->master->updateImported($old, $batch, $group['values']);
+                    } else {
+                        $this->master->saveImported($batch, $group['values']);
+                    }
                     $changed = true;
                 }
                 $batch->rows()->update(['status' => 'committed']);

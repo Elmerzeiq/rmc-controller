@@ -298,7 +298,7 @@ Workbook DUMMY memiliki bulan Nov-28, Dec-28, Jan-29, Feb-29. Rentang yang dipil
 | BOM Februari belum tersedia | Error data BOM dan SO tanpa BOM ditampilkan; tidak dianggap lengkap |
 | Preview/simpan Calculation melalui POST | Preview 200, token tersedia, commit 302 dan input tersimpan |
 | Forecast manual preview/commit melalui POST | 200/302, record baru berversi tersimpan |
-| BOM manual revisi melalui POST | 200/302, baris lama nonaktif, versi baru tersimpan; batch lama partially_superseded |
+| BOM manual edit melalui POST | 200/302, baris aktif yang sama diperbarui; nilai before/after tersimpan pada audit |
 
 Untuk memeriksa kegagalan di tengah commit, preview revisi BOM dibuat valid dengan izin file duplikat eksplisit. Supplier IMPORT dibuat nonaktif **di dalam transaksi pemeriksaan**, setelah preview, tanpa revision aplikasi untuk mensimulasikan perubahan database eksternal. Commit gagal pada baris BOM ketiga setelah dua baris sebelumnya diproses. Hasil: kuantitas aktif sebelum/sesudah tetap **9/9**, item dari batch gagal **0**, batch semula tetap committed. Seluruh transaksi pemeriksaan kemudian di-rollback.
 

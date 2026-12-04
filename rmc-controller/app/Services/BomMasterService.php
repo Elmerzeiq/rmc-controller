@@ -267,7 +267,7 @@ class BomMasterService
                 ]);
             }
             $before = $old->toArray();
-            $item = $this->saveImported($batch, [
+            $item = $this->updateImported($old, $batch, [
                 ...$old->only(array_values(ExcelHeaderMapper::bomInputFields())),
                 'ukuran_material' => $update['ukuran_material'],
             ]);
@@ -287,7 +287,8 @@ class BomMasterService
             }
             $query->where($field, $value);
             if ($value !== null && $field !== 'use' && $query->getConnection()->getDriverName() === 'mysql') {
-                $query->whereRaw('CAST('.$field.' AS BINARY) = CAST(? AS BINARY)', [$value]);
+                $column = $query->getQuery()->getGrammar()->wrap($field);
+                $query->whereRaw('CAST('.$column.' AS BINARY) = CAST(? AS BINARY)', [$value]);
             }
         }
 
@@ -321,5 +322,26 @@ class BomMasterService
             'is_current' => true,
             'is_active' => true,
         ]);
+    }
+
+    public function updateImported(BomMaster $item, ImportBatch $batch, array $values): BomMaster
+    {
+        $values = $this->values($values);
+        $item = BomMaster::lockForUpdate()->findOrFail($item->id);
+        if (! $item->is_current || ! $item->is_active) {
+            throw ValidationException::withMessages(['bom' => 'BOM bukan versi master aktif.']);
+        }
+        if ($this->identityQuery($values)->currentMaster()->whereKeyNot($item->id)->exists()) {
+            throw ValidationException::withMessages(['bom' => 'Seluruh data BOM yang sama sudah dipakai master BOM aktif.']);
+        }
+        $this->registerReferences($values);
+        $item->update([
+            ...$values,
+            'import_batch_id' => $batch->id,
+            'is_current' => true,
+            'is_active' => true,
+        ]);
+
+        return $item->fresh();
     }
 }

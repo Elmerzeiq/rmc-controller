@@ -9,7 +9,11 @@ class ImportDiffService
 {
     public const SO_IDENTITY = ['customer_code', 'destination', 'erp_no', 'part_no', 'model_code'];
 
-    public const BOM_IDENTITY = ['part_no_fg_erp', 'part_no_fg', 'part_no_erp', 'source', 'supplier_raw', 'use', 'model_code', 'model_name'];
+    public const BOM_IDENTITY = [
+        'div', 'customer', 'model_name', 'model_code', 'part_no_fg', 'part_no_fg_erp', 'source',
+        'supplier_raw', 'status', 'category', 'part_no_erp', 'part_name', 'specification',
+        'ukuran_material', 'price', 'part_no_old', 'snp', 'use', 'rasio_ng', 'unit',
+    ];
 
     public function identity(string $type, array $values): string
     {
