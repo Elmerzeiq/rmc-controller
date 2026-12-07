@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Akses terbatas · RMC Control</title>
+    <title>Akses terbatas · {{ config('app.name') }}</title>
     @include('layouts.assets')
 </head>
 <body>

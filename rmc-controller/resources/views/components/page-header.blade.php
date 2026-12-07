@@ -1,7 +1,7 @@
 @props(['title', 'subtitle' => null, 'section' => 'Workspace'])
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">RMC Control</a></li>
+        <li class="breadcrumb-item"><a href="{{ route('dashboard') }}">{{ config('app.name') }}</a></li>
         <li class="breadcrumb-item">{{ $section }}</li>
         <li class="breadcrumb-item active" aria-current="page">{{ $title }}</li>
     </ol>

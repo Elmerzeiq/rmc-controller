@@ -6,7 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <title>
         @yield('title', 'Dashboard')
-        · RMC Control
+        · {{ config('app.name') }}
     </title>
     @include('layouts.assets')
 </head>
@@ -128,7 +128,7 @@
         </nav>
         <div class="sidebar-bottom">
             <span class="d-inline-block rounded-circle bg-success me-2" style="width: 6px; height: 6px"></span>
-            Raw Material Control System
+            Sistem Informasi Purchasing
         </div>
     </aside>
     <div class="main-shell">
@@ -144,8 +144,8 @@
                 </button>
 
                 <div>
-                    <div class="topbar-label">Manufacturing workspace</div>
-                    <div class="topbar-title">Raw material control</div>
+                    <div class="topbar-label">Sistem Informasi Purchasing</div>
+                    <div class="topbar-title">{{ config('app.name') }}</div>
                 </div>
             </div>
             <div class="d-flex align-items-center gap-3">
@@ -191,7 +191,7 @@
             @yield('content')
         </main>
         <footer class="app-footer">
-            <span>RMC Control · Material planning workspace</span>
+            <span>{{ config('app.name') }} · Sistem Informasi Purchasing</span>
             <span>Periode dinamis · Riwayat terjaga</span>
         </footer>
     </div>

@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "internal/rmc-control",
     "type": "project",
-    "description": "RMC Control - Raw Material Control System with versioned Excel imports and monthly planning.",
+    "description": "SIPusing - Sistem Informasi Purchasing with versioned Excel imports and monthly planning.",
     "keywords": [
         "laravel",
         "framework"

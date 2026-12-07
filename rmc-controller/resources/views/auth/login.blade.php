@@ -2,12 +2,18 @@
 @section('content')
     <div class="login-shell">
         <section class="login-story">
-            <div class="d-flex gap-3 align-items-center">
-                <span class="brand-symbol"><i class="bi bi-boxes"></i></span>
-                <strong>RMC Control</strong>
+            <div class="login-brand">
+                <img
+                    class="login-company-logo"
+                    src="{{ asset('assets/pt-sanoh.png') }}"
+                    alt="Logo PT Sanoh"
+                    width="1720"
+                    height="619"
+                />
+                <strong class="d-block mt-3">{{ config('app.name') }}</strong>
             </div>
             <div>
-                <div class="login-tag mb-3">RAW MATERIAL CONTROL SYSTEM</div>
+                <div class="login-tag mb-3">Sistem Informasi Purchasing</div>
                 <h1>
                     Perencanaan tepat.
                     <br />
@@ -39,7 +45,7 @@
                     <label class="form-check-label small" for="remember">Ingat saya</label>
                 </div>
                 <button class="btn btn-primary w-100" type="submit">
-                    Masuk ke RMC Control
+                    Masuk ke {{ config('app.name') }}
                     <i class="bi bi-arrow-right ms-auto"></i>
                 </button>
             </form>
