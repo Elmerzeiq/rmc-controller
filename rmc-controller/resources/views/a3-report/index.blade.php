@@ -314,7 +314,7 @@
                                             $dayStatus = $monthData['calendar'][$dateKey];
                                             $entry = $day['entries'][$type] ?? null;
                                             $value = $day[$type] ?? null;
-                                            $isEditable = $warehouseId !== null && $row !== null && $dayStatus['is_working'] && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true);
+                                            $isEditable = $warehouseId !== null && $row !== null && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true) && ($dayStatus['is_working'] || (in_array($type, ['schedule_receipt', 'actual_receipt'], true) && ! $dayStatus['is_holiday']));
                                             $isTransferEditable = $warehouseId !== null && $row !== null && $dayStatus['is_working'] && $type === 'transfer_out';
                                             $dailyStockClass = '';
                                             if ($type === 'actual_stock' && $day !== null && $day['actual_stock'] !== null && $line->minimum_stock !== null) {
@@ -404,7 +404,7 @@
                             <x-form.input name="reference" label="Referensi" maxlength="100" />
                             <label class="form-label mt-3" for="a3-notes">Keterangan</label>
                             <textarea class="form-control" name="notes" id="a3-notes" rows="2" maxlength="2000"></textarea>
-                            <div class="form-text">Jumlah nol dapat digunakan untuk mengosongkan nilai harian. Actual Receipt/Out divalidasi agar stok aktual tidak negatif.</div>
+                            <div class="form-text">Schedule Receipt dan Actual Receipt dapat diisi pada Sabtu/Minggu; hari tersebut tetap libur tanpa Plan Use. Actual Out hanya pada hari kerja. Jumlah nol dapat digunakan untuk mengosongkan nilai harian. Actual Receipt/Out divalidasi agar stok aktual tidak negatif.</div>
                         </div>
                         <div class="modal-footer">
                             <button class="btn btn-light" type="button" data-bs-dismiss="modal">Batal</button>

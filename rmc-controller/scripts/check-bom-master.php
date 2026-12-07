@@ -242,6 +242,12 @@ try {
             auth()->guard('web')->setUser($previousUser ?? $user->fresh());
         }
     };
+    if (in_array('--a3-receipts', $argv, true)) {
+        require __DIR__.'/checks/a3-schedule-receipt-import.php';
+        echo 'A3 weekend receipts: '.$checks." checks passed.\n";
+
+        return;
+    }
     if (in_array('--a3-stock-import', $argv, true)) {
         require __DIR__.'/checks/a3-stock-settings-import.php';
         echo 'A3 stock settings import: '.$checks." checks passed.\n";

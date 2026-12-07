@@ -12,7 +12,7 @@
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-3">
-                        <x-form.input name="date" label="Tanggal penerimaan" type="date" :value="old('date', $date)" required help="Pilih hari kerja yang bukan hari libur A3." />
+                        <x-form.input name="date" label="Tanggal penerimaan" type="date" :value="old('date', $date)" required help="Sabtu/Minggu diperbolehkan dan tetap dihitung libur. Hari libur tambahan A3 tidak dapat dipilih." />
                     </div>
                     <div class="col-md-3">
                         @if (auth()->user()->isWarehouseUser())

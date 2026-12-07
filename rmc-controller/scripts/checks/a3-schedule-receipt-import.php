@@ -11,6 +11,128 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
+
+if (in_array('--a3-receipts', $argv, true)) {
+    DB::beginTransaction();
+    try {
+        $master = app(\App\Services\BomMasterService::class);
+        app(\App\Services\BomManagementService::class)->save(completeBomFixture([
+            'part_no_fg_erp' => 'WEEKEND-FG', 'part_no_erp' => 'WEEKEND-MAT',
+            'part_no_old' => 'WEEKEND-OLD', 'source' => 'IMPORT',
+        ]), $master->revision());
+        app(\App\Services\SalesOrderManualService::class)->save(completeSoFixture([
+            'erp_no' => 'WEEKEND-FG', 'mode' => 'upsert', 'revision' => PlanningState::current()->revision,
+            'base_month' => '2038-12', 'end_month' => '2038-12',
+            'quantities' => ['2038-12-01' => 230],
+        ]), $master->revision());
+        $period = \App\Models\PlanningPeriod::whereDate('month', '2038-12-01')->firstOrFail();
+        $warehouse = \App\Models\Warehouse::firstOrCreate(['code' => 'UTAMA'], ['name' => 'Utama', 'is_active' => true]);
+        $a3 = app(A3ReportService::class);
+        $report = $a3->report($period, 'IMPORT', $warehouse->id)['report'];
+        $line = $report->lines()->firstOrFail();
+        $line->warehouseStocks()->where('warehouse_id', $warehouse->id)->update(['beginning_stock' => '100']);
+        $payload = fn ($type, $date, $quantity) => [
+            'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'warehouse' => $warehouse->id,
+            'source' => 'IMPORT', 'date' => $date, 'type' => $type, 'quantity' => $quantity,
+        ];
+        foreach (['2038-12-18', '2038-12-19'] as $date) {
+            foreach (['schedule_receipt' => '3', 'actual_receipt' => '5'] as $type => $quantity) {
+                $response = $http('POST', route('a3-report.daily-values', $report), $payload($type, $date, $quantity));
+                $check($response->getStatusCode() === 302
+                    && $line->dailyValues()->whereDate('date', $date)->where('type', $type)->value('quantity') === $quantity.'.000000',
+                    'HTTP manual receipt input succeeds on both Saturday and Sunday.');
+            }
+            $reject(fn () => $a3->saveDailyValue($report->fresh(), $payload('actual_out', $date, '1')),
+                'Actual Out still rejects Saturday and Sunday.');
+        }
+        $a3->saveDailyValue($report->fresh(), $payload('actual_receipt', '2038-12-18', '8'));
+        $data = $a3->report($period, 'IMPORT', $warehouse->id);
+        $row = $data['rows']->first();
+        $check($row['daily']['2038-12-18']['actual_stock'] === '108.000000'
+            && $row['daily']['2038-12-19']['actual_stock'] === '113.000000',
+            'Weekend receipts and edits update actual stock without duplicating the previous receipt.');
+        foreach (['2038-12-18', '2038-12-19'] as $date) {
+            $check(! $data['calendar'][$date]['is_working'] && $row['daily'][$date]['plan_use'] === '0.000000',
+                'Receipt dates remain holidays with zero Plan Use.');
+            $previous = CarbonImmutable::parse($date)->subDay()->format('Y-m-d');
+            $check(bcsub($row['daily'][$date]['simulated_stock'], $row['daily'][$previous]['simulated_stock'], 6) === '3.000000',
+                'Weekend Schedule Receipt increases simulated stock without weekend usage.');
+        }
+        $totalUse = array_reduce($row['daily'], fn ($sum, $day) => bcadd($sum, $day['plan_use'], 6), '0.000000');
+        $check($totalUse === '230.000000', 'Monthly Plan Use is preserved after opening weekend receipt input.');
+        foreach ([A3ScheduleReceiptImportService::class, \App\Services\A3ActualReceiptImportService::class] as $class) {
+            $service = app($class);
+            foreach (['2038-12-04', '2038-12-05'] as $date) {
+                $actual = $class === \App\Services\A3ActualReceiptImportService::class;
+                $file = $workbook(array_keys($class::HEADERS), [
+                    ['IMPORT', 'WEEKEND-MAT', 'PCS', $actual ? 11 : 7, ($actual ? 'AR-' : 'SR-').$date, null],
+                ]);
+                $batch = $service->preview($file, ['date' => $date, 'warehouse_id' => $warehouse->id]);
+                $check($batch->status === 'preview', 'Receipt imports accept both Saturday and Sunday.');
+                $service->commit($batch);
+                $check($batch->fresh()->status === 'committed', 'Weekend receipt imports commit successfully.');
+            }
+        }
+        $data = $a3->report($period, 'IMPORT', $warehouse->id);
+        $row = $data['rows']->first();
+        $check($row['totals']['actual_stock'] === '135.000000', 'Imported weekend Actual Receipt contributes to On Hand.');
+        $html = $http('GET', route('a3-report.index'), [
+            'date_from' => '2038-12-01', 'date_to' => '2038-12-31', 'warehouse' => $warehouse->id, 'source' => 'IMPORT',
+        ]);
+        $dom = new DOMDocument;
+        @$dom->loadHTML($html->getContent());
+        $xpath = new DOMXPath($dom);
+        $check($html->getStatusCode() === 200, 'A3 Report renders after weekend receipt input.');
+        foreach (['2038-12-18', '2038-12-19'] as $date) {
+            foreach (['schedule_receipt', 'actual_receipt'] as $type) {
+                $check($xpath->query('//td[contains(@class,"a3-day-holiday")]//button[@data-type="'.$type.'" and @data-date="'.$date.'"]')->length === 1,
+                    'Weekend receipt cells remain marked as holidays and expose the input action.');
+            }
+            $check($xpath->query('//button[@data-type="actual_out" and @data-date="'.$date.'"]')->length === 0,
+                'Weekend Actual Out cells stay read-only.');
+        }
+
+        $previousTestNow = CarbonImmutable::getTestNow();
+        try {
+            CarbonImmutable::setTestNow('2038-12-18 12:00:00');
+            $dashboard = app(\App\Services\A3DashboardService::class)->rows($data['rows'])->first();
+            $check($dashboard['on_hand'] === '130.000000',
+                'Dashboard On Hand includes Actual Receipt recorded on Saturday.');
+            $sunday = collect($dashboard['projection'])->firstWhere('date', '2038-12-19');
+            $check($sunday !== null && ! $sunday['working'] && bccomp($sunday['plan'], '0', 6) === 0,
+                'Dashboard generates zero weekend usage from its real calendar.');
+        } finally {
+            CarbonImmutable::setTestNow($previousTestNow);
+        }
+
+        $holiday = \App\Models\A3Holiday::create(['date' => '2038-12-21', 'name' => 'Test holiday', 'created_by' => $user->id]);
+        foreach (['schedule_receipt', 'actual_receipt'] as $type) {
+            $reject(fn () => $a3->saveDailyValue($report->fresh(), $payload($type, '2038-12-21', '1')),
+                'Additional A3 holidays retain their existing receipt restriction.');
+            $reject(fn () => $a3->saveDailyValue($report->fresh(), $payload($type, '2039-01-01', '1')),
+                'Receipt input still rejects dates outside the report month.');
+        }
+        foreach ([A3ScheduleReceiptImportService::class, \App\Services\A3ActualReceiptImportService::class] as $class) {
+            $file = $workbook(array_keys($class::HEADERS), [['IMPORT', 'WEEKEND-MAT', 'PCS', 1, 'HOLIDAY-TEST', null]]);
+            $reject(fn () => app($class)->preview($file, ['date' => '2038-12-21', 'warehouse_id' => $warehouse->id]),
+                'Receipt imports still reject explicitly configured A3 holidays.');
+        }
+        $projection = app(\App\Services\A3DashboardService::class)->project(['20'], '0', [
+            ['date' => '2038-12-25', 'working' => false, 'plan' => '0'],
+            ['date' => '2038-12-26', 'working' => false, 'plan' => '0'],
+            ['date' => '2038-12-27', 'working' => true, 'plan' => '10'],
+            ['date' => '2038-12-28', 'working' => true, 'plan' => '10'],
+        ]);
+        $check($projection['day_life'] === 2 && $projection['reached_on'] === '2038-12-28',
+            'Day Life excludes Saturday and Sunday even when weekend receipts are enabled.');
+
+        return;
+    } finally {
+        DB::rollBack();
+    }
+}
+
 DB::beginTransaction();
 try {
     auth()->guard('web')->setUser($user->fresh());
@@ -109,8 +231,9 @@ try {
     $check($ambiguous->status === 'invalid' &&
         str_contains(implode(' ', $ambiguous->rows()->first()->errors), 'lebih dari satu SOURCE'),
         'An ERP/UNIT shared by both SOURCE values requires an explicit row override.');
-    $reject(fn () => $service->preview($file, ['date' => '2038-12-18']),
-        'A weekend date cannot be selected for Schedule Receipt import.');
+    $weekendPreview = $service->preview($file, ['date' => '2038-12-18']);
+    $check($weekendPreview->status === 'preview',
+        'Schedule Receipt import accepts a weekend without changing workdays.');
     $missingUnit = $service->preview($workbook(
         ['SOURCE', 'PART NO ERP', 'QTY SCHEDULE RECEIPT'],
         [['IMPORT', '000-CI-MAT', 1]],

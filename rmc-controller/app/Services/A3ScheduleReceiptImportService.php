@@ -9,7 +9,6 @@ use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Warehouse;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -92,8 +91,8 @@ class A3ScheduleReceiptImportService
                     'date' => 'Buka A3 Report untuk bulan ini terlebih dahulu agar material aktif tersedia.',
                 ]);
             }
-            if (CarbonImmutable::parse($date)->isWeekend() || A3Holiday::whereDate('date', $date)->exists()) {
-                throw ValidationException::withMessages(['date' => 'Pilih tanggal kerja yang bukan hari libur A3.']);
+            if (A3Holiday::whereDate('date', $date)->exists()) {
+                throw ValidationException::withMessages(['date' => 'Pilih tanggal yang bukan hari libur tambahan A3. Sabtu dan Minggu diperbolehkan.']);
             }
             $snapshot = $this->state();
             $materials = $this->calculations->materialOptions(null)->keyBy('material_key');
@@ -326,7 +325,6 @@ class A3ScheduleReceiptImportService
                 if (! $materials->has($entry['material_key']) || ! $line ||
                     (int) $line->id !== (int) $entry['line_id'] ||
                     $entry['date'] !== $date ||
-                    CarbonImmutable::parse($date)->isWeekend() ||
                     A3Holiday::whereDate('date', $date)->exists()) {
                     throw ValidationException::withMessages([
                         'import' => 'Material atau kalender berubah sejak preview dibuat. Upload ulang untuk preview terbaru.',

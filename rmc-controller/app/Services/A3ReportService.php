@@ -330,6 +330,7 @@ class A3ReportService
             }
             $days[$key] = [
                 'is_working' => $isWorking,
+                'is_holiday' => $holiday !== null,
                 'name' => $holiday?->name ?? ($date->isWeekend() ? 'Akhir pekan' : null),
             ];
         }
@@ -624,9 +625,15 @@ class A3ReportService
             $warehouse = $this->assertWarehouseAccess((int) $warehouseId);
             $stock = $line->warehouseStocks()->where('warehouse_id', $warehouse->id)->firstOrFail();
             $date = CarbonImmutable::parse($data['date']);
-            if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
+            $isReceipt = in_array($data['type'], ['schedule_receipt', 'actual_receipt'], true);
+            $isAllowedDate = $isReceipt
+                ? ! A3Holiday::whereDate('date', $date->format('Y-m-d'))->exists()
+                : $this->isWorkingDate($date);
+            if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $isAllowedDate) {
                 throw ValidationException::withMessages([
-                    'date' => 'Pilih hari kerja dalam bulan laporan.',
+                    'date' => $isReceipt
+                        ? 'Pilih tanggal dalam bulan laporan yang bukan hari libur tambahan A3. Sabtu dan Minggu diperbolehkan.'
+                        : 'Pilih hari kerja dalam bulan laporan.',
                 ]);
             }
             $stockBefore = $stock->actualStockAt($date->format('Y-m-d'));
