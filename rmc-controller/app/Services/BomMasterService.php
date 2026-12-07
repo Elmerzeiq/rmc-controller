@@ -120,7 +120,7 @@ class BomMasterService
         $validator = app(ImportValidationService::class);
         foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
             $fields[$field] = $field === 'ukuran_material'
-                ? $validator->integer($data[$field] ?? null, $label, $errors, false)
+                ? $validator->integer($data[$field] ?? null, $label, $errors, true)
                 : ($field === 'use'
                     ? $validator->bomUse($data[$field] ?? null, $label, $errors)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)

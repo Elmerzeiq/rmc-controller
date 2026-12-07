@@ -122,7 +122,7 @@
                         maxlength="13"
                         data-integer-group="10"
                         :value="$bom->ukuran_material"
-                        help="Bilangan bulat positif dengan pemisah ribuan otomatis; digunakan untuk perhitungan forecast." required />
+                        help="Opsional. Jika diisi, gunakan bilangan bulat positif. Ukuran kosong mengikuti PART NO OLD yang sama jika tersedia; jika tetap kosong, forecast tanpa pembagian ukuran." />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input

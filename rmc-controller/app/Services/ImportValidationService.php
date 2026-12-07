@@ -85,7 +85,7 @@ class ImportValidationService
         int $minimum = 1,
         int $maximum = 4294967295,
     ): ?int {
-        if ($optional && ($value === null || $value === '')) {
+        if ($optional && ($value === null || (is_string($value) && trim($value) === ''))) {
             return null;
         }
         if (is_string($value) && preg_match('/^\\d{1,3}(?:\\.\\d{3})+$/D', trim($value))) {

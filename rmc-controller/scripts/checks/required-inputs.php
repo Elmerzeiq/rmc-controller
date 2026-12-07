@@ -34,7 +34,7 @@ use Illuminate\Support\Facades\DB;
         };
         $token = fn ($response) => $dom($response)->query('//input[@name="token"]')->item(0)?->getAttribute('value');
         $bom = completeBomFixture([
-            'part_no_fg_erp' => 'REQUIRED-FG', 'part_no_erp' => 'REQUIRED-MAT',
+            'part_no_fg_erp' => 'REQUIRED-FG', 'part_no_erp' => 'REQUIRED-MAT', 'part_no_old' => 'REQUIRED-OLD',
             'div' => 'REQUIRED DIV', 'customer' => 'REQUIRED CUSTOMER',
             'supplier_raw' => 'REQUIRED SUPPLIER', 'category' => 'REQUIRED CATEGORY',
             'use' => 0, 'price' => 0, 'snp' => 0, 'rasio_ng' => 0,
@@ -48,6 +48,35 @@ use Illuminate\Support\Facades\DB;
         $bomCount = BomMaster::count();
         $categoryCount = Category::count();
         foreach ($bomColumns as $label => $field) {
+            if ($field === 'ukuran_material') {
+                $check($create->getStatusCode() === 200
+                    && $dom($create)->query('//form[@action="'.route('bom.preview').'"]//*[@name="'.$field.'" and not(@required)]')->length === 1,
+                    'The BOM form permits an empty material size.');
+                $missing = $bom;
+                unset($missing[$field]);
+                foreach ([$missing, [...$bom, $field => null], [...$bom, $field => '   ']] as $optional) {
+                    $response = $http('POST', route('bom.preview'), $optional);
+                    $check($response->getStatusCode() === 200 && $master->values($optional)[$field] === null,
+                        'Missing, null and whitespace material sizes are accepted by HTTP and service validation.');
+                }
+                foreach ([null, '   '] as $emptySize) {
+                    $batch = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [$bomRow([...$bom, $field => $emptySize])]));
+                    $check($batch->status === 'preview' && $batch->rows()->firstOrFail()->normalized_values[$field] === null,
+                        'BOM import accepts blank material size as NULL.');
+                }
+                foreach ([0, -1, '1.5', 'invalid', 4294967296] as $badSize) {
+                    $invalid = [...$bom, $field => $badSize];
+                    $response = $http('POST', route('bom.preview'), $invalid);
+                    $check($response->getStatusCode() === 422, 'Optional material size still rejects invalid nonempty HTTP values.');
+                    $reject(fn () => $master->values($invalid), 'Optional material size still validates nonempty service values.');
+                    $batch = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [$bomRow($invalid)]));
+                    $check($batch->status === 'invalid', 'Optional material size still rejects invalid nonempty import values.');
+                }
+                $headers = array_keys(array_filter($bomColumns, fn ($value) => $value !== $field));
+                $check($mapper->map($headers, 'BOM', [])['errors'] !== [], 'The optional material size still has a required workbook header.');
+
+                continue;
+            }
             $check($create->getStatusCode() === 200
                 && $dom($create)->query('//form[@action="'.route('bom.preview').'"]//*[@name="'.$field.'" and @required]')->length === 1,
                 'The BOM form requires '.$label.'.');
@@ -74,8 +103,9 @@ use Illuminate\Support\Facades\DB;
             'Saving complete BOM preserves zero values.');
         $edit = $http('GET', route('bom.edit', $item));
         foreach ($bomColumns as $label => $field) {
-            $check($edit->getStatusCode() === 200 && $dom($edit)->query('//*[@name="'.$field.'" and @required]')->length === 1,
-                'The BOM edit form also requires '.$label.'.');
+            $required = $field === 'ukuran_material' ? 'not(@required)' : '@required';
+            $check($edit->getStatusCode() === 200 && $dom($edit)->query('//*[@name="'.$field.'" and '.$required.']')->length === 1,
+                'The BOM edit form uses the correct required rule for '.$label.'.');
         }
         $legacy = $item->replicate();
         $legacy->fill([
@@ -99,6 +129,31 @@ use Illuminate\Support\Facades\DB;
         $snapshot = BomMaster::count();
         $reject(fn () => $imports->commit($tamperedBom), 'BOM commit revalidates required fields from stored previews.');
         $check(BomMaster::count() === $snapshot, 'A rejected BOM commit leaves all BOM versions untouched.');
+
+        $optionalBom = [...$bom, 'part_no_erp' => 'OPTIONAL-SIZE-MAT', 'part_no_old' => 'OPTIONAL-SIZE-OLD',
+            'ukuran_material' => null, 'use' => 2, 'rasio_ng' => '1.1'];
+        $optionalPreview = $http('POST', route('bom.preview'), $optionalBom);
+        $check($optionalPreview->getStatusCode() === 200, 'A BOM with no material size previews successfully.');
+        $optionalSaved = $http('POST', route('bom.commit'), ['token' => $token($optionalPreview), 'confirmed' => 1]);
+        $optionalItem = BomMaster::currentMaster()->where('part_no_erp', 'OPTIONAL-SIZE-MAT')->firstOrFail();
+        $check($optionalSaved->getStatusCode() === 302 && $optionalItem->ukuran_material === null,
+            'Manual commit stores an empty material size as NULL.');
+        $manager = app(\App\Services\BomManagementService::class);
+        $manager->save([...$optionalBom, 'bom_id' => $optionalItem->id, 'ukuran_material' => 5], $master->revision());
+        $cleared = $manager->save([...$optionalBom, 'bom_id' => $optionalItem->id], $master->revision());
+        $check($cleared->ukuran_material === null, 'Editing can clear a material size when no matching size donor exists.');
+        $optionalImport = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [
+            $bomRow([...$optionalBom, 'part_no_erp' => 'OPTIONAL-IMPORT-MAT', 'part_no_old' => 'OPTIONAL-IMPORT-OLD']),
+        ]));
+        $check($optionalImport->status === 'preview', 'An import with optional size previews successfully.');
+        $imports->commit($optionalImport);
+        $check(BomMaster::currentMaster()->where('part_no_erp', 'OPTIONAL-IMPORT-MAT')->firstOrFail()->ukuran_material === null,
+            'Import commit also stores an empty size as NULL.');
+        $conversion = app(\App\Services\BomConversionService::class);
+        $check($conversion->requirement('10', $cleared->use, $cleared->rasio_ng, $cleared->ukuran_material) === '22.000000'
+            && $conversion->requirement('10', '2', '1.1', 5) === '4.400000'
+            && $conversion->requirement('10', '2', '0', null) === '20.000000',
+            'Forecast skips only the size division when NULL and preserves USE and RASIO NG rules.');
 
         $so = completeSoFixture([
             'revision' => PlanningState::current()->revision, 'mode' => 'upsert',

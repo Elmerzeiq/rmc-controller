@@ -725,9 +725,10 @@ try {
             $reject(fn () => $manager->save($fields($blankPartA, ['bom_id' => $blankPartA->id, 'ukuran_material' => 123]), $master->revision()),
                 'A legacy BOM must fill PART NO OLD before a manual revision can be saved.');
             $donor = $seed('LOOKUP-DONOR', 'LOOKUP X 5500', 5500);
-            $reject(fn () => $manager->validate($fields($donor, ['part_no_fg_erp' => 'NEW-LOOKUP-FG',
-                'part_no_erp' => 'NEW-LOOKUP-MAT', 'ukuran_material' => null])),
-                'New manual input requires an explicit material size even when a legacy donor exists.');
+            $lookup = $manager->validate($fields($donor, ['part_no_fg_erp' => 'NEW-LOOKUP-FG',
+                'part_no_erp' => 'NEW-LOOKUP-MAT', 'ukuran_material' => null]));
+            $check($lookup['fields']['ukuran_material'] === 5500,
+                'Optional material size preserves the existing lookup from a matching PART NO OLD.');
 
             $outside = $seed('OUTSIDE-IMPORT', 'IMPORT X 4800');
             $template = $fields($outside, ['ukuran_material' => 4800]);
@@ -745,15 +746,17 @@ try {
             $importException = BomMaster::currentMaster()->where('part_no_erp', 'IMPORT-MAT-1')->firstOrFail();
             $manager->save($fields($importException, ['bom_id' => $importException->id, 'ukuran_material' => 4700]), $master->revision());
             $reimport = $imports->preview('BOM', [], $file([[...$importRows[0], 'ukuran_material' => null]]));
-            $check($reimport->status === 'invalid', 'Reimporting a blank material size is rejected.');
-            $reject(fn () => $imports->commit($reimport), 'An incomplete reimport cannot replace a saved exception.');
-            $check($current($importException)->ukuran_material === 4700, 'Rejected imports preserve the saved per-row material size.');
+            $check($reimport->status === 'preview'
+                && $reimport->rows()->firstOrFail()->normalized_values['ukuran_material'] === null,
+                'An optional imported size stays NULL when matching PART NO OLD sizes conflict.');
+            $imports->commit($reimport);
+            $check($importException->fresh()->ukuran_material === 4700, 'Optional size imports preserve an existing per-row exception.');
             $invalidBatch = $imports->preview('BOM', [], $file([
                 [...$template, 'part_no_erp' => 'INVALID-A', 'use' => '-1'],
-                [...$template, 'part_no_erp' => 'INVALID-B', 'ukuran_material' => null],
+                [...$template, 'part_no_erp' => 'INVALID-B', 'ukuran_material' => 0],
             ]));
             $check($invalidBatch->status === 'invalid' && $invalidBatch->failed_rows === 2,
-                'Negative USE and a missing material size are both rejected.');
+                'Negative USE and a zero material size are both rejected.');
             $reject(fn () => $imports->commit($invalidBatch), 'Invalid imports remain blocked.');
             $rollbackPeer = $seed('ROLLBACK-PEER', 'ROLLBACK X 4200');
             $rollbackBatch = $imports->preview('BOM', [], $file([

@@ -317,8 +317,8 @@ try {
     }
     $check($detailMaster->values([...$detailFields, 'ukuran_material' => '4294967295'])['ukuran_material'] === 4294967295,
         'Material size accepts the unsigned integer limit.');
-    $reject(fn () => $detailMaster->values([...$detailFields, 'ukuran_material' => null]),
-        'Material size cannot be empty.');
+    $check($detailMaster->values([...$detailFields, 'ukuran_material' => null])['ukuran_material'] === null,
+        'Optional material size accepts NULL.');
     $check($detailMaster->values(completeBomFixture([...$detailFields, 'specification' => str_repeat('S', 1000)]))['specification'] === str_repeat('S', 1000),
         'Specifications must support one thousand characters.');
     $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'specification' => str_repeat('S', 1001)])),
