@@ -170,7 +170,7 @@ try {
     $februaryLine = $february['rows']->first()['line'];
     $check($februaryLine->beginning_stock === '6.000000', 'Following month begins at the previous actual stock.');
     $check($februaryLine->address === '5' && $februaryLine->overuseTolerancePercent() === '5.00' &&
-        $februaryLine->minimum_stock === '4.000000' &&
+        $februaryLine->minimum_stock === null &&
         $februaryLine->maximum_stock === '20.000000', 'Material settings carry forward into a new monthly report.');
     $check((new A3ReportLine(['address' => 'OLD-RACK']))->overuseTolerancePercent() ===
         bcadd((string) config('rmc.a3_overuse_default_percent', 0), '0', 2),
@@ -719,6 +719,7 @@ try {
 
     CarbonImmutable::setTestNow('2027-01-05 12:00:00');
     try {
+        $check($http('GET', '/dashboard-a3')->getStatusCode() === 200, 'Viewer can access Dashboard A3 with existing A3 view permission.');
         $notifications = app(WorkspaceNotificationService::class);
         $notifications->syncPlanUseAlerts();
         $alertRows = DB::table('notifications')
@@ -769,6 +770,51 @@ try {
             $check($selectedWarehouseRow['daily']['2027-01-31']['actual_stock'] === $primaryStock &&
                 $selectedWarehouseRow['status'] === 'ok',
                 'STATUS uses total stock from all warehouses while daily stock remains warehouse-filtered.');
+            $dashboardRow = app(\App\Services\A3DashboardService::class)->rows(
+                collect([['line' => $line]]), $warehouse->id,
+            )->first();
+            $expectedTotal = $line->fresh()->actualStockAt('2027-01-05');
+            $check($dashboardRow['on_hand'] === $expectedTotal && $dashboardRow['warehouses']->count() === 1,
+                'Dashboard reads actual total across warehouses while limiting warehouse details to the assigned warehouse.');
+            $check($http('GET', '/a3-report?period='.$jan->id)->getStatusCode() === 200,
+                'Dashboard renders successfully with current-month data and multiple warehouses.');
+            $dashboardPage = $http('GET', '/dashboard-a3?source=IMPORT&q=MAT-1');
+            $check($dashboardPage->getStatusCode() === 200 &&
+                $dashboardPage->original->name() === 'a3-report.dashboard' &&
+                $dashboardPage->original->getData()['dashboardRows']->count() === 1 &&
+                str_contains($dashboardPage->getContent(), '<h1 class="h4 mb-0">Dashboard A3</h1>'),
+                'Dashboard A3 has its own route and full view with current material filters.');
+            $options = $dashboardPage->original->getData()['columnOptions'];
+            $check(count($options) === 8 &&
+                str_contains($dashboardPage->getContent(), 'data-column-server'),
+                'Dashboard exposes the shared server filters for all eight columns.');
+            foreach ($options as $column) {
+                $value = (string) $column['options'][0]['value'];
+                $filteredPage = $http('GET', '/dashboard-a3', [
+                    'q' => 'MAT-1', 'filters' => json_encode([$column['field'] => [$value]]),
+                ]);
+                $check($filteredPage->getStatusCode() === 200 &&
+                    $filteredPage->original->getData()['materials']->total() === 1 &&
+                    $filteredPage->original->getData()['columnFilters'][$column['field']] === [$value],
+                    'Dashboard filters and retains selection for '.$column['field']);
+            }
+            $excluded = $http('GET', '/dashboard-a3', [
+                'filters' => json_encode(['source' => ['NONMATCHING-SOURCE']]),
+            ]);
+            $check($excluded->getStatusCode() === 200 &&
+                $excluded->original->getData()['materials']->total() === 0,
+                'Dashboard column filtering excludes unmatched rows before pagination.');
+            $check($http('GET', '/dashboard-a3', [
+                'filters' => json_encode(['unknown_column' => ['x']]),
+            ])->getStatusCode() === 422, 'Dashboard rejects unsupported filter columns.');
+            $reportPage = $http('GET', '/a3-report?period='.$jan->id);
+            $check($reportPage->getStatusCode() === 200 &&
+                ! str_contains($reportPage->getContent(), 'Gudang dan proyeksi'),
+                'A3 Report no longer embeds the dashboard.');
+            $emptyDashboard = $http('GET', '/dashboard-a3?q=NO-MATCH-DASHBOARD');
+            $check($emptyDashboard->getStatusCode() === 200 &&
+                $emptyDashboard->original->getData()['materials']->total() === 0,
+                'Dashboard handles filters with no matching material.');
         } finally {
             DB::rollBack();
             auth()->guard('web')->setUser($viewer->fresh());
@@ -777,6 +823,42 @@ try {
         CarbonImmutable::setTestNow();
     }
 
+    $dashboard = app(\App\Services\A3DashboardService::class);
+    $day = fn ($date, $receipt, $plan, $min = '10', $working = true) =>
+        ['date' => $date, 'receipt' => $receipt, 'plan' => $plan, 'minimum' => $min, 'working' => $working];
+    $projection = $dashboard->project(['20', '30'], '10', [
+        $day('2027-01-29', '1000', '20'),
+        $day('2027-01-30', '0', '0', null, false),
+        $day('2027-02-01', '2000', '30', null),
+    ]);
+    $check($projection['on_hand'] === '50.000000' &&
+        $projection['projection'][0]['stock'] === '30.000000' &&
+        $projection['day_life'] === 2 && $projection['reached_on'] === '2027-02-01',
+        'Day Life sums warehouses and subtracts only Plan Use across months, excluding weekends and receipts.');
+    $check($dashboard->project(['4', '6'], '10', [$day('2027-01-29', '0', '5')])['day_life'] === null,
+        'Reaching MIN alone does not exhaust stock or set Day Life to zero.');
+    $belowMin = $dashboard->project(['4', '5'], '10', [$day('2027-01-29', '0', '10')]);
+    $check($belowMin['status'] === 'Sudah mencapai MIN' && $belowMin['day_life'] === 1,
+        'MIN status remains separate from Day Life, including depletion below zero.');
+    $check($dashboard->project(['0', '0'], null, [])['day_life'] === 0,
+        'Zero total On Hand has Day Life zero even without MIN or Plan Use.');
+    $check($dashboard->project(['100', null], '10', [])['on_hand'] === null &&
+        $dashboard->project([], '10', [])['day_life'] === null,
+        'Incomplete warehouse beginnings never produce a global stock or Day Life.');
+    $missingMin = $dashboard->project(['100'], null, [
+        $day('2027-02-01', '0', '10', null), $day('2027-03-01', '0', '90', null),
+    ]);
+    $check($missingMin['status'] === 'MIN belum diatur' && $missingMin['day_life'] === 2,
+        'Missing current and future MIN do not block Day Life.');
+    $check($dashboard->project(['100'], '10', [$day('2027-01-29', '0', null)])['day_life'] === null &&
+        str_contains($dashboard->project(['100'], '10', [])['limitation'], 'Tidak ada proyeksi'),
+        'Missing Plan Use and absent projections do not imply unlimited Day Life.');
+    $check($dashboard->project(['100'], '10', [$day('2027-01-29', '0', '0')])['day_life'] === null &&
+        str_contains($dashboard->project(['100'], '10', [$day('2027-01-29', '0', '1')])['limitation'], 'Stok belum habis'),
+        'Zero use and a finite horizon are reported without inventing Day Life.');
+    $check($dashboard->project(['10'], null, [
+        $day('2027-01-29', '999', '10'), $day('2027-02-01', '0', null),
+    ])['day_life'] === 1, 'Missing use after depletion does not invalidate an already determined Day Life.');
     echo 'Passed '.$checks." isolated A3 report checks.\n";
 } finally {
     auth()->guard('web')->forgetUser();

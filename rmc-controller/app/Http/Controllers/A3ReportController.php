@@ -131,10 +131,63 @@ class A3ReportController extends Controller
             ],
         ])->all();
 
+
+
         return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId'));
     }
 
 
+    public function dashboard(Request $request, \App\Services\A3DashboardService $dashboard,
+        \App\Services\ImportCalculationService $calculations)
+    {
+        $request->validate([
+            'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $warehouseId = $request->user()->warehouseScopeId();
+        abort_if($request->user()->isWarehouseUser() && $warehouseId === null, 403,
+            'Akun Warehouse belum memiliki gudang.');
+        $source = $request->input('source', 'IMPORT');
+        $search = trim((string) $request->input('q', ''));
+        $today = CarbonImmutable::today();
+        $period = PlanningPeriod::whereDate('month', $today->startOfMonth()->format('Y-m-d'))->first();
+        $sourceRows = $period ? $calculations->rows($period, null, null, $source) : collect();
+        $keys = $sourceRows->pluck('material_key');
+        $sourceByMaterial = $sourceRows->pluck('source', 'material_key');
+        $perPage = $this->tablePageSize($request);
+        $lines = \App\Models\A3ReportLine::query()
+            ->whereIn('material_key', $keys)
+            ->whereHas('report', fn ($query) => $query->whereDate('month', $today->startOfMonth()->format('Y-m-d')))
+            ->when($search !== '', fn ($query) => $query->where('part_no_erp', 'like', '%'.$search.'%'))
+            ->orderBy('part_no_erp')->orderBy('unit')->orderBy('id')->get();
+        $allRows = $dashboard->rows(
+            $lines->map(fn ($line) => ['line' => $line]),
+            $request->user()->isWarehouseUser() ? $warehouseId : null,
+        );
+        $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
+            $this->filterTableColumns($request, $allRows, [
+                'part_no_erp' => fn ($row) => $row['line']->part_no_erp,
+                'part_name' => fn ($row) => $row['line']->part_name,
+                'unit' => fn ($row) => $row['line']->unit,
+                'source' => fn ($row) => $sourceByMaterial->get($row['line']->material_key),
+                'on_hand' => fn ($row) => $row['on_hand'] === null ? '' : $format($row['on_hand']),
+                'minimum' => fn ($row) => $row['minimum'] === null ? '' : $format($row['minimum']),
+                'status' => fn ($row) => $row['status'],
+                'day_life' => fn ($row) => $row['day_life_display'] ?? '',
+            ], fn ($row, $index) => $index);
+        $filtered = $allRows->only($matchingKeys)->values();
+        $page = max(1, $request->integer('page', 1));
+        $dashboardRows = $filtered->forPage($page, $perPage)->values();
+        $materials = new LengthAwarePaginator(
+            $dashboardRows->pluck('line'), $filtered->count(), $perPage, $page,
+            ['path' => $request->url(), 'query' => $request->query()],
+        );
+
+        return view('a3-report.dashboard', compact('dashboardRows', 'materials', 'source', 'search', 'today',
+            'sourceByMaterial', 'columnFilters', 'columnOptions'));
+    }
     public function stockImport(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports)
     {
         return $this->stockImportPage($request, $kind, $imports, $reports);

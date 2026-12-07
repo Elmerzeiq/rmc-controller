@@ -200,7 +200,7 @@ try {
     $daily($report, $ciKey, $later, 'actual_receipt', '10');
     $nextReport = $a3->report($ciJan, null, $primary->id)['report'];
     $nextLine = $nextReport->lines()->where('material_key', $ciKey)->firstOrFail();
-    $check($nextLine->minimum_stock === '50.000000' && $stock($ciKey, $primary->id, $nextReport)->beginning_stock === '90.500000', 'New month inherits MIN and actual ending balance.');
+    $check($nextLine->minimum_stock === null && $stock($ciKey, $primary->id, $nextReport)->beginning_stock === '90.500000', 'New month requires manual MIN and inherits actual ending balance.');
     $nextDate = $ciJan->month->copy()->startOfMonth()->nextWeekday()->format('Y-m-d');
     $daily($nextReport, $ciKey, $nextDate, 'actual_out', '80');
     $beforeTransactions = \App\Models\A3DailyValue::orderBy('id')->get()->toArray();
@@ -219,7 +219,7 @@ try {
         'Carried Beginning cannot be imported or included in the template.');
     $minCorrection = $stockImports->preview('minimum', $workbook($headers('minimum'), [['IMPORT','000-CI-MAT','PCS',60]]), $base);
     $stockImports->commit('minimum', $minCorrection);
-    $check($nextLine->fresh()->minimum_stock === '50.000000', 'Changing MIN does not rewrite existing later-month settings.');
+    $check($nextLine->fresh()->minimum_stock === null, 'Changing MIN does not rewrite existing later-month settings.');
     foreach ([
         [['IMPORT','000-CI-MAT','PCS',-1]],
         [['IMPORT','000-CI-MAT','PCS','1.2345678']],

@@ -78,7 +78,7 @@ class A3ReportService
 
                     if ($previousLine) {
                         $line->address = $previousLine->address;
-                        $line->minimum_stock = $previousLine->minimum_stock;
+                        // MIN is entered manually for each month; never inherit it.
                         $line->maximum_stock = $previousLine->maximum_stock;
                     }
                     $line->beginning_stock = $previousLine ? $this->stockAtEnd($previousLine) : null;

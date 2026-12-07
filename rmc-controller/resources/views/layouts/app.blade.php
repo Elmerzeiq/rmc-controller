@@ -38,6 +38,7 @@
                         'Perencanaan',
                         [
                             ['calculation-import.index', 'import.view', 'globe2', 'Calculation Material'],
+                            ['dashboard-a3.index', 'a3.view', 'graph-up', 'Dashboard A3'],
                             ['a3-report.index', 'a3.view', 'table', 'A3 Report'],
                         ],
                     ],

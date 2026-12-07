@@ -24,7 +24,7 @@ Panduan lengkap: [Import Beginning dan MIN](a3-stock-settings-import.md).
 
 ## Input dan perhitungan
 
-- `ADDRESS`, `MIN`, dan `MAX` disimpan per material dan bulan karena belum tersedia pada master BOM. Nilainya otomatis diteruskan ke bulan baru dan dapat diubah terpisah pada setiap bulan.
+- `ADDRESS`, `MIN`, dan `MAX` disimpan per material dan bulan karena belum tersedia pada master BOM. Address dan MAX diteruskan ke bulan baru. MIN wajib diisi manual setiap bulan dan tidak disalin dari bulan sebelumnya.
 - `BEGINNING` dikelola per gudang dan otomatis memakai On Hand gudang yang sama pada bulan sebelumnya. Laporan pertama atau gudang yang belum memiliki saldo bulan sebelumnya memerlukan Import Beginning; sistem tidak menganggap saldo gudang baru otomatis nol. Perubahan saldo aktual bulan sebelumnya merambat ke laporan bulan berikutnya.
 - Filter hanya memakai rentang tanggal; bulan laporan ditentukan otomatis dari tanggal awal. Rentang dapat melewati bulan berikutnya dan pergantian tahun, selama setiap bulan forecast dalam rentang tersedia. Seluruh tanggal disambung dalam satu tabel dengan header bulan. Setiap material tampil sekali dengan sembilan baris kontrol yang berlanjut antarbulan: Schedule Receipt, Actual Receipt, Transfer In, Outstanding Receipt, Plan Use, Actual Out, Transfer Out, Simulated Stock, dan On Hand Stock. Beginning Stock, pengaturan material, forecast, dan total tetap ditampilkan per bulan. Filter hanya membatasi tanggal yang terlihat; total bulanan dan pembagian Plan Use tetap memakai seluruh hari kerja bulan tersebut. Input harian, pengaturan material, dan hari libur otomatis diarahkan ke laporan bulan yang sesuai. Filter PART NO ERP berlaku pada seluruh bulan yang dipilih dan tetap terbawa setelah penyimpanan.
 - Kalender menampilkan semua tanggal. Hari kerja berwarna biru; akhir pekan dan hari libur custom berwarna merah dan tidak dapat diinput. Hari libur nasional dapat ditambahkan manual sebagai hari libur custom A3.
@@ -49,3 +49,11 @@ Penutupan dilakukan melalui **Calculation Material → Tutup bulan**, terpisah u
 Setelah penutupan, Beginning/pengaturan dan transaksi material yang terkait tidak dapat diubah. Pemeriksaan berlaku untuk input manual, import Actual Out, serta import Schedule Receipt, termasuk pemindahan invoice dari bulan tertutup ke bulan terbuka. Perubahan pada bulan sebelumnya yang akan memengaruhi saldo awal bulan tertutup juga ditolak. Kalender bersama terkunci jika salah satu SOURCE pada bulan tersebut masih ditutup. Membuka laporan A3 tidak menyegarkan field material yang sudah dilindungi penutupan.
 
 Untuk koreksi, buka kembali penutupan terbaru per SOURCE dari Calculation Material, isi alasan, koreksi transaksi melalui alur A3, lalu tutup ulang. Riwayat penutupan lama dipertahankan. Lihat [alur tutup bulan](calculation-import.md#tutup-bulan-dan-rekonsiliasi-stok).
+
+## Dashboard A3
+
+Menu **Perencanaan → Dashboard A3** pada halaman terpisah di /dashboard-a3 memakai On Hand aktual hari ini dari seluruh gudang, terpisah dari rentang tanggal tabel. Material bulan ini mengikuti filter SOURCE, PART NO ERP, dan halaman aktif. Dashboard membaca laporan yang sudah tersedia tanpa menyegarkan atau menyimpan data. Metrik global tetap total semua gudang.
+
+Day Life menghitung hari kerja mulai besok sampai total On Hand aktual habis (<= 0), hanya dengan mengurangi Plan Use harian. Schedule Receipt dan MIN tidak memengaruhi Day Life. Status MIN tetap terpisah dan memakai MIN bulan ini. MIN kosong tidak menghalangi Day Life. Stok nol memiliki Day Life 0; stok positif yang sudah di bawah MIN tetap dihitung sampai habis.
+
+Perhitungan melintasi bulan selama Plan Use tersedia, mengikuti akhir pekan dan hari libur A3. Jika stok belum habis dalam periode tersedia, Plan Use belum lengkap, atau tidak ada pemakaian, dashboard menampilkan alasan tanpa menganggap Day Life tak terbatas. Stok awal gudang yang belum lengkap tidak dianggap nol. Dashboard hanya menampilkan angka Day Life tanpa kolom rincian, dan tidak menambahkan notifikasi Near.

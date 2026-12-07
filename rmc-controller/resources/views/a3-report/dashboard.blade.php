@@ -1,0 +1,70 @@
+@extends('layouts.app')
+@section('title', 'Dashboard A3')
+@section('content')
+@php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h4 mb-0">Dashboard A3</h1>
+    <a href="{{ route('a3-report.index') }}" class="btn btn-outline-primary">A3 Report</a>
+</div>
+<p class="text-secondary">Saldo aktual per {{ $today->format('d/m/Y') }}.</p>
+<form method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
+    @if ($columnFilters)
+        <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+    @endif
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div>
+            <label for="dashboard-source" class="form-label">SOURCE</label>
+            <select id="dashboard-source" name="source" class="form-select">
+                <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
+                @foreach (['IMPORT', 'LOCAL'] as $value)
+                    <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
+            <label for="dashboard-search" class="form-label">PART NO ERP</label>
+            <input id="dashboard-search" name="q" value="{{ $search }}" maxlength="100" class="form-control" />
+        </div>
+        <x-pagination :records="$materials" controls />
+        <button class="btn btn-primary" type="submit">Tampilkan</button>
+    </div>
+</form>
+<div class="card mb-3">
+    <div class="card-header"><strong>Dashboard A3 · Total seluruh gudang</strong></div>
+    <div class="card-body">
+        <p class="small text-secondary">Day Life adalah jumlah hari kerja sampai total On Hand habis berdasarkan Plan Use mulai besok.
+            Hari kerja mengikuti kalender A3. Schedule Receipt dan MIN tidak memengaruhi Day Life.
+            Status MIN tetap membandingkan total On Hand dengan MIN bulan ini.</p>
+        <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" data-column-filter-field="day_life">Day Life</th></tr></thead>
+                <tbody>
+                @forelse ($dashboardRows as $item)
+                    <tr>
+                        <td>{{ $item['line']->part_no_erp }}</td>
+                        <td>{{ $item['line']->part_name ?? '—' }}</td>
+                        <td>{{ $item['line']->unit ?? '—' }}</td>
+                        <td>{{ $sourceByMaterial->get($item['line']->material_key) }}</td>
+                        <td>{{ $format($item['on_hand']) }}</td>
+                        <td>{{ $format($item['minimum']) }}</td>
+                        <td>
+                            {{ $item['status'] }}
+                            @if ($item['day_life_display'] === null && $item['limitation'])
+                                <div class="small text-secondary">{{ $item['limitation'] }}</div>
+                            @endif
+                        </td>
+                        <td class="text-nowrap">{{ $item['day_life_display'] ?? '—' }}</td>
+
+                    </tr>
+                @empty
+                    <tr><td colspan="8">Tidak ada material A3 bulan ini yang sesuai filter. Pastikan laporan A3 bulan ini sudah tersedia.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+        </x-table-column-filters>
+    </div>
+</div>
+<x-pagination :records="$materials" />
+@endsection
