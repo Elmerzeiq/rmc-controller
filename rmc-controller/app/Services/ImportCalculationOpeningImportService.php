@@ -262,6 +262,7 @@ class ImportCalculationOpeningImportService
             }
             $materials = $this->calculations->rows(PlanningPeriod::findOrFail($batch->summary['period']), null, null, $batch->summary['source'])->keyBy('material_key');
             $changed = 0;
+            $changedMaterials = [];
             foreach ($entries as $entry) {
                 $material = $materials->get($entry['material_key']);
                 if (! $material || ! $material['opening_editable'] || ! $entry['stocks']) {
@@ -281,11 +282,15 @@ class ImportCalculationOpeningImportService
                         'opening_stock' => $stock, 'revision' => $input->revision + 1])->save();
                     $this->audit->record('calculation.import.input', $input, $before, $input->fresh()->toArray());
                     $changed++;
+                    $changedMaterials[$entry['material_key']] = true;
                 }
             }
-            $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
-                ->whereIn('material_key', $entries->pluck('material_key'))->values();
-            $this->calculations->refreshPlans($planMaterials, $batch->base_month->format('Y-m-d'));
+            // Preserve saved plans for materials whose opening stock has not changed.
+            if ($changedMaterials) {
+                $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
+                    ->whereIn('material_key', array_keys($changedMaterials))->values();
+                $this->calculations->refreshPlans($planMaterials, $batch->base_month->format('Y-m-d'));
+            }
             $batch->update(['status' => 'committed', 'committed_at' => now(),
                 'summary' => [...$batch->summary, 'changed_cells' => $changed]]);
             $this->audit->record('calculation.opening_import.commit', $batch, null, ['changed_cells' => $changed]);
