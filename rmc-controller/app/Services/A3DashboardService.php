@@ -17,12 +17,19 @@ class A3DashboardService
         $today = CarbonImmutable::today();
         $lines = A3ReportLine::with(['report', 'warehouseStocks.warehouse', 'dailyValues', 'transfers'])
             ->whereIn('material_key', $materials->pluck('line.material_key'))
-            ->whereHas('report', fn ($q) => $q->where('month', '>=', $today->startOfMonth()->format('Y-m-d')))
+            ->whereHas('report', fn ($q) => $q->whereDate('month', $today->startOfMonth()->format('Y-m-d')))
             ->get()->groupBy('material_key');
         $warehouseIds = Warehouse::where('is_active', true)->pluck('id');
         $holidays = A3Holiday::pluck('date')->map(fn ($date) => CarbonImmutable::parse($date)->format('Y-m-d'))->all();
 
-        return $materials->map(function ($material) use ($today, $lines, $warehouseIds, $holidays, $detailWarehouseId) {
+        $workingDays = 0;
+        for ($date = $today->startOfMonth(); $date <= $today->endOfMonth(); $date = $date->addDay()) {
+            if (! $date->isWeekend() && ! in_array($date->format('Y-m-d'), $holidays, true)) {
+                $workingDays++;
+            }
+        }
+
+        return $materials->map(function ($material) use ($today, $lines, $warehouseIds, $workingDays, $detailWarehouseId) {
             $monthly = ($lines->get($material['line']->material_key) ?? collect())
                 ->keyBy(fn ($line) => $line->report->month->format('Y-m'));
             $current = $monthly->get($today->format('Y-m'));
@@ -34,36 +41,14 @@ class A3DashboardService
                     $stocks[$id] = $stock?->actualStockAt($today->format('Y-m-d'));
                 }
             }
-            $daily = [];
-            $end = $monthly->keys()->sort()->last();
-            if ($end) {
-                $end = CarbonImmutable::parse($end.'-01')->endOfMonth();
-                for ($date = $today->addDay(); $date <= $end; $date = $date->addDay()) {
-                    $key = $date->format('Y-m-d');
-                    $line = $monthly->get($date->format('Y-m'));
-                    $working = ! $date->isWeekend() && ! in_array($key, $holidays, true);
-                    $daily[] = [
-                        'date' => $key, 'working' => $working,
-                        'plan' => $line === null || $line->forecast_usage === null ? null
-                            : ($working ? $this->reports->planUseForDate($line->forecast_usage, $key) : '0'),
-                    ];
-                }
-            }
-            $result = $this->project($stocks, $current?->minimum_stock, $daily);
+            $result = $this->dayLife($stocks, $current?->minimum_stock, $current?->forecast_usage, $workingDays);
             $details = $current?->warehouseStocks
                 ->filter(fn ($stock) => $detailWarehouseId === null || (int) $stock->warehouse_id === $detailWarehouseId)
                 ->map(fn ($stock) => ['name' => $stock->warehouse?->name ?? 'Gudang',
                     'stock' => $stocks[$stock->warehouse_id] ?? null]) ?? collect();
 
-            $monthEnd = $today->endOfMonth()->format('Y-m-d');
-            $sufficientThisMonth = $current?->forecast_usage !== null &&
-                bccomp($current->forecast_usage, '0', 6) > 0 &&
-                $result['on_hand'] !== null && bccomp($result['on_hand'], '0', 6) > 0 &&
-                ($today->format('Y-m-d') === $monthEnd || collect($result['projection'])->contains(
-                    fn ($day) => $day['date'] === $monthEnd && bccomp($day['stock'], '0', 6) > 0,
-                ));
-            $dayLifeDisplay = $result['day_life'] !== null ? $result['day_life'].' hari'
-                : ($sufficientThisMonth ? 'Cukup untuk bulan ini' : null);
+            $dayLifeDisplay = $result['day_life'] !== null
+                ? ImportCalculationFormula::formatTwoDecimals((string) $result['day_life']).' hari kerja' : null;
 
             return $result + ['day_life_display' => $dayLifeDisplay,
                 'line' => $material['line'], 'warehouses' => $details,
@@ -71,6 +56,27 @@ class A3DashboardService
         });
     }
 
+    /** Coverage at the current month's average usage, extending beyond month end. */
+    public function dayLife(array $stocks, ?string $minimum, ?string $forecast, int $workingDays): array
+    {
+        $result = $this->project($stocks, $minimum, []);
+        $result['limitation'] = null;
+        if ($result['on_hand'] === null || $result['day_life'] === 0) {
+            return $result;
+        }
+        if ($forecast === null) {
+            $result['limitation'] = 'Plan Use bulan berjalan belum tersedia';
+        } elseif (bccomp($forecast, '0', 6) <= 0) {
+            $result['limitation'] = 'Tidak ada pemakaian bulan berjalan';
+        } elseif ($workingDays <= 0) {
+            $result['limitation'] = 'Hari kerja bulan berjalan belum tersedia';
+        } else {
+            // Multiply before dividing to avoid rounding the daily average first.
+            $result['day_life'] = bcdiv(bcmul($result['on_hand'], (string) $workingDays, 6), $forecast, 6);
+        }
+
+        return $result;
+    }
     /** Pure projection: actual stock is supplied per warehouse; only future Plan Use reduces stock; receipts and MIN do not affect Day Life. */
     public function project(array $stocks, ?string $minimum, array $daily): array
     {

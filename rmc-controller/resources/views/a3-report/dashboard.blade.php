@@ -32,9 +32,7 @@
 <div class="card mb-3">
     <div class="card-header"><strong>Dashboard A3 · Total seluruh gudang</strong></div>
     <div class="card-body">
-        <p class="small text-secondary">Day Life adalah jumlah hari kerja sampai total On Hand habis berdasarkan Plan Use mulai besok.
-            Hari kerja mengikuti kalender A3. Schedule Receipt dan MIN tidak memengaruhi Day Life.
-            Status MIN tetap membandingkan total On Hand dengan MIN bulan ini.</p>
+        <p class="small text-secondary">Day Life = total On Hand ÷ rata-rata Plan Use per hari kerja bulan berjalan. Rata-rata Plan Use = forecast pemakaian bulan ini ÷ jumlah hari kerja kalender A3. Estimasi memakai laju yang sama meskipun melewati akhir bulan. Schedule Receipt dan MIN tidak memengaruhi Day Life. Status MIN membandingkan total On Hand dengan MIN bulan ini.</p>
         <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
         <div class="table-responsive">
             <table class="table table-sm align-middle">
