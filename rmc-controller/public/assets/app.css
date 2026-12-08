@@ -891,12 +891,7 @@ fieldset:disabled .upload-zone {
     color: var(--ci-month);
 }
 .ci-table-scroll .table .ci-month-start { border-left: 3px solid #fff; }
-.ci-table-scroll /* White separators between table columns, including grouped headers. */
-.table > :not(caption) > tr > :is(th, td) {
-    border-right: 1px solid #fff;
-    border-left: 1px solid #fff;
-}
-.table td { height: 70px; padding: 12px 14px; border-bottom-color: #e6edf3; }
+.ci-table-scroll .table td { height: 70px; padding: 12px 14px; border-bottom-color: #e6edf3; }
 .ci-table-scroll .table tbody tr:nth-child(even) td { background: var(--rmc-row-bg); }
 .ci-table-scroll .table td.ci-month-cell { min-width: 110px; background: var(--ci-tint); }
 .ci-table-scroll .table tbody tr:nth-child(even) td.ci-month-cell { background: var(--ci-stripe); }
@@ -1027,12 +1022,15 @@ fieldset:disabled .upload-zone {
 }
 .a3-table {
     width: max-content;
-    min-width: 100%;
+    min-width: 0;
+    table-layout: auto;
     font-size: 0.69rem;
+    line-height: 1.35;
 }
 .a3-table th,
-.a3-table td { min-width: 82px; padding: 7px 8px; text-align: center; vertical-align: middle; }
+.a3-table td { min-width: 0; height: auto; padding: 4px 7px; text-align: center; vertical-align: middle; }
 .a3-table thead th {
+    padding: 6px 7px;
     position: sticky;
     top: 0;
     z-index: 3;
@@ -1042,7 +1040,7 @@ fieldset:disabled .upload-zone {
     white-space: nowrap;
 }
 .a3-table .a3-day-heading,
-.a3-table .a3-day-cell { min-width: 82px; text-align: center; }
+.a3-table .a3-day-cell { min-width: 44px; text-align: center; }
 
 /* Keep material identity, controls and the first monthly total beside the dates. */
 .a3-table.a3-freeze-ready [data-a3-freeze] {
@@ -1068,9 +1066,9 @@ fieldset:disabled .upload-zone {
 .a3-day-legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .a3-day-legend-working { background: #e4f2ff; border: 1px solid #9bc4e7; }
 .a3-day-legend-holiday { background: #fde9ea; border: 1px solid #e6a5a9; }
-.a3-static-cell { min-width: 100px; vertical-align: middle !important; background: #fff; }
-.a3-static-cell.wrap { min-width: 170px; max-width: 230px; white-space: pre-line; overflow-wrap: anywhere; }
-.a3-control-label { min-width: 140px; background: #f7f9fc; font-weight: 600; white-space: nowrap; }
+.a3-static-cell { min-width: 0; vertical-align: middle !important; background: #fff; }
+.a3-table .a3-static-cell.wrap { min-width: 0; max-width: 230px; white-space: pre-line; overflow-wrap: anywhere; }
+.a3-control-label { min-width: 0; background: #f7f9fc; font-weight: 600; white-space: nowrap; }
 .a3-day-cell { white-space: nowrap; }
 .a3-material-start th,
 .a3-material-start td { border-top-width: 2px; border-top-color: #b7c8d6; }
@@ -1087,9 +1085,9 @@ fieldset:disabled .upload-zone {
 .a3-value-button:hover,
 .a3-value-button:focus-visible { background: var(--rmc-primary-soft); outline: 1px solid #76a0da; }
 .a3-table .a3-status-cell {
-    width: 82px;
-    min-width: 82px;
-    max-width: 82px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
     padding-inline: 4px;
 }
 .a3-status-actions {
@@ -1099,8 +1097,8 @@ fieldset:disabled .upload-zone {
     gap: 4px;
 }
 .a3-status-actions .a3-stock-indicator {
-    max-width: 100%;
-    white-space: normal;
+    max-width: none;
+    white-space: nowrap;
 }
 .a3-stock-indicator { display: inline-block; padding: 4px 7px; border-radius: 6px; font-size: 0.62rem; font-weight: 700; }
 .a3-stock-low { color: #8d2932 !important; background: #fce4e5 !important; }
