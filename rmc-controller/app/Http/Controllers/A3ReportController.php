@@ -312,7 +312,7 @@ class A3ReportController extends Controller
             $transactionType === 'transfer' ? 'template-a3-transfer' : 'template-a3-barang-keluar',
             array_keys($headers),
             [],
-            textColumns: [0, 1, 2, 4, 5],
+            textColumns: [0, 1, 2],
         );
     }
 

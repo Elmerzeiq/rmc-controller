@@ -66,9 +66,9 @@
                             class="form-text"
                             data-a3-out-file-help
                             data-actual-out="Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR."
-                            data-transfer="Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER. REFERENSI dan KETERANGAN opsional."
+                            data-transfer="Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER."
                         >{{ $formTransactionType === 'transfer'
-                            ? 'Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER. REFERENSI dan KETERANGAN opsional.'
+                            ? 'Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER.'
                             : 'Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR.' }}</p>
                     </div>
                 </div>
@@ -140,10 +140,6 @@
                             <td class="numeric">{{ $format($row->differences['after'] ?? null) }}</td>
                             <td class="numeric">{{ $format($row->differences['stock_after'] ?? null) }}</td>
                             <td>
-                                @if ($batchTransactionType === 'transfer')
-                                @if ($values['reference'] ?? null)<small class="d-block">Ref: {{ $values['reference'] }}</small>@endif
-                                @if ($values['notes'] ?? null)<small class="d-block">{{ $values['notes'] }}</small>@endif
-                                @endif
                                 @forelse ($row->errors as $message)<div class="text-danger">{{ $message }}</div>@empty<span class="text-success">Valid</span>@endforelse</td>
                         </tr>
                     @endforeach

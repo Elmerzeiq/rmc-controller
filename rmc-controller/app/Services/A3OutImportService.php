@@ -28,7 +28,7 @@ class A3OutImportService
 
     public const TRANSFER_HEADERS = [
         'SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit',
-        'QTY TRANSFER' => 'quantity', 'REFERENSI' => 'reference', 'KETERANGAN' => 'notes',
+        'QTY TRANSFER' => 'quantity',
     ];
 
     public function __construct(
