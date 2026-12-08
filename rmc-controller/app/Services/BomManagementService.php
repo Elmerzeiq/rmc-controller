@@ -42,6 +42,9 @@ class BomManagementService
         return app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($data, $revision) {
                 $this->master->assertRevision($revision);
+                $notifications = app(WorkspaceNotificationService::class);
+                $bomBefore = $notifications->bomSnapshot();
+                $missingBefore = $notifications->missingBomSnapshot();
                 $ctx = $this->validate($data);
                 $old = $ctx['old'];
                 $fields = $ctx['fields'];
@@ -92,6 +95,7 @@ class BomManagementService
                 ]);
                 $this->master->saveMaterialSizeUpdates($batch, $ctx['materialSizeUpdates']);
                 $this->master->changed();
+                $notifications->bomChanged($bomBefore, $missingBefore);
                 $this->audit->record($old ? 'bom.revise' : 'bom.create', $item, $before, $item->toArray());
 
                 return $item;
@@ -104,10 +108,14 @@ class BomManagementService
         app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($item, $revision) {
                 $this->master->assertRevision($revision);
+                $notifications = app(WorkspaceNotificationService::class);
+                $bomBefore = $notifications->bomSnapshot();
+                $missingBefore = $notifications->missingBomSnapshot();
                 $item = BomMaster::lockForUpdate()->findOrFail($item->id);
                 $before = $item->toArray();
                 $item->delete();
                 $this->master->changed();
+                $notifications->bomChanged($bomBefore, $missingBefore);
                 $this->audit->record('bom.delete', $item, $before, null);
             }, 3),
         );
@@ -118,6 +126,9 @@ class BomManagementService
         app(PlanningLockService::class)->masters(
             fn () => DB::transaction(function () use ($item, $revision) {
                 $this->master->assertRevision($revision);
+                $notifications = app(WorkspaceNotificationService::class);
+                $bomBefore = $notifications->bomSnapshot();
+                $missingBefore = $notifications->missingBomSnapshot();
                 $item = BomMaster::lockForUpdate()->findOrFail($item->id);
                 if (! $item->is_current || ! $item->is_active) {
                     throw ValidationException::withMessages(['bom' => 'BOM bukan versi master aktif.']);
@@ -125,6 +136,7 @@ class BomManagementService
                 $before = $item->toArray();
                 $item->update(['is_active' => false]);
                 $this->master->changed();
+                $notifications->bomChanged($bomBefore, $missingBefore);
                 $this->audit->record('bom.deactivate', $item, $before, $item->toArray());
             }, 3),
         );

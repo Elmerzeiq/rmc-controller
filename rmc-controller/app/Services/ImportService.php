@@ -337,6 +337,7 @@ class ImportService
                     $forecastBefore = app(BomConversionService::class)->forecastSnapshot($planning, $periods->pluck('id')->all());
                     $notifications = app(WorkspaceNotificationService::class);
                     $soBefore = $notifications->soSnapshot($periods);
+                    $missingBomBefore = app(WorkspaceNotificationService::class)->missingBomSnapshot();
                     $oldBatchIds = [];
                     if ($batch->mode === 'revise') {
                         $old = SalesOrderQuantity::current();
@@ -374,6 +375,7 @@ class ImportService
                     }
                     $planning->increment('revision');
                     $notifications->soChanged($periods, $soBefore);
+                    app(WorkspaceNotificationService::class)->missingBomChanged($missingBomBefore);
                     $this->audit->record('import.commit', $batch, null, [
                         'mode' => $batch->mode,
                         'superseded_batches' => array_values(array_unique($oldBatchIds)),

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
+use App\Models\BomMaster;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\User;
@@ -382,6 +383,112 @@ class WorkspaceNotificationService
             return $deleted;
         }, 3);
     }
+    public function bomSnapshot(): array
+    {
+        return BomMaster::currentMaster()->orderBy('id')->get()
+            ->mapWithKeys(fn ($item) => [$item->id => $item->only(array_values(ExcelHeaderMapper::bomInputFields()))])->all();
+    }
+
+    public function missingBomSnapshot(): array
+    {
+        $known = BomMaster::currentMaster()->pluck('part_no_fg_erp')->all();
+
+        return SalesOrderQuantity::current()
+            ->whereHas('row.batch', fn ($query) => $query->where('type', 'SO')->whereNotNull('committed_at'))
+            ->with('row')->get()->pluck('row.erp_no')->uniqueStrict()
+            ->filter(fn ($code) => $code !== null && $code !== '' && ! in_array($code, $known, true))
+            ->sort()->values()->all();
+    }
+
+    // Compare business fields only; batch IDs and timestamps must not produce alerts.
+    public function bomChanges(array $before, array $after): array
+    {
+        $changes = [];
+        $numeric = ['use', 'snp', 'price', 'rasio_ng', 'ukuran_material'];
+        foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $id) {
+            $old = $before[$id] ?? null;
+            $new = $after[$id] ?? null;
+            $fields = [];
+            foreach (ExcelHeaderMapper::bomInputFields() as $label => $field) {
+                $left = $old[$field] ?? null;
+                $right = $new[$field] ?? null;
+                $same = $left === $right || ($left !== null && $right !== null &&
+                    (in_array($field, $numeric, true)
+                        ? bccomp((string) $left, (string) $right, 6) === 0
+                        : (string) $left === (string) $right));
+                if (! $same) {
+                    $fields[] = ['field' => $field, 'label' => $label, 'before' => $left, 'after' => $right];
+                }
+            }
+            if ($old !== null && $new !== null && ! $fields) {
+                continue;
+            }
+            $changes[] = ['status' => $old === null ? 'added' : ($new === null ? 'removed' : 'updated'),
+                'before' => $old, 'after' => $new, 'fields' => $fields];
+        }
+
+        return $changes;
+    }
+
+    public function bomChanged(array $before, array $missingBefore): void
+    {
+        $changes = $this->bomChanges($before, $this->bomSnapshot());
+        if ($changes) {
+            $counts = array_count_values(array_column($changes, 'status'));
+            $cards = [];
+            foreach ($changes as $change) {
+                $row = $change['after'] ?? $change['before'];
+                $context = implode(' | ', array_filter([
+                    'FG '.$row['part_no_fg_erp'], $row['source'] ?? null, $row['unit'] ?? null,
+                    'Supplier: '.($row['supplier_raw'] ?? '-'),
+                ]));
+                if ($change['status'] !== 'updated') {
+                    $cards[] = ['part' => $row['part_no_erp'], 'context' => $context,
+                        'label' => $change['status'] === 'added' ? 'Material ditambahkan' : 'Material dihapus / dinonaktifkan',
+                        'value' => 'USE '.$this->bomDisplay($row['use'] ?? null), 'metrics' => []];
+                    continue;
+                }
+                foreach ($change['fields'] as $field) {
+                    $cards[] = ['part' => $row['part_no_erp'], 'context' => $context, 'label' => $field['label'],
+                        'value' => $this->bomDisplay($field['before']).' → '.$this->bomDisplay($field['after']), 'metrics' => []];
+                }
+            }
+            $actor = auth()->user()?->name ?? 'Sistem';
+            $this->notifyBom([
+                'kind' => 'bom.changed', 'title' => 'Master BOM diperbarui',
+                'message' => $actor.' memperbarui BOM: '.($counts['added'] ?? 0).' ditambahkan, '.
+                    ($counts['updated'] ?? 0).' diubah, '.($counts['removed'] ?? 0).' dihapus / dinonaktifkan.',
+                'cards' => $cards, 'bom_changes' => $changes, 'changes' => [],
+            ]);
+        }
+        $this->missingBomChanged($missingBefore);
+    }
+
+    public function missingBomChanged(array $before): void
+    {
+        $missing = array_values(array_diff($this->missingBomSnapshot(), $before));
+        if (! $missing) {
+            return;
+        }
+        $this->notifyBom([
+            'kind' => 'bom.missing', 'title' => 'FG pada SO belum memiliki BOM aktif',
+            'message' => count($missing).' FG belum memiliki BOM aktif. Perhitungan kebutuhan material belum lengkap.',
+            'severity' => 'danger', 'changes' => [],
+            'cards' => array_map(fn ($code) => ['part' => $code, 'label' => 'BOM aktif',
+                'value' => 'Belum tersedia', 'context' => 'FG pada SO aktif', 'metrics' => []], $missing),
+        ]);
+    }
+
+    private function bomDisplay(mixed $value): string
+    {
+        return $value === null || $value === '' ? '(Kosong)' : (string) $value;
+    }
+
+    public function notifyBom(array $data): void
+    {
+        $this->send($data, 'master.view');
+    }
+
     private function send(array $data, string $permission = 'import.view'): void
     {
         User::where('is_active', true)

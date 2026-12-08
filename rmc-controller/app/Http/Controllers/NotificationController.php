@@ -88,6 +88,9 @@ class NotificationController extends Controller
         $item = $this->notifications($request)->whereKey($notification)->firstOrFail();
         $data = $item->data;
         $item->markAsRead();
+        if (str_starts_with($data['kind'], 'bom.')) {
+            return redirect()->route('bom.index');
+        }
         if (str_starts_with($data['kind'], 'calculation.')) {
             return redirect()->route('calculation-import.index', [
                 'period' => \App\Models\PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all',

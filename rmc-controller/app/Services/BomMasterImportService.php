@@ -315,6 +315,9 @@ class BomMasterImportService
                 foreach (BomMaster::where('is_current', true)->get() as $item) {
                     $existing[$this->diff->identity('BOM', $item->toArray())] = $item;
                 }
+                $notifications = app(WorkspaceNotificationService::class);
+                $bomBefore = $notifications->bomSnapshot();
+                $missingBefore = $notifications->missingBomSnapshot();
                 $changed = false;
                 foreach ($groups as $group) {
                     $old = $existing[$this->diff->identity('BOM', $group['values'])] ?? null;
@@ -337,6 +340,7 @@ class BomMasterImportService
                 if ($changed || $materialSizeUpdates) {
                     $this->master->changed();
                 }
+                $notifications->bomChanged($bomBefore, $missingBefore);
                 $this->audit->record('import.commit', $batch, null, [
                     'type' => 'BOM',
                     'master_revision' => $this->master->revision(),
