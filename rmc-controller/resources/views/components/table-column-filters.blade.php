@@ -78,7 +78,7 @@
                 width: 32px;
                 height: 32px;
                 border-radius: 8px;
-                background: #e7f4f5;
+                background: var(--rmc-primary-soft);
                 color: var(--rmc-teal);
                 flex-shrink: 0;
             }
@@ -106,12 +106,12 @@
             .column-filter-trigger[aria-expanded='true'],
             .column-filter-trigger.is-active {
                 color: var(--rmc-teal);
-                background: #e7f4f5;
-                border-color: #a4d5d9;
+                background: var(--rmc-primary-soft);
+                border-color: var(--rmc-primary-border);
             }
             [data-column-filters] th.column-filter-active {
-                background: #eaf5f6;
-                color: #096b76;
+                background: var(--rmc-primary-hover);
+                color: #fff;
             }
             .column-filter-trigger:focus-visible,
             .column-filter-close:focus-visible {
