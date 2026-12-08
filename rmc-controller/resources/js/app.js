@@ -707,3 +707,114 @@ document.querySelectorAll('.a3-table').forEach((table) => {
     initializeA3FrozenColumns(table);
 });
 
+const a3DashboardAutoScroll = document.querySelector('[data-a3-dashboard-autoscroll]');
+if (a3DashboardAutoScroll) {
+    const startButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-start]');
+    const stopButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-stop]');
+    const status = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-status]');
+    const storageKey = 'rmc-a3-dashboard-autoscroll-v1';
+    let active = false;
+    let canContinue = true;
+    let navigatingToNextPage = false;
+    let animationFrame = null;
+    let lastFrameTime = null;
+    let nextPageTimer = null;
+
+    const persistState = (running) => {
+        try {
+            if (running) window.sessionStorage.setItem(storageKey, '1');
+            else window.sessionStorage.removeItem(storageKey);
+
+            return true;
+        } catch (error) {
+            console.warn('Status auto-scroll A3 tidak dapat disimpan.', error);
+
+            return false;
+        }
+    };
+
+    const updateControls = () => {
+        startButton.hidden = active;
+        stopButton.hidden = !active;
+    };
+
+    const stop = (message) => {
+        active = false;
+        if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
+        if (nextPageTimer !== null) window.clearTimeout(nextPageTimer);
+        animationFrame = null;
+        nextPageTimer = null;
+        lastFrameTime = null;
+        persistState(false);
+        updateControls();
+        status.textContent = message;
+    };
+
+    const scrollPage = (timestamp) => {
+        if (!active) return;
+        if (lastFrameTime === null) lastFrameTime = timestamp;
+
+        const elapsed = Math.min(timestamp - lastFrameTime, 100);
+        lastFrameTime = timestamp;
+        window.scrollBy(0, elapsed * 0.04);
+
+        const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+        if (atBottom) {
+            animationFrame = null;
+            lastFrameTime = null;
+            status.textContent = a3DashboardAutoScroll.dataset.nextPageUrl
+                ? 'Halaman berikutnya dibuka dalam 2 detik.'
+                : 'Halaman terakhir. Auto-scroll akan selesai dalam 2 detik.';
+            nextPageTimer = window.setTimeout(() => {
+                nextPageTimer = null;
+                if (!active) return;
+
+                const nextPageUrl = a3DashboardAutoScroll.dataset.nextPageUrl;
+                if (!nextPageUrl) {
+                    stop('Auto-scroll selesai. Semua halaman sudah ditampilkan.');
+                } else if (!canContinue) {
+                    stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk lanjut halaman.');
+                } else {
+                    navigatingToNextPage = true;
+                    window.location.assign(nextPageUrl);
+                }
+            }, 2000);
+
+            return;
+        }
+
+        animationFrame = window.requestAnimationFrame(scrollPage);
+    };
+
+    const start = (resume = false) => {
+        if (active) return;
+
+        canContinue = resume || persistState(true);
+        active = true;
+        updateControls();
+        status.textContent = canContinue
+            ? 'Auto-scroll aktif. Tekan Esc atau Berhenti untuk menghentikan.'
+            : 'Auto-scroll aktif di halaman ini, tetapi tidak dapat lanjut otomatis ke halaman berikutnya.';
+        animationFrame = window.requestAnimationFrame(scrollPage);
+    };
+
+    startButton.addEventListener('click', () => start());
+    stopButton.addEventListener('click', () => stop('Auto-scroll dihentikan.'));
+    document.addEventListener('keydown', (event) => {
+        if (active && event.key === 'Escape') stop('Auto-scroll dihentikan.');
+    });
+    window.addEventListener('wheel', () => {
+        if (active) stop('Auto-scroll dihentikan karena scroll manual.');
+    }, { passive: true });
+    window.addEventListener('pagehide', () => {
+        if (active && !navigatingToNextPage) persistState(false);
+    });
+
+    let shouldResume = false;
+    try {
+        shouldResume = window.sessionStorage.getItem(storageKey) === '1';
+    } catch (error) {
+        console.warn('Status auto-scroll A3 tidak dapat dibaca.', error);
+    }
+    if (shouldResume) start(true);
+}

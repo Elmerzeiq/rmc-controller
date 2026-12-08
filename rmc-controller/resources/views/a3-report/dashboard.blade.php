@@ -2,9 +2,18 @@
 @section('title', 'Dashboard A3')
 @section('content')
 @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div
+    class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 sticky-top bg-body py-2"
+    data-a3-dashboard-autoscroll
+    data-next-page-url="{{ $materials->nextPageUrl() ?? '' }}"
+>
     <h1 class="h4 mb-0">Dashboard A3</h1>
-    <a href="{{ route('a3-report.index') }}" class="btn btn-outline-primary">A3 Report</a>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-outline-primary" data-a3-autoscroll-start>Mulai auto-scroll</button>
+        <button type="button" class="btn btn-outline-danger" data-a3-autoscroll-stop hidden>Berhenti</button>
+        <span class="small text-secondary" data-a3-autoscroll-status role="status" aria-live="polite">Auto-scroll nonaktif.</span>
+        <a href="{{ route('a3-report.index') }}" class="btn btn-outline-primary">A3 Report</a>
+    </div>
 </div>
 <p class="text-secondary">Saldo aktual per {{ $today->format('d/m/Y') }}.</p>
 <form method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
