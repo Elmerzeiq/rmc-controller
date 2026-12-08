@@ -84,6 +84,8 @@
                                             @integer($bom->ukuran_material)
                                         @elseif ($field === 'use')
                                             {{ \App\Models\BomMaster::formatUse($bom->use) }}
+                                        @elseif ($field === 'rasio_ng')
+                                            @number($bom->rasio_ng)
                                         @elseif (in_array($field, ['part_name', 'specification'], true))
                                             <span class="d-block" style="max-width: 320px; white-space: pre-line; overflow-wrap: anywhere">{{ $bom->$field ?? '—' }}</span>
                                         @elseif (in_array($field, ['source', 'validasi_so'], true))

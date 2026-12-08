@@ -103,6 +103,10 @@ class BomController extends Controller
                 $master->withSoValidation($query->get(), $planning)
                     ->map(fn ($item) => array_map(fn ($field) => $item->$field, array_values(ExcelHeaderMapper::BOM))),
                 ExcelHeaderMapper::bomNumericColumns(),
+                [
+                    array_search('rasio_ng', array_values(ExcelHeaderMapper::BOM), true)
+                        => '#,##0.00;[Red]-#,##0.00',
+                ],
             );
         }
         $records = $query->paginate($table['perPage'])->withQueryString();
