@@ -12,7 +12,12 @@
         </div>
         <div class="notification-list" data-notification-list></div>
         <div class="small text-secondary p-3" data-notification-status role="status">Memuat notifikasi...</div>
-        <a class="d-block text-center small p-3 border-top" href="{{ route('notifications.index') }}">Lihat semua notifikasi</a>
+        <div class="p-3 border-top">
+            <a class="btn btn-primary btn-sm w-100 d-flex align-items-center justify-content-center gap-2" href="{{ route('notifications.index') }}">
+                <span>Lihat semua notifikasi</span>
+                <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        </div>
     </div>
     <span class="visually-hidden" data-notification-announcement role="status" aria-live="polite"></span>
 </div>
