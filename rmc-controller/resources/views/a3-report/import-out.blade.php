@@ -22,19 +22,10 @@
             @csrf
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <x-form.input name="date" label="Tanggal transaksi" type="date" :value="old('date', $date)" required help="Pilih hari kerja yang bukan hari libur A3." />
                     </div>
-                    <div class="col-md-2">
-                        <label class="form-label" for="source">SOURCE</label>
-                        <select class="form-select" name="source" id="source">
-                            <option value="" @selected(old('source', $source) === null || old('source', $source) === '')>LOCAL &amp; IMPORT</option>
-                            @foreach (['LOCAL', 'IMPORT'] as $value)
-                                <option value="{{ $value }}" @selected(old('source', $source) === $value)>{{ $value }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <label class="form-label" for="transaction_type">Jenis transaksi</label>
                         <select class="form-select" name="transaction_type" id="transaction_type" data-a3-out-transaction>
                             <option value="actual_out" @selected($formTransactionType === 'actual_out')>Barang keluar</option>
@@ -65,11 +56,11 @@
                         <p
                             class="form-text"
                             data-a3-out-file-help
-                            data-actual-out="Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR."
-                            data-transfer="Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER."
+                            data-actual-out="Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR. Isi SOURCE dengan LOCAL atau IMPORT pada setiap baris."
+                            data-transfer="Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER. Isi SOURCE dengan LOCAL atau IMPORT pada setiap baris."
                         >{{ $formTransactionType === 'transfer'
-                            ? 'Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER.'
-                            : 'Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR.' }}</p>
+                            ? 'Header: SOURCE, PART NO ERP, UNIT, QTY TRANSFER. Isi SOURCE dengan LOCAL atau IMPORT pada setiap baris.'
+                            : 'Header: SOURCE, PART NO ERP, UNIT, QTY KELUAR. Isi SOURCE dengan LOCAL atau IMPORT pada setiap baris.' }}</p>
                     </div>
                 </div>
                 <p class="form-text mb-0" data-a3-out-mode-help="transfer" @if ($formTransactionType !== 'transfer') hidden @endif>

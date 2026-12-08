@@ -56,7 +56,7 @@ class A3StockSettingsImportService
         abort_if(auth()->user()->isWarehouseUser() && auth()->user()->warehouseScopeId() === null, 403);
         $definition = $this->definition($kind);
         $period = PlanningPeriod::findOrFail($data['period']);
-        $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
+        $source = $data['source'] ?? null;
         $warehouse = $kind === 'beginning' ? $this->warehouse((int) ($data['warehouse_id'] ?? 0)) : null;
         $report = A3Report::whereDate('month', $period->month->format('Y-m-d'))->first();
         if (! $report) {

@@ -116,7 +116,7 @@ class A3OutImportService
             if (! in_array($transactionType, ['actual_out', 'transfer'], true)) {
                 throw ValidationException::withMessages(['transaction_type' => 'Pilih Barang keluar atau Transfer gudang.']);
             }
-            $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
+            $source = $data['source'] ?? null;
             $warehouseId = (int) ($data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
                 ?? Warehouse::where('code', 'UTAMA')->value('id'));
             $toWarehouseId = null;

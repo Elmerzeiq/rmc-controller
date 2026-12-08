@@ -18,15 +18,6 @@
                     @endforelse
                 </select>
             </div>
-            <div>
-                <label class="form-label" for="source">SOURCE</label>
-                <select class="form-select" name="source" id="source">
-                    <option value="" @selected($source === null)>LOCAL &amp; IMPORT</option>
-                    @foreach (['LOCAL', 'IMPORT'] as $value)
-                        <option value="{{ $value }}" @selected($source === $value)>{{ $value }}</option>
-                    @endforeach
-                </select>
-            </div>
             @if ($kind === 'beginning')
                 <div>
                     @if (auth()->user()->isWarehouseUser())
@@ -75,12 +66,11 @@
             <form method="POST" action="{{ route('a3-report.stock-import.preview', ['kind' => $kind]) }}" enctype="multipart/form-data">
                 @csrf
                 <input type="hidden" name="period" value="{{ $period->id }}" />
-                <input type="hidden" name="source" value="{{ $source ?? '' }}" />
                 @if ($kind === 'beginning')<input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />@endif
                 <div class="card-body">
                     <p>Download template, isi kolom {{ strtoupper($definition['label']) }} {{ $period->month->format('Y-m') }}, lalu upload untuk memeriksa perubahan.</p>
                     <x-form.input name="file" :label="'File Excel '.$definition['label']" type="file" accept=".xlsx,.xls" required
-                        help="Satu baris per SOURCE, PART NO ERP, dan UNIT. Sel kosong dilewati; 0 sah. Maksimal 14 digit dan 6 desimal tanpa pemisah ribuan." />
+                        help="Isi SOURCE (LOCAL atau IMPORT) langsung di Excel. Satu baris per SOURCE, PART NO ERP, dan UNIT. Sel kosong dilewati; 0 sah. Maksimal 14 digit dan 6 desimal tanpa pemisah ribuan." />
                     @if ($kind === 'beginning')
                         <p class="form-text mb-0 mt-3">Isi stok aktual sebelum transaksi bulan ini. Beginning yang mengikuti saldo bulan sebelumnya tidak dapat diimpor. Koreksi saldo awal dilakukan pada bulan sumbernya; saldo bulan berikutnya mengikuti otomatis. MIN, MAX, dan transaksi tetap tersimpan.</p>
                     @else

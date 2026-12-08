@@ -256,7 +256,7 @@ class A3ReportController extends Controller
             abort_unless(Warehouse::where('is_active', true)->whereKey($warehouseId)->exists(), 404);
         }
 
-        return ['period' => $period?->id, 'source' => $request->input('source', 'IMPORT'), 'warehouse_id' => $warehouseId];
+        return ['period' => $period?->id, 'source' => null, 'warehouse_id' => $warehouseId];
     }
 
     private function stockImportPage(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports, ?ImportBatch $batch = null)
@@ -471,7 +471,7 @@ class A3ReportController extends Controller
     private function outImportPage(Request $request, ?ImportBatch $batch = null)
     {
         $date = $batch ? $batch->summary['date'] : ($request->input('date') ?? now()->format('Y-m-d'));
-        $source = $batch ? $batch->summary['source'] : $request->input('source', 'IMPORT');
+        $source = $batch ? $batch->summary['source'] : null;
         $warehouseId = $batch?->summary['warehouse_id'] ?? $this->importWarehouseId($request);
         $transactionType = $batch?->summary['transaction_type'] ?? $request->input('transaction_type', 'actual_out');
         $toWarehouseId = $batch?->summary['to_warehouse_id'] ?? $request->input('to_warehouse');
