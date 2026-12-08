@@ -264,6 +264,7 @@ class ImportCalculationLevelImportService
             }
             $materials = $this->calculations->materialOptions($batch->summary['source'])->keyBy('material_key');
             $changed = 0;
+            $changedMaterials = [];
             foreach ($entries as $entry) {
                 $material = $materials->get($entry['material_key']);
                 if (! $material || ! $entry['targets']) {
@@ -283,11 +284,15 @@ class ImportCalculationLevelImportService
                         'target_level' => $target, 'revision' => $input->revision + 1])->save();
                     $this->audit->record('calculation.import.input', $input, $before, $input->fresh()->toArray());
                     $changed++;
+                    $changedMaterials[$entry['material_key']] = true;
                 }
             }
-            $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
-                ->whereIn('material_key', $entries->pluck('material_key'))->values();
-            $this->calculations->refreshPlans($planMaterials);
+            // Preserve saved plans when importing targets that have not changed.
+            if ($changedMaterials) {
+                $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
+                    ->whereIn('material_key', array_keys($changedMaterials))->values();
+                $this->calculations->refreshPlans($planMaterials);
+            }
             $batch->update(['status' => 'committed', 'committed_at' => now(),
                 'summary' => [...$batch->summary, 'changed_cells' => $changed]]);
             $this->audit->record('calculation.level_import.commit', $batch, null, ['changed_cells' => $changed]);
