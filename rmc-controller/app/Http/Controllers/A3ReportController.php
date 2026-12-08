@@ -155,6 +155,9 @@ class A3ReportController extends Controller
         $sourceRows = $period ? $calculations->rows($period, null, null, $source) : collect();
         $keys = $sourceRows->pluck('material_key');
         $sourceByMaterial = $sourceRows->pluck('source', 'material_key');
+        $categoryByMaterial = $sourceRows->mapWithKeys(fn ($row) => [
+            $row['material_key'] => implode(' / ', $row['metadata']['category'] ?? []),
+        ]);
         $perPage = $this->tablePageSize($request);
         $lines = \App\Models\A3ReportLine::query()
             ->whereIn('material_key', $keys)
@@ -170,6 +173,7 @@ class A3ReportController extends Controller
             $this->filterTableColumns($request, $allRows, [
                 'part_no_erp' => fn ($row) => $row['line']->part_no_erp,
                 'part_name' => fn ($row) => $row['line']->part_name,
+                'category' => fn ($row) => $categoryByMaterial->get($row['line']->material_key),
                 'unit' => fn ($row) => $row['line']->unit,
                 'source' => fn ($row) => $sourceByMaterial->get($row['line']->material_key),
                 'on_hand' => fn ($row) => $row['on_hand'] === null ? '' : $format($row['on_hand']),
@@ -186,7 +190,7 @@ class A3ReportController extends Controller
         );
 
         return view('a3-report.dashboard', compact('dashboardRows', 'materials', 'source', 'search', 'today',
-            'sourceByMaterial', 'columnFilters', 'columnOptions'));
+            'sourceByMaterial', 'categoryByMaterial', 'columnFilters', 'columnOptions'));
     }
     public function stockImport(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports)
     {

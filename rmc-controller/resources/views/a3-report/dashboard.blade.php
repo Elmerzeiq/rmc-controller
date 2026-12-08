@@ -38,12 +38,13 @@
         <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
         <div class="table-responsive">
             <table class="table table-sm align-middle">
-                <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" data-column-filter-field="day_life">Day Life</th></tr></thead>
+                <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="category">Kategori</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" data-column-filter-field="day_life">Day Life</th></tr></thead>
                 <tbody>
                 @forelse ($dashboardRows as $item)
                     <tr>
                         <td>{{ $item['line']->part_no_erp }}</td>
                         <td>{{ $item['line']->part_name ?? '—' }}</td>
+                        <td>{{ $categoryByMaterial->get($item['line']->material_key) ?: '-' }}</td>
                         <td>{{ $item['line']->unit ?? '—' }}</td>
                         <td>{{ $sourceByMaterial->get($item['line']->material_key) }}</td>
                         <td>{{ $format($item['on_hand']) }}</td>
@@ -58,7 +59,7 @@
 
                     </tr>
                 @empty
-                    <tr><td colspan="8">Tidak ada material A3 bulan ini yang sesuai filter. Pastikan laporan A3 bulan ini sudah tersedia.</td></tr>
+                    <tr><td colspan="9">Tidak ada material A3 bulan ini yang sesuai filter. Pastikan laporan A3 bulan ini sudah tersedia.</td></tr>
                 @endforelse
                 </tbody>
             </table>
