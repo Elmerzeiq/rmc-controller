@@ -22,6 +22,6 @@ Dropdown menampilkan tiga rincian pertama. Buka **Lihat semua notifikasi** untuk
 
 ## Pemasangan
 
-Jalankan `php artisan migrate` lalu `php scripts/publish-assets.php`. Untuk pemeriksaan berkala saat tidak ada browser terbuka, jalankan Laravel scheduler (`php artisan schedule:work` saat lokal, atau `schedule:run` setiap menit pada server). Perintah `php artisan rmc:check-stock-notifications` juga tersedia. Data notifikasi dan keadaan peringatan disimpan dalam tabel baru `notifications` dan `a3_stock_alert_states`.
+Jalankan `php artisan migrate`, lalu `npm run dev` untuk menjalankan aplikasi lokal dengan Vite. Untuk pemeriksaan berkala saat tidak ada browser terbuka, jalankan Laravel scheduler (`php artisan schedule:work` saat lokal, atau `schedule:run` setiap menit pada server). Perintah `php artisan rmc:check-stock-notifications` juga tersedia. Data notifikasi dan keadaan peringatan disimpan dalam tabel baru `notifications` dan `a3_stock_alert_states`.
 
 Pemeriksaan terisolasi: `php scripts/check-notifications.php`; memakai SQLite in-memory tanpa mengubah data aplikasi.

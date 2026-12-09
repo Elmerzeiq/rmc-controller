@@ -1,6 +1,6 @@
 # SIPusing — Laravel 12 + MySQL
 
-Aplikasi internal SIPusing (Sistem Informasi Purchasing) berbasis Laravel 12, PHP 8.3+, MySQL, Blade, Bootstrap 5.3, dan aset CSS/JavaScript lokal tanpa npm atau Vite. Implementasi berada pada folder ini: `rmc-controller/` di dalam workspace induk.
+Aplikasi internal SIPusing (Sistem Informasi Purchasing) berbasis Laravel 12, PHP 8.3+, MySQL, Blade, Bootstrap 5.3, dan Vite untuk aset CSS/JavaScript. Implementasi berada pada folder ini: `rmc-controller/` di dalam workspace induk.
 
 ## Fitur yang terhubung
 
@@ -20,11 +20,11 @@ Panduan lokasi form, komponen, dan proses data: [struktur Blade](docs/struktur-b
 ## Kebutuhan lingkungan
 
 - PHP >= 8.3 dengan bcmath, PDO MySQL, mbstring, intl, ctype, curl, dom, fileinfo, gd, iconv, libxml, SimpleXML, xml, xmlreader, xmlwriter, zip, zlib.
-- MySQL 8+ dengan InnoDB dan utf8mb4; Composer 2.
-- Node.js/npm tidak diperlukan untuk instalasi atau menjalankan aplikasi. Node.js hanya opsional untuk formatter development.
+- MySQL 8+ dengan InnoDB dan utf8mb4; Composer 2; Node.js/npm.
+- Node.js/npm menjalankan Vite untuk aset frontend dan mode development.
 - Browser modern; JavaScript aktif untuk modal konfirmasi, sidebar tablet, dan penguncian upload.
 - PhpSpreadsheet `~5.0` sebagai engine XLS/XLSX, tanpa dependency framework Excel tambahan. Versi terkunci dalam composer.lock.
-- Bootstrap 5.3.8 (bundle JavaScript sudah menyertakan Popper) dan Bootstrap Icons 1.13.1 disertakan di `public/assets/vendor`, termasuk font dan lisensi.
+- Bootstrap 5.3.8 (bundle JavaScript sudah menyertakan Popper) dan Bootstrap Icons 1.13.1 dikelola melalui npm.
 
 Persyaratan PhpSpreadsheet diverifikasi dari [manifest resmi](https://github.com/PHPOffice/PhpSpreadsheet/blob/master/composer.json). Pembatasan permission dan akses Admin memakai Gate melalui middleware bawaan `can`, mengikuti [dokumentasi Laravel 12](https://laravel.com/docs/12.x/authorization#via-middleware). Composer memeriksa kompatibilitas dengan platform lokal.
 
@@ -35,6 +35,7 @@ Jalankan perintah dari direktori yang berisi `artisan`, bukan workspace induk.
 ```powershell
 cd C:\laragon\www\rmc-controller\rmc-controller
 composer install
+npm install
 Copy-Item .env.example .env
 php artisan key:generate
 ```
@@ -64,15 +65,14 @@ Atau gunakan helper idempoten yang hanya membuat database tersebut:
 php scripts/create-database.php
 php artisan migrate --seed
 php artisan rmc:upgrade-bom-details
-php scripts/publish-assets.php
-php artisan serve --host=127.0.0.1 --port=8000 --no-reload
+npm run dev
 ```
 
-Buka http://127.0.0.1:8000. Jalankan MySQL dari Laragon terlebih dahulu. Untuk menjalankan aplikasi beserta penyalinan aset terbaru, gunakan `composer run dev`. Setelah mengedit `resources/css/app.css` atau `resources/js/app.js`, jalankan `php scripts/publish-assets.php`, lalu muat ulang browser. Perintah PHP ini memakai file lokal dan tidak memerlukan internet, Node.js, npm, atau Vite.
+Buka http://127.0.0.1:8000. Jalankan MySQL dari Laragon terlebih dahulu. `npm run dev` menjalankan Laravel dan Vite sekaligus; perubahan pada CSS, JavaScript, dan Blade akan diproses oleh Vite. Untuk build aset produksi, jalankan `npm run build`.
 
 Untuk Laragon/Apache, DocumentRoot harus menunjuk **folder aplikasi ini/public**. Jangan menjadikan workspace induk, folder aplikasi, atau storage sebagai document root.
 
-ZIP baru yang dibuat dengan `php scripts/package.php` menyertakan vendor dan public/assets, sehingga pemasangan Composer bisa dilewati bila versi PHP dan semua ekstensi cocok. ZIP lama perlu dibuat ulang untuk menyertakan perubahan aset lokal ini. `composer install` tetap tersedia untuk memulihkan dependency dari lockfile. ZIP tidak berisi .env, password, APP_KEY, database, session, hasil upload pengguna, ataupun log.
+ZIP baru yang dibuat dengan `php scripts/package.php` menjalankan build Vite terlebih dahulu dan menyertakan `public/build`, sehingga pemasangan Composer bisa dilewati bila versi PHP dan semua ekstensi cocok. `composer install` tetap tersedia untuk memulihkan dependency dari lockfile. ZIP tidak berisi .env, password, APP_KEY, database, session, hasil upload pengguna, ataupun log.
 
 ## Akun awal dan seeder
 
@@ -215,22 +215,22 @@ Transaksi dan lock rencana menyerialisasi commit. Preview memakai optimistic rev
 
 Untuk produksi: APP_DEBUG=false, APP_ENV=production, APP_URL/HTTPS benar, SESSION_SECURE_COOKIE=true, kredensial DB terbatas, folder storage/bootstrap/cache writable, dan backup database serta storage/app/private bersama-sama. Password dari .env hanya untuk bootstrap; kosongkan setelah akun dibuat. Jalankan `php artisan config:cache`, `php artisan route:cache`, `php artisan view:cache` setelah konfigurasi final.
 
-## Aset lokal tanpa npm
+## Aset dengan Vite
 
-Ketiga layout (aplikasi, login, dan error 403) memuat `resources/views/layouts/assets.blade.php`. Bootstrap, font ikon, dan aset aplikasi dilayani langsung dari `public/assets`, sehingga tampilan tidak bergantung pada CDN atau Vite manifest. Source aplikasi tetap berada di `resources/css/app.css` dan `resources/js/app.js`; `php scripts/publish-assets.php` menyalinnya menjadi file siap pakai. Jalankan perintah ini setelah mengubah source, sebelum deploy, atau gunakan `composer run dev` untuk menyalinnya sebelum server dimulai. Helper packaging juga menjalankannya otomatis. File `public/assets/app.css` dan `public/assets/app.js` adalah hasil salinan; edit source di `resources`, lalu jalankan helper.
+Ketiga layout (aplikasi, login, dan error 403) memuat `resources/views/layouts/assets.blade.php` melalui `@vite`. Source aplikasi berada di `resources/css/app.css` dan `resources/js/app.js`; Bootstrap dan Bootstrap Icons diproses dari dependency npm. `npm run dev` menyediakan HMR saat development, sedangkan `npm run build` membuat aset produksi beserta manifest di `public/build`. Helper packaging menjalankan build produksi sebelum membuat ZIP.
 
 ## Format kode
 
 Kode memakai indentasi empat spasi. PHP dirapikan dengan Prettier PHP untuk pemenggalan baris, kemudian Laravel Pint untuk gaya Laravel. Blade memakai [Chisel](https://github.com/fortephp/chisel), sedangkan JavaScript, CSS, dan konfigurasi JSON memakai Prettier. Formatter hanya mencakup kode proyek; vendor, node_modules, storage, build, dan `.env` tidak ikut diformat.
 
-Formatter berikut bersifat opsional dan memerlukan `npm install` setelah `composer install`. Abaikan langkah ini jika hanya ingin menjalankan aplikasi tanpa npm:
+Formatter berikut bersifat opsional; dependency npm yang sama digunakan Vite:
 
 ```powershell
 npm.cmd run format
 npm.cmd run format:check
 ```
 
-Per bagian tersedia `format:php`, `format:views`, dan `format:assets`. `format:check` memeriksa gaya PHP melalui Pint serta format Blade/aset melalui Prettier tanpa mengubah kode. Setelah merapikan kode, jalankan `php scripts/check-bom-master.php` dan `php scripts/publish-assets.php` untuk memeriksa regresi serta menyalin aset terbaru.
+Per bagian tersedia `format:php`, `format:views`, dan `format:assets`. `format:check` memeriksa gaya PHP melalui Pint serta format Blade/aset melalui Prettier tanpa mengubah kode. Setelah merapikan kode, jalankan `php scripts/check-bom-master.php` dan `npm run build` untuk memeriksa regresi serta memastikan aset produksi dapat dibuat.
 
 ## Pemeriksaan manual
 
@@ -256,8 +256,8 @@ Hasil yang benar-benar dijalankan tercatat terpisah di [docs/manual-checks.md](d
 - **419:** muat ulang form, pastikan cookie/session tersimpan, APP_URL konsisten, dan folder storage writable. Jangan menonaktifkan CSRF.
 - **Database tidak ditemukan:** jalankan helper create-database; nama database mengandung tanda minus dan membutuhkan backtick pada SQL.
 - **Access denied DB:** sesuaikan DB_USERNAME/DB_PASSWORD; helper lokal tidak mengubah server MySQL atau user database.
-- **CSS/JavaScript tidak tampil:** jalankan `php scripts/publish-assets.php` dan pastikan folder `public/assets/vendor` lengkap, termasuk font ikon. Gunakan source terbaru yang sudah memuat layout aset lokal.
-- **npm.ps1 diblokir saat memakai formatter opsional:** gunakan `npm.cmd`; npm tidak diperlukan untuk menjalankan aplikasi.
+- **CSS/JavaScript tidak tampil:** jalankan `npm install`, lalu `npm run dev`. Untuk server produksi, jalankan `npm run build` dan pastikan `public/build/manifest.json` tersedia.
+- **npm.ps1 diblokir di PowerShell:** gunakan `npm.cmd` sebagai pengganti `npm`.
 - **Package JSON invalid/BOM pada tooling opsional:** simpan file UTF-8 tanpa BOM.
 - **Upload gagal/413:** sesuaikan upload_max_filesize, post_max_size, memory_limit PHP, serta RMC_UPLOAD_MAX_KB. Restart server PHP setelah mengubah php.ini.
 - **Header bulan hilang:** pastikan rentang terpilih ada di file; BOM master tidak memerlukan header bulan. Header harus berada pada baris pertama worksheet pertama.
@@ -268,4 +268,4 @@ Hasil yang benar-benar dijalankan tercatat terpisah di [docs/manual-checks.md](d
 
 ## Distribusi
 
-`php scripts/package.php` membuat `RMC-Control-Laravel12.zip` di workspace induk. Script menyertakan source, dependency PHP, aset produksi, dokumentasi, dan workbook DUMMY SO/BOM; mengecualikan rahasia dan runtime. Diagram relasi, uraian migration/index/FK, daftar model/controller/request/service, daftar seluruh file, dan hasil pemeriksaan tersedia di folder docs.
+`php scripts/package.php` menjalankan `npm run build`, lalu membuat `RMC-Control-Laravel12.zip` di workspace induk. Script menyertakan source, dependency PHP, aset produksi, dokumentasi, dan workbook DUMMY SO/BOM; mengecualikan rahasia dan runtime. Diagram relasi, uraian migration/index/FK, daftar model/controller/request/service, daftar seluruh file, dan hasil pemeriksaan tersedia di folder docs.

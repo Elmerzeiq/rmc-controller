@@ -5,7 +5,10 @@ if (PHP_SAPI !== 'cli') {
 }
 $root = dirname(__DIR__);
 $output = dirname($root).'/RMC-Control-Laravel12.zip';
-require __DIR__.'/publish-assets.php';
+passthru('npm run build', $status);
+if ($status !== 0) {
+    throw new RuntimeException('Build Vite gagal; arsip tidak dibuat.');
+}
 $zip = new ZipArchive;
 if ($zip->open($output, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
     throw new RuntimeException('ZIP tidak dapat dibuat.');

@@ -48,8 +48,7 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "@php scripts/publish-assets.php",
-            "@php artisan serve --no-reload"
+            "npm run dev"
         ]
     },
     "extra": {

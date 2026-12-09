@@ -24,7 +24,7 @@ Form tambah pengguna mengirim POST ke `users.store`. Form edit mengirim POST den
 
 Komponen `<x-form.input>` berada di [resources/views/components/form/input.blade.php](../resources/views/components/form/input.blade.php). File ini berisi HTML label/input, nilai `old()`, penanda wajib, dan pesan validasi. Komponen `<x-form.select>` berada di [resources/views/components/form/select.blade.php](../resources/views/components/form/select.blade.php).
 
-Komponen lain seperti `<x-card>` dan `<x-page-header>` berada di `resources/views/components/`. CSS ditulis di [resources/css/app.css](../resources/css/app.css), JavaScript di [resources/js/app.js](../resources/js/app.js). Jalankan `php scripts/publish-assets.php` setelah mengubah CSS/JavaScript.
+Komponen lain seperti `<x-card>` dan `<x-page-header>` berada di `resources/views/components/`. CSS ditulis di [resources/css/app.css](../resources/css/app.css), JavaScript di [resources/js/app.js](../resources/js/app.js). Jalankan `npm run dev` untuk memproses perubahan langsung atau `npm run build` untuk build produksi.
 
 ## Tampilan Data SO
 
