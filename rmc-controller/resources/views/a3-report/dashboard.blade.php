@@ -6,6 +6,8 @@
     class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 sticky-top bg-body py-2"
     data-a3-dashboard-autoscroll
     data-next-page-url="{{ $materials->nextPageUrl() ?? '' }}"
+    data-first-page-url="{{ $materials->url(1) }}"
+    data-current-page="{{ $materials->currentPage() }}"
 >
     <h1 class="h4 mb-0">Dashboard A3</h1>
     <div class="d-flex flex-wrap align-items-center gap-2">

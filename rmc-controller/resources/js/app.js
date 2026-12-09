@@ -715,10 +715,9 @@ if (a3DashboardAutoScroll) {
     const storageKey = 'rmc-a3-dashboard-autoscroll-v1';
     let active = false;
     let canContinue = true;
-    let navigatingToNextPage = false;
+    let navigatingBetweenPages = false;
     let animationFrame = null;
     let lastFrameTime = null;
-    let nextPageTimer = null;
 
     const persistState = (running) => {
         try {
@@ -741,9 +740,7 @@ if (a3DashboardAutoScroll) {
     const stop = (message) => {
         active = false;
         if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
-        if (nextPageTimer !== null) window.clearTimeout(nextPageTimer);
         animationFrame = null;
-        nextPageTimer = null;
         lastFrameTime = null;
         persistState(false);
         updateControls();
@@ -762,23 +759,33 @@ if (a3DashboardAutoScroll) {
         if (atBottom) {
             animationFrame = null;
             lastFrameTime = null;
-            status.textContent = a3DashboardAutoScroll.dataset.nextPageUrl
-                ? 'Halaman berikutnya dibuka dalam 2 detik.'
-                : 'Halaman terakhir. Auto-scroll akan selesai dalam 2 detik.';
-            nextPageTimer = window.setTimeout(() => {
-                nextPageTimer = null;
-                if (!active) return;
-
-                const nextPageUrl = a3DashboardAutoScroll.dataset.nextPageUrl;
-                if (!nextPageUrl) {
-                    stop('Auto-scroll selesai. Semua halaman sudah ditampilkan.');
-                } else if (!canContinue) {
+            const nextPageUrl = a3DashboardAutoScroll.dataset.nextPageUrl;
+            if (nextPageUrl) {
+                if (!canContinue) {
                     stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk lanjut halaman.');
                 } else {
-                    navigatingToNextPage = true;
+                    status.textContent = 'Membuka halaman berikutnya.';
+                    navigatingBetweenPages = true;
                     window.location.assign(nextPageUrl);
                 }
-            }, 2000);
+            } else if (Number(a3DashboardAutoScroll.dataset.currentPage) === 1) {
+                status.textContent = 'Semua halaman selesai. Mengulang dari halaman pertama.';
+                window.scrollTo(0, 0);
+                if (document.documentElement.scrollHeight > window.innerHeight + 2) {
+                    animationFrame = window.requestAnimationFrame(scrollPage);
+                }
+            } else if (!canContinue) {
+                stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk kembali ke halaman pertama.');
+            } else {
+                const firstPageUrl = a3DashboardAutoScroll.dataset.firstPageUrl;
+                if (!firstPageUrl) {
+                    stop('Auto-scroll tidak dapat kembali ke halaman pertama.');
+                } else {
+                    status.textContent = 'Semua halaman selesai. Kembali ke halaman pertama.';
+                    navigatingBetweenPages = true;
+                    window.location.assign(firstPageUrl);
+                }
+            }
 
             return;
         }
@@ -807,7 +814,7 @@ if (a3DashboardAutoScroll) {
         if (active) stop('Auto-scroll dihentikan karena scroll manual.');
     }, { passive: true });
     window.addEventListener('pagehide', () => {
-        if (active && !navigatingToNextPage) persistState(false);
+        if (active && !navigatingBetweenPages) persistState(false);
     });
 
     let shouldResume = false;
