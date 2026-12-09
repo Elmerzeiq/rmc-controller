@@ -3,6 +3,7 @@
 use App\Models\A3Holiday;
 use App\Models\BomMaster;
 use App\Models\ImportBatch;
+use App\Models\Permission;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Role;
@@ -376,6 +377,30 @@ try {
     $warehouseA3 = $warehouse->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.changed');
     $check($warehouseA3 !== null && $http('POST', '/notifications/'.$warehouseA3->id.'/open')->getStatusCode() === 302,
         'A3-only users can open their A3 change notifications.');
+    $warehouseRole = Role::where('name', 'Warehouse')->firstOrFail();
+    $importView = Permission::where('name', 'import.view')->firstOrFail();
+    $warehouseRole->permissions()->attach($importView);
+    $warehouseNotificationCount = $warehouse->notifications()->count();
+    app(WorkspaceNotificationService::class)->calculationChanged([], [
+        'warehouse-notification-test' => [
+            'material_key' => 'warehouse-notification-test', 'part_no_erp' => 'MAT-1',
+            'source' => 'IMPORT', 'unit' => 'KG', 'month' => '2026-11',
+            'forecast' => '1.000000', 'stock_level' => null, 'target_level' => null,
+        ],
+    ]);
+    $check($warehouse->notifications()->count() === $warehouseNotificationCount,
+        'Warehouse users do not receive non-A3 notifications, even with other permissions.');
+    $warehouseRole->permissions()->detach($importView);
+    $legacyWarehouseNotification = new WorkspaceNotification([
+        'kind' => 'so.changed', 'title' => 'Legacy non-A3 notification',
+        'message' => 'Should not be visible to Warehouse.', 'severity' => 'info', 'changes' => [],
+    ]);
+    $warehouse->notify($legacyWarehouseNotification);
+    $warehouseFeed = $http('GET', '/notifications/feed');
+    $warehouseHistory = $http('GET', '/notifications?category=so');
+    $check(! str_contains($warehouseFeed->getContent(), 'Legacy non-A3 notification') &&
+        ! str_contains($warehouseHistory->getContent(), 'Legacy non-A3 notification'),
+        'Warehouse feed and history hide existing non-A3 notifications.');
     $warehouseA3Page = $http('GET', '/a3-report');
     $check($warehouseA3Page->getStatusCode() === 200 && str_contains($warehouseA3Page->getContent(), 'data-notification-bell'),
         'The A3 page shows the notification bell to A3-only users.');

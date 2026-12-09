@@ -27,10 +27,11 @@ class NotificationController extends Controller
             'status' => ['nullable', 'in:all,unread,read'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
-        $category = $filters['category'] ?? 'all';
+        $warehouseOnlyA3 = $request->user()->isWarehouseUser();
+        $category = $warehouseOnlyA3 ? 'a3' : ($filters['category'] ?? 'all');
         $status = $filters['status'] ?? 'all';
         $search = trim($filters['q'] ?? '');
-        $categories = self::CATEGORIES;
+        $categories = $warehouseOnlyA3 ? ['a3' => 'A3'] : self::CATEGORIES;
         $counts = [];
         foreach ($categories as $key => $label) {
             $counts[$key] = $this->categoryQuery($this->notifications($request), $key)->whereNull('read_at')->count();
@@ -156,7 +157,12 @@ class NotificationController extends Controller
 
     private function notifications(Request $request)
     {
-        return $request->user()->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
+        $notifications = $request->user()->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
             ->whereNull('data->dismissed_at');
+        if ($request->user()->isWarehouseUser()) {
+            $notifications->where('data->kind', 'like', 'a3.%');
+        }
+
+        return $notifications;
     }
 }
