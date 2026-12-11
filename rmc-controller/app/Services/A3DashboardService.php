@@ -48,7 +48,12 @@ class A3DashboardService
                     'stock' => $stocks[$stock->warehouse_id] ?? null]) ?? collect();
 
             $dayLifeDisplay = $result['day_life'] !== null
-                ? ImportCalculationFormula::formatTwoDecimals((string) $result['day_life']).' hari kerja' : null;
+                 ? (string) (int) round((float) $result['day_life'], 0).' hari kerja'
+    : null;
+            
+
+            
+
 
             return $result + ['day_life_display' => $dayLifeDisplay,
                 'line' => $material['line'], 'warehouses' => $details,

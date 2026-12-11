@@ -308,33 +308,97 @@
                                             {{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($total) : $format($total) }}
                                         </td>
                                         @foreach ($monthData['dates'] as $date)
+                                        
                                         @php
-                                            $dateKey = $date->format('Y-m-d');
-                                            $day = $row['daily'][$dateKey] ?? null;
-                                            $dayStatus = $monthData['calendar'][$dateKey];
-                                            $entry = $day['entries'][$type] ?? null;
-                                            $value = $day[$type] ?? null;
-                                            $isEditable = $warehouseId !== null && $row !== null && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true) && ($dayStatus['is_working'] || (in_array($type, ['schedule_receipt', 'actual_receipt'], true) && ! $dayStatus['is_holiday']));
-                                            $isTransferEditable = $warehouseId !== null && $row !== null && $dayStatus['is_working'] && $type === 'transfer_out';
-                                            $dailyStockClass = '';
-                                            if ($type === 'actual_stock' && $day !== null && $day['actual_stock'] !== null && $line->minimum_stock !== null) {
-                                                $stockBuffer = $line->snp !== null && bccomp($line->snp, '0', 6) > 0
-                                                    ? $line->snp
-                                                    : '0';
-                                                $dailyStockClass = bccomp($day['actual_stock'], $line->minimum_stock, 6) <= 0
-                                                    ? 'a3-stock-low'
-                                                    : (bccomp($day['actual_stock'], bcadd($line->minimum_stock, $stockBuffer, 6), 6) <= 0
-                                                        ? 'a3-stock-near'
-                                                        : '');
-                                            }
-                                        @endphp
-                                        <td data-a3-month="{{ $monthKey }}" data-date="{{ $dateKey }}" @class([
-                                            'numeric',
-                                            'a3-day-cell',
-                                            'a3-day-working' => $dayStatus['is_working'],
-                                            'a3-day-holiday' => ! $dayStatus['is_working'],
-                                            $dailyStockClass,
-                                        ])>
+    $dateKey = $date->format('Y-m-d');
+    $day = $row['daily'][$dateKey] ?? null;
+    $dayStatus = $monthData['calendar'][$dateKey];
+    $entry = $day['entries'][$type] ?? null;
+    $value = $day[$type] ?? null;
+    $isEditable = $warehouseId !== null
+        && $row !== null
+        && in_array($type, ['schedule_receipt', 'actual_receipt', 'actual_out'], true)
+        && (
+            $dayStatus['is_working']
+            || (
+                in_array($type, ['schedule_receipt', 'actual_receipt'], true)
+                && ! $dayStatus['is_holiday']
+            )
+        );
+    $isTransferEditable = $warehouseId !== null
+        && $row !== null
+        && $dayStatus['is_working']
+        && $type === 'transfer_out';
+
+    $dailyStockClass = '';
+    $overuseClass = '';
+
+    if (
+        $type === 'actual_stock'
+        && $day !== null
+        && $day['actual_stock'] !== null
+        && $line->minimum_stock !== null
+    ) {
+        $stockBuffer = $line->snp !== null
+            && bccomp($line->snp, '0', 6) > 0
+                ? $line->snp
+                : '0';
+
+        $dailyStockClass = bccomp(
+            $day['actual_stock'],
+            $line->minimum_stock,
+            6
+        ) <= 0
+            ? 'a3-stock-low'
+            : (
+                bccomp(
+                    $day['actual_stock'],
+                    bcadd($line->minimum_stock, $stockBuffer, 6),
+                    6
+                ) <= 0
+                    ? 'a3-stock-near'
+                    : ''
+            );
+    }
+
+    if (
+        $type === 'actual_out'
+        && $day !== null
+        && $value !== null
+    ) {
+        $planUse = $day['plan_use'] ?? null;
+
+        if ($planUse !== null) {
+            $tolerance = $line->overuseTolerancePercent();
+
+            $limit = bcadd(
+                $planUse,
+                bcdiv(
+                    bcmul($planUse, $tolerance, 8),
+                    '100',
+                    6
+                ),
+                6
+            );
+
+            if (bccomp($value, $limit, 6) > 0) {
+                $overuseClass = 'a3-overuse';
+            }
+        }
+    }
+@endphp
+<td
+    data-a3-month="{{ $monthKey }}"
+    data-date="{{ $dateKey }}"
+    @class([
+        'numeric',
+        'a3-day-cell',
+        'a3-day-working' => $dayStatus['is_working'],
+        'a3-day-holiday' => ! $dayStatus['is_working'],
+        $dailyStockClass,
+        $overuseClass,
+    ])
+>
                                             @if ($isTransferEditable)
                                                 @can('a3.manage')
                                                     <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3TransferModal"

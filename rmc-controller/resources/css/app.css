@@ -1067,6 +1067,9 @@ fieldset:disabled .upload-zone {
     box-shadow: 3px 0 0 #b7c8d6;
 }
 
+.a3-table td.a3-overuse {
+    background-color: #f8d7da !important;
+}
 .a3-day-heading small { display: block; color: inherit; font-size: 0.54rem; }
 .a3-table .a3-day-working { background-color: #e4f2ff !important; color: var(--rmc-navy); }
 .a3-table .a3-day-holiday { background-color: #fde9ea !important; color: #8d2932 !important; }
