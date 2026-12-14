@@ -54,6 +54,7 @@
                     placeholder="Customer, destination, model, part no, atau ERP FG"
                 />
             </div>
+            <x-pagination :records="$rows" controls />
             <button class="btn btn-primary" type="submit">Tampilkan</button>
             <a class="btn btn-light" href="{{ route('sales-orders.index', []) }}">
                 Reset filter
@@ -69,20 +70,6 @@
             />
         </div>
     @else
-        <div class="row g-3 mb-4">
-            <div class="col-sm-6 col-xl-3">
-                <x-summary-card label="Baris SO" :value="$rows->total()" icon="table" />
-            </div>
-            <div class="col-sm-6 col-xl-3">
-                <x-summary-card label="Customer" :value="$summary['customers']" icon="people" />
-            </div>
-            <div class="col-sm-6 col-xl-3">
-                <x-summary-card label="ERP FG" :value="$summary['fgs']" icon="box" />
-            </div>
-            <div class="col-sm-6 col-xl-3">
-                <x-summary-card label="Bulan forecast" :value="$selectedPeriods->count()" icon="calendar3" />
-            </div>
-        </div>
         <div class="card">
             <div class="card-header d-flex justify-content-between gap-3 flex-wrap">
                 <span>SO aktif · {{ $planning->name }}</span>
@@ -97,6 +84,7 @@
                 <x-table data-sales-orders-table>
                     <thead>
                         <tr>
+                            <th scope="col">No</th>
                             @foreach ($soFields as $label => $field)
                                 <th @class(['sticky-cell' => $loop->first])>{{ $label }}</th>
                             @endforeach
@@ -112,6 +100,7 @@
                         @foreach ($rows as $row)
                             @php $order = $row['order']; @endphp
                             <tr>
+                                <td class="table-row-number" data-row-number>{{ $rows->firstItem() + $loop->index }}</td>
                                 @foreach ($soFields as $field)
                                     <td
                                         @class([
@@ -166,7 +155,7 @@
                         @endforeach
                     </tbody>
                 </x-table>
-                <x-pagination :records="$rows" />
+                <x-pagination :records="$rows" detailed />
             @else
                 <x-empty-state
                     icon="table"

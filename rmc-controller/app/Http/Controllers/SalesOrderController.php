@@ -108,6 +108,7 @@ class SalesOrderController extends Controller
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
+        $perPage = $this->tablePageSize($request);
         $planning = PlanningState::current();
         $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
@@ -144,17 +145,13 @@ class SalesOrderController extends Controller
                 count($headers) > 7 ? range(7, count($headers) - 1) : [],
             );
         }
-        $summary = [
-            'customers' => $query ? (clone $query)->distinct()->count('so.customer_code') : 0,
-            'fgs' => $query ? (clone $query)->distinct()->count('so.erp_no') : 0,
-        ];
-        $rows = $query ? $query->paginate(20)->withQueryString() : new LengthAwarePaginator([], 0, 20);
+        $rows = $query ? $query->paginate($perPage)->withQueryString() : new LengthAwarePaginator([], 0, $perPage);
         if ($query) {
             $rows->setCollection($orders->present($rows->getCollection(), $planning, $periodIds));
         }
 
         return view('sales-orders.index', compact(
-            'planning', 'periods', 'selectedPeriods', 'soFields', 'summary', 'rows',
+            'planning', 'periods', 'selectedPeriods', 'soFields', 'rows',
         ));
     }
 }

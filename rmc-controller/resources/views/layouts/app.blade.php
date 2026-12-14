@@ -27,8 +27,7 @@
                     [
                         'Sales order',
                         [
-                            ['sales-orders.index', 'import.view', 'table', 'Data SO'],
-                            ['sales-orders.create', 'import.manage', 'file-earmark-plus', 'Input SO'],
+                            ['sales-orders.index', 'import.view', 'table', 'Master Data SO'],
                             ['bom-conversion.index', 'import.view', 'diagram-3', 'BOM Conversion'],
                             ['material-accumulation.index', 'import.view', 'collection', 'Akumulasi Material'],
                             ['imports.so.history', 'import.view', 'clock-history', 'Riwayat SO'],
@@ -71,11 +70,8 @@
                             }
                             $active = match ($name) {
                                 'bom.index' => request()->routeIs('bom.*', 'imports.bom.*'),
-                                'sales-orders.index' => request()->routeIs('sales-orders.index', 'sales-orders.edit'),
-                                'sales-orders.create' => request()->routeIs(
-                                    'sales-orders.create',
-                                    'sales-orders.preview',
-                                    'sales-orders.commit',
+                                'sales-orders.index' => request()->routeIs(
+                                    'sales-orders.*',
                                     'imports.so.index',
                                     'imports.so.template',
                                     'imports.so.example',
