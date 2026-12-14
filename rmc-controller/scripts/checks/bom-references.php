@@ -202,7 +202,7 @@ try {
     }
     foreach (BomReference::definitions() as $field => $model) {
         $first = $batch->rows()->orderBy('line_number')->firstOrFail();
-        $column = array_search($field, array_values(ExcelHeaderMapper::BOM), true);
+        $column = array_search($field, array_values(ExcelHeaderMapper::bomInputFields()), true);
         $check($first->normalized_values[$field] === $importNames[$field]
             && $first->raw_values[$column] === mb_strtolower($importNames[$field]),
             'Import preview uppercases '.$field.' and preserves the raw workbook text.');

@@ -39,6 +39,8 @@ class BomMasterImportService
             ]);
         }
         $header = $this->mapper->map($book['headers'], 'BOM', []);
+        [$book] = $this->workbook->selectColumns($book, $header['errors'], array_keys($header['mapping']));
+        $header['mapping'] = array_values($header['mapping']);
         $caseRefs = $this->master->caseReferences();
         $existing = [];
         foreach (BomMaster::where('is_current', true)->get() as $item) {
@@ -47,16 +49,9 @@ class BomMasterImportService
         $rows = [];
         foreach ($book['rows'] as $row) {
             $values = [];
-            $errors = array_values(array_filter(
-                $row['errors_by_column'],
-                fn ($column) => ! ($header['mapping'][$column]['ignored'] ?? false),
-                ARRAY_FILTER_USE_KEY,
-            ));
+            $errors = $row['errors'];
             $warnings = [];
             foreach ($header['mapping'] as $i => $map) {
-                if (! isset($map['field']) || ($map['ignored'] ?? false)) {
-                    continue;
-                }
                 $field = $map['field'];
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
                 $values[$field] = $field === 'ukuran_material'
@@ -145,7 +140,6 @@ class BomMasterImportService
         unset($row);
         $valid = count(array_filter($rows, fn ($row) => $row['status'] === 'valid'));
         $summary = [
-            'errors' => $header['errors'],
             'bom_grouping' => [
                 'effective_rows' => count($groups),
                 'commit_rows' => count($groups) - count($unchanged),
@@ -160,7 +154,7 @@ class BomMasterImportService
             'months' => [],
             'totals' => [],
             'removed_rows' => [],
-            'ignored_headers' => $header['ignored'],
+            'ignored_column_count' => $book['ignored_column_count'],
             'master_bom' => true,
             'sheet' => 'Worksheet pertama; header pada baris 1.',
             'roll_forward_affected' => [],
@@ -184,7 +178,7 @@ class BomMasterImportService
                 $batch = ImportBatch::create([
                     'type' => 'BOM',
                     'mode' => 'master',
-                    'status' => $summary['errors'] || $valid !== count($rows) ? 'invalid' : 'preview',
+                    'status' => $valid !== count($rows) ? 'invalid' : 'preview',
                     'user_id' => auth()->id(),
                     'filename' => $filename,
                     'file_hash' => hash_file('sha256', $path),

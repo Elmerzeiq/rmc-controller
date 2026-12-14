@@ -80,7 +80,7 @@ try {
     file_put_contents($templatePath, $templateBytes);
     $templateBook = IOFactory::load($templatePath);
     $check($template->getStatusCode() === 200 &&
-        $templateBook->getActiveSheet()->rangeToArray('A1:F1')[0] === array_keys(A3OutImportService::HEADERS) &&
+        $templateBook->getActiveSheet()->rangeToArray('A1:D1')[0] === $headers &&
         $templateBook->getActiveSheet()->getHighestRow() === 1,
         'The downloadable Excel template has exact headers and no operational example rows.');
     $erpColumnStyle = $templateBook->getActiveSheet()->getColumnDimension('B')->getXfIndex();
@@ -140,10 +140,16 @@ try {
     }
     $mixedSource = $importsOut->preview($file, ['date' => $date, 'source' => 'IMPORT']);
     $check($mixedSource->status === 'invalid', 'A source-specific import rejects rows from the other SOURCE.');
-    $missingHeader = $importsOut->preview($workbook(['SOURCE', 'PART NO ERP', 'UNIT'], [['IMPORT', '000-CI-MAT', 'PCS']]),
-        ['date' => $date, 'source' => null]);
-    $check($missingHeader->status === 'invalid' && $missingHeader->summary['errors'],
-        'Missing required columns are reported without writing stock.');
+    $batchCount = ImportBatch::count();
+    $reject(fn () => $importsOut->preview($workbook(['SOURCE', 'PART NO ERP', 'UNIT'], [['IMPORT', '000-CI-MAT', 'PCS']]),
+        ['date' => $date, 'source' => null]), 'Missing Actual Out header rejects upload without preview.');
+    $check(ImportBatch::count() === $batchCount, 'Missing Actual Out header does not create a batch.');
+    $withExtra = $importsOut->preview($workbook(['SOURCE', 'EXTRA', 'PART NO ERP', 'UNIT', 'QTY KELUAR'], [
+        ['IMPORT', 'discard', '000-CI-MAT', 'PCS', 0],
+    ]), ['date' => $date, 'source' => null]);
+    $check($withExtra->status === 'preview' && $withExtra->headers === $headers &&
+        $withExtra->rows()->firstOrFail()->raw_values === ['IMPORT', '000-CI-MAT', 'PCS', 0],
+        'Actual Out ignores extra columns without shifting quantity or identity.');
     $reject(fn () => $importsOut->preview($file, ['date' => CarbonImmutable::parse($date)->next('Saturday')->format('Y-m-d'), 'source' => null]),
         'Weekend imports follow the A3 workday rules.');
     $check($uploadOut($file, ['date' => $date, 'source' => ''], 'out.txt')->getStatusCode() === 422,

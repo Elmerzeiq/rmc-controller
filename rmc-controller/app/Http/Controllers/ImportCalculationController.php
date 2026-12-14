@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ImportCalculationLevelImportRequest;
+use App\Http\Requests\ImportCalculationRequest;
 use App\Http\Requests\ImportCommitRequest;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
+use App\Models\PlanningState;
 use App\Services\ImportCalculationLevelImportService;
 use App\Services\ImportCalculationService;
+use App\Services\MaterialMonthClosingGuard;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -202,11 +205,28 @@ class ImportCalculationController extends Controller
         return view('calculation-import.create', compact('periods', 'period', 'through', 'source', 'months', 'batch', 'rows', 'history'));
     }
 
-    public function edit(Request $request, string $key)
+    public function edit(Request $request, string $key, ImportCalculationService $service, MaterialMonthClosingGuard $closing)
     {
         [, $period, $source] = $this->context($request);
+        abort_unless($period, 404);
+        $planning = PlanningState::current();
+        $revision = $service->revision();
+        $material = $service->materialsForPeriod($period, null, $source)->firstWhere('material_key', $key);
+        abort_unless($material, 404);
+        $row = $service->calculateRows(collect([$material]), $period, source: $source)->first();
+        $locked = $closing->isMaterialLocked($period->month->format('Y-m-d'), $key, $row['source']);
 
-        return redirect()->route('calculation-import.opening.create', ['period' => $period?->id, 'source' => $source ?? '']);
+        return view('calculation-import.edit', compact('period', 'source', 'row', 'planning', 'revision', 'locked'));
     }
 
+    public function store(ImportCalculationRequest $request, ImportCalculationService $service)
+    {
+        $request->validate(['opening_stock' => 'missing']);
+        $data = $request->validated();
+        $erp = $service->save($data);
+
+        return redirect()->route('calculation-import.index', [
+            'period' => $data['period'], 'source' => $request->input('source', 'IMPORT') ?? '', 'q' => $erp,
+        ])->with('success', 'Target level stok berhasil disimpan.');
+    }
 }

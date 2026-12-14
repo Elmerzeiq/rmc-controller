@@ -59,7 +59,9 @@ class ImportService
         $months = $this->periods->range($data['base_month'], $data['end_month']);
         $planning = PlanningState::current();
         $header = $this->mapper->map($book['headers'], $type, $months);
-        $errors = [...$header['errors'], ...$this->periods->validateMode($type, $data)];
+        [$book] = $this->workbook->selectColumns($book, $header['errors'], array_keys($header['mapping']));
+        $header['mapping'] = array_values($header['mapping']);
+        $errors = $this->periods->validateMode($type, $data);
         $hash = hash_file('sha256', $path);
         $duplicate = ImportBatch::where('type', $type)->where('file_hash', $hash)
             ->whereDate('base_month', $months[0])->whereDate('end_month', end($months))->whereNotNull('committed_at')->exists();
@@ -86,16 +88,9 @@ class ImportService
         }
         foreach ($book['rows'] as $row) {
             $values = ['months' => array_fill_keys($months, ['quantity' => '0.000000'])];
-            $rowErrors = array_values(array_filter(
-                $row['errors_by_column'],
-                fn ($column) => ! ($header['mapping'][$column]['ignored'] ?? false),
-                ARRAY_FILTER_USE_KEY,
-            ));
+            $rowErrors = $row['errors'];
             $warnings = [];
             foreach ($header['mapping'] as $i => $map) {
-                if ($map['ignored'] ?? false) {
-                    continue;
-                }
                 $value = $this->workbook->scalar($row['raw'][$i] ?? null);
                 $label = $map['header'];
                 if (isset($map['field'])) {
@@ -196,7 +191,7 @@ class ImportService
         $summary = [
             'errors' => array_values(array_unique($errors)),
             'months' => $months,
-            'ignored_headers' => $header['ignored'],
+            'ignored_column_count' => $book['ignored_column_count'],
             'totals' => $totals,
             'removed_rows' => $removed,
             'allow_duplicate' => $allowDuplicate,

@@ -114,84 +114,71 @@ class ExcelHeaderMapper
         return $month && checkdate($month, 1, $year) ? sprintf('%04d-%02d-01', $year, $month) : null;
     }
 
+    public function fixedColumns(array $headers, array $expected, array $required): array
+    {
+        $mapping = $errors = [];
+        foreach ($headers as $index => $header) {
+            $field = $expected[$this->normalize($header)] ?? null;
+            if ($field === null) {
+                continue;
+            }
+            if (isset($mapping[$field])) {
+                $errors[] = "Header duplikat: $header.";
+            } else {
+                $mapping[$field] = $index;
+            }
+        }
+        foreach ($expected as $header => $field) {
+            if (in_array($field, $required, true) && ! isset($mapping[$field])) {
+                $errors[] = "Header wajib tidak ditemukan: $header.";
+            }
+        }
+
+        return [$mapping, $errors];
+    }
+
     public function map(array $headers, string $type, array $selected): array
     {
-        $fixed = constant(self::class.'::'.$type);
+        $fixed = $type === 'BOM' ? self::bomInputFields() : self::SO;
         $byName = [];
-        foreach ($fixed as $h => $f) {
-            $byName[$this->normalize($h)] = $f;
+        foreach ($fixed as $label => $field) {
+            $byName[$this->normalize($label)] = $field;
         }
-        $mapping = [];
-        $found = [];
-        $months = [];
-        $errors = [];
-        $seen = [];
-        $ignored = [];
-        foreach ($headers as $i => $original) {
+        $mapping = $found = $months = $errors = [];
+        foreach ($headers as $index => $original) {
             $header = $this->normalize((string) $original);
-            if ($header === '') {
-                continue;
-            }
-            $forecast = preg_match('/^FORECAST\\s+(.+)$/i', trim((string) $original), $match);
-            $month = $this->month($forecast ? $match[1] : (string) $original);
-            if ($type === 'SO' && $month && ! in_array($month, $selected, true)) {
-                $mapping[$i] = [
-                    'header' => $original,
-                    'month' => $month,
-                    'group' => $forecast ? 'forecast' : 'quantity',
-                    'ignored' => true,
-                ];
-                $ignored[] = $original;
-
-                continue;
-            }
-            if (isset($seen[$header])) {
-                $errors[] = "Header sumber duplikat: $original (kolom ".($i + 1).').';
-            }
-            $seen[$header] = true;
             if (isset($byName[$header])) {
-                $mapping[$i] = ['header' => $original, 'field' => $byName[$header]];
-                if ($type === 'BOM' && $byName[$header] === 'validasi_so') {
-                    $mapping[$i]['ignored'] = true;
-                    $ignored[] = $original;
+                $field = $byName[$header];
+                if (isset($found[$field])) {
+                    $errors[] = "Header sumber duplikat: $original (kolom ".($index + 1).').';
                 }
-                $found[] = $byName[$header];
+                $found[$field] = true;
+                $mapping[$index] = ['header' => $original, 'field' => $field];
 
                 continue;
             }
-            if ($month) {
-                $group = $forecast ? 'forecast' : 'quantity';
-                if (isset($months[$group][$month])) {
-                    $errors[] = "Bulan duplikat pada kelompok $group: $original.";
-                }
-                $months[$group][$month] = $original;
-                $mapping[$i] = ['header' => $original, 'month' => $month, 'group' => $group];
-            } else {
-                $mapping[$i] = ['header' => $original, 'extra' => true];
+            if ($type !== 'SO') {
+                continue;
             }
+            $forecast = preg_match('/^FORECAST (.+)$/', $header, $match);
+            $month = $this->month($forecast ? $match[1] : $header);
+            if ($month === null || ! in_array($month, $selected, true)) {
+                continue;
+            }
+
+            $group = $forecast ? 'forecast' : 'quantity';
+            if (isset($months[$group][$month])) {
+                $errors[] = "Bulan duplikat pada kelompok $group: $original.";
+            }
+            $months[$group][$month] = $original;
+            $mapping[$index] = ['header' => $original, 'month' => $month, 'group' => $group];
         }
-        foreach ($fixed as $original => $field) {
-            if (! in_array($field, $found, true) && ! ($type === 'BOM' && in_array($field, ['validasi_so'], true))) {
-                $errors[] = "Header wajib tidak ditemukan: $original.";
-            }
-        }
-        foreach ($selected as $month) {
-            $label = CarbonImmutable::parse($month)->format('M-y');
-            if ($type !== 'SO' && ! isset($months['quantity'][$month])) {
-                $errors[] = "Header bulan terpilih tidak ditemukan: $label.";
-            }
-            if ($type === 'BOM' && ! isset($months['forecast'][$month])) {
-                $errors[] = "Header bulan terpilih tidak ditemukan: FORECAST $label.";
-            }
-        }
-        foreach ($months as $group => $list) {
-            foreach ($list as $month => $header) {
-                if (! in_array($month, $selected, true)) {
-                    $ignored[] = $header;
-                }
+        foreach ($fixed as $label => $field) {
+            if (! isset($found[$field])) {
+                $errors[] = "Header wajib tidak ditemukan: $label.";
             }
         }
 
-        return compact('mapping', 'errors', 'ignored', 'months');
+        return compact('mapping', 'errors');
     }
 }

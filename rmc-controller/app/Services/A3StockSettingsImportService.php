@@ -224,20 +224,9 @@ class A3StockSettingsImportService
             $context = $this->context($kind, $data);
             $expected = ['SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit',
                 strtoupper($context['definition']['label']).' '.$context['period']->month->format('Y-m') => 'value'];
-            $mapping = $errors = [];
-            foreach ($book['headers'] as $i => $header) {
-                $field = $expected[$this->headers->normalize($header)] ?? null;
-                if ($field === null || array_key_exists($field, $mapping)) {
-                    $errors[] = 'Header tidak sesuai template atau berulang: '.$header.'.';
-                } else {
-                    $mapping[$field] = $i;
-                }
-            }
-            foreach ($expected as $label => $field) {
-                if (! array_key_exists($field, $mapping)) {
-                    $errors[] = 'Header wajib belum tersedia: '.$label.'.';
-                }
-            }
+            [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], $expected, array_values($expected));
+            [$book, $mapping] = $this->workbook->selectColumns($book, $headerErrors, $mapping);
+            $errors = [];
             $rows = $duplicates = [];
             foreach ($book['rows'] as $row) {
                 $rowErrors = $row['errors'];
@@ -296,7 +285,8 @@ class A3StockSettingsImportService
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
                         'summary' => ['kind' => $kind, 'period' => $context['period']->id, 'report_id' => $context['report']->id,
                             'source' => $context['source'], 'warehouse_id' => $context['warehouse']?->id,
-                            'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped],
+                            'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped,
+                            'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
                     ]);
                     foreach ($rows as $row) {

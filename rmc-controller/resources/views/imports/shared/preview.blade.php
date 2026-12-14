@@ -116,12 +116,8 @@
                     {{ $batch->created_at->format('d M Y H:i') }}
                 </div>
             </div>
-            @if ($batch->summary['ignored_headers'] ?? [])
-                <div class="panel-note mt-3">
-                    <strong>Kolom bulan yang diabaikan:</strong>
-                    {{ implode(', ', $batch->summary['ignored_headers']) }}. Nilai mentahnya tetap disimpan dan tersedia
-                    pada export sumber.
-                </div>
+            @if ($batch->summary['ignored_column_count'] ?? 0)
+                <x-alert type="warning" class="mt-3 mb-0">{{ $batch->summary['ignored_column_count'] }} kolom diabaikan.</x-alert>
             @endif
             @if ($batch->summary['duplicate_detected'] ?? false)
                 <x-alert type="warning" class="mt-3 mb-0">

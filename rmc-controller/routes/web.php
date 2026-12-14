@@ -159,6 +159,8 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         Route::post('/', [MaterialMonthClosingController::class, 'close'])->name('close');
         Route::post('/reopen', [MaterialMonthClosingController::class, 'reopen'])->name('reopen');
     });
+    Route::post('calculation-import/target-level', [ImportCalculationController::class, 'store'])
+        ->middleware('can:import.manage')->name('calculation-import.store');
     Route::get('calculation-import/{key}/edit', [ImportCalculationController::class, 'edit'])
         ->middleware('can:import.manage')->where('key', '[a-f0-9]{64}')->name('calculation-import.edit');
     Route::middleware('can:a3.manage')->prefix('a3-report/import-out')->name('a3-report.out-import.')->group(function () {

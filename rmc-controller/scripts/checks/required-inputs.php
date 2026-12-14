@@ -2,6 +2,7 @@
 
 use App\Models\BomMaster;
 use App\Models\Category;
+use App\Models\ImportBatch;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Services\BomMasterService;
@@ -9,7 +10,9 @@ use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
 use App\Services\SalesOrderManualService;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 (function () use ($app, $httpKernel, $user, $check, $reject, $workbook) {
     $previousUser = auth()->user();
@@ -18,8 +21,8 @@ use Illuminate\Support\Facades\DB;
     try {
         auth()->guard('web')->setUser($user->fresh());
         $cookies = [];
-        $http = function ($method, $url, $payload = []) use ($httpKernel, &$cookies) {
-            $response = $httpKernel->handle(Request::create($url, $method, $payload, $cookies, [], ['HTTP_ACCEPT' => 'application/json']));
+        $http = function ($method, $url, $payload = [], $files = []) use ($httpKernel, &$cookies) {
+            $response = $httpKernel->handle(Request::create($url, $method, $payload, $cookies, $files, ['HTTP_ACCEPT' => 'application/json']));
             foreach ($response->headers->getCookies() as $cookie) {
                 $cookies[$cookie->getName()] = $cookie->getValue();
             }
@@ -44,6 +47,29 @@ use Illuminate\Support\Facades\DB;
         $mapper = app(ExcelHeaderMapper::class);
         $bomColumns = ExcelHeaderMapper::bomInputFields();
         $bomRow = fn ($values) => array_map(fn ($field) => $values[$field] ?? null, array_values($bomColumns));
+        $headers = array_keys($bomColumns);
+        $values = $bomRow($bom);
+        $preview = $imports->preview('BOM', [], $workbook(
+            ['Extra', ...$headers, 'VALIDASI SO', 'Dec-48'],
+            [[null, ...$values, 'discard', 4], ['Unmapped only']],
+        ));
+        $check($preview->status === 'preview' && $preview->headers === $headers &&
+            $preview->summary['ignored_column_count'] === 3 && $preview->rows()->count() === 1 &&
+            $preview->rows()->firstOrFail()->raw_values === $values,
+            'BOM stores only mapped values and drops rows with data solely in ignored columns.');
+
+        $batchCount = ImportBatch::count();
+        $archivesBefore = Storage::disk('local')->allFiles('imports');
+        foreach ([['Tidak cocok'], array_slice($headers, 1), [...$headers, $headers[0]]] as $badHeaders) {
+            $path = $workbook($badHeaders, [array_fill(0, count($badHeaders), 'ignored')]);
+            $upload = new UploadedFile($path, 'bad-headers.xlsx', null, null, true);
+            $response = $http('POST', route('imports.bom.preview'), [], ['file' => $upload]);
+            $check($response->getStatusCode() === 422 && isset(json_decode($response->getContent(), true)['errors']['file']),
+                'BOM upload rejects unrelated, missing or duplicate headers without redirecting to preview.');
+        }
+        $check(ImportBatch::count() === $batchCount && Storage::disk('local')->allFiles('imports') === $archivesBefore,
+            'Rejected headers do not create preview records or archive files.');
+
         $create = $http('GET', route('bom.create'));
         $bomCount = BomMaster::count();
         $categoryCount = Category::count();
@@ -251,6 +277,13 @@ use Illuminate\Support\Facades\DB;
         $soHeaders = [...array_keys(ExcelHeaderMapper::SO), 'Nov-48', 'Dec-48'];
         $soRow = fn ($values, $quantities = [0, 0]) => [...array_map(fn ($field) => $values[$field] ?? null, array_values(ExcelHeaderMapper::SO)), ...$quantities];
         $importData = ['mode' => 'upsert', 'base_month' => '2048-11', 'end_month' => '2048-12'];
+        $soWithExtra = $imports->preview('SO', $importData, $workbook(
+            ['Extra', ...$soHeaders, 'Jan-49'],
+            [['discard', ...$soRow($so, [3, 4]), 99]],
+        ));
+        $check($soWithExtra->status === 'preview' && $soWithExtra->headers === $soHeaders &&
+            $soWithExtra->rows()->firstOrFail()->raw_values === $soRow($so, [3, 4]),
+            'SO excludes unknown columns and unselected months from stored preview rows.');
         foreach (ExcelHeaderMapper::SO as $label => $field) {
             $batch = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow([...$so, $field => null])]));
             $check($batch->status === 'invalid' && $batch->failed_rows === 1, 'SO Excel requires '.$label.'.');

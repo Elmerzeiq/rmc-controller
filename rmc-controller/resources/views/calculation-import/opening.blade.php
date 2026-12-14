@@ -63,6 +63,9 @@
                 <span><x-status-badge :status="$batch->status" /> · {{ $batch->valid_rows }} valid / {{ $batch->failed_rows }} bermasalah / {{ $batch->summary['skipped_rows'] }} dilewati</span>
             </div>
             <div class="card-body">
+                @if ($batch->summary['ignored_column_count'] ?? 0)
+                    <x-alert type="warning">{{ $batch->summary['ignored_column_count'] }} kolom diabaikan.</x-alert>
+                @endif
                 @if ($batch->summary['errors'] ?? [])
                     <x-alert type="error"><ul class="mb-0">@foreach ($batch->summary['errors'] as $message)<li>{{ $message }}</li>@endforeach</ul></x-alert>
                 @endif

@@ -103,7 +103,7 @@ try {
         $comboRow([...$comboFields, 'part_no_erp' => 'SYNTH-CATEGORY-IMPORT-A', 'category' => 'import name']),
         $comboRow([...$comboFields, 'part_no_erp' => 'SYNTH-CATEGORY-IMPORT-B', 'category' => 'IMPORT NAME']),
     ]));
-    $comboCategoryColumn = array_search('category', array_values(ExcelHeaderMapper::BOM), true);
+    $comboCategoryColumn = array_search('category', array_values(ExcelHeaderMapper::bomInputFields()), true);
     $check($comboBatch->status === 'preview' && Category::count() === $comboImportCount &&
         $comboBatch->rows()->first()->normalized_values['category'] === 'IMPORT NAME' &&
         $comboBatch->rows()->first()->raw_values[$comboCategoryColumn] === 'import name',

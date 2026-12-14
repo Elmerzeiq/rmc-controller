@@ -39,6 +39,48 @@ try {
         A3DailyValue::orderBy('id')->get()->toArray(), PlanningState::current()->toArray(),
     ];
 
+    DB::beginTransaction();
+    try {
+        $editUrl = '/calculation-import/'.$ciKey.'/edit';
+        $manualUrl = route('calculation-import.store');
+        $list = $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan->id, 'q' => '000-CI-MAT']));
+        $check($list->query('//a[@data-ci-edit-target and contains(@href,"'.$editUrl.'") and contains(@href,"period='.$ciJan->id.'")]')->length === 1,
+            'The projection table links to the target editor for the selected material and month.');
+        $edit = $http('GET', $editUrl, ['period' => $ciJan->id, 'source' => 'IMPORT']);
+        $editForm = $ciXpath($edit);
+        $check($edit->getStatusCode() === 200 && $editForm->query('//form[@action="'.$manualUrl.'"]//input[@name="target_level"]')->length === 1 &&
+            $editForm->query('//input[@name="opening_stock"]')->length === 0,
+            'The manual form edits only the target for the selected material and month.');
+        $before = $ciRow($ciJan);
+        $localTarget = $ci->rows($ciJan, null, null, 'LOCAL')->firstWhere('material_key', $localKey)['target_level'];
+        $payload = $ciPayload(['period' => $ciJan->id, 'source' => 'IMPORT', 'target_level' => '2,5']);
+        $check($http('POST', $manualUrl, [...$payload, 'opening_stock' => '999'])->getStatusCode() === 422 &&
+            $http('POST', $manualUrl, [...$payload, 'target_level' => '-1'])->getStatusCode() === 422,
+            'Manual target input rejects opening stock changes and negative targets.');
+        $check($http('POST', $manualUrl, $payload)->getStatusCode() === 302 &&
+            $ciRow($ciJan)['target_level'] === '2.500000' && $ciRow($ciJan)['plan'] !== $before['plan'] &&
+            $ciRow($ciJan)['opening_stock'] === $before['opening_stock'] &&
+            $ci->rows($ciJan, null, null, 'LOCAL')->firstWhere('material_key', $localKey)['target_level'] === $localTarget,
+            'Saving the target recalculates the selected plan and preserves opening stock and the other SOURCE.');
+        $preview = $levels->preview($workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', 3, null]]), [...$range, 'source' => null]);
+        $check($preview->rows()->firstOrFail()->differences['2039-01-01']['before'] === '2.500000',
+            'Excel preview reads the target saved through manual input.');
+        $levels->commit($preview);
+        $check($http('POST', $manualUrl, $payload)->getStatusCode() === 422 &&
+            $ciRow($ciJan)['target_level'] === '3.000000',
+            'A stale manual form cannot overwrite an Excel import.');
+        $check($http('POST', $manualUrl, $ciPayload(['period' => $ciJan->id, 'source' => 'IMPORT', 'target_level' => '']))->getStatusCode() === 302 &&
+            $ciRow($ciJan)['target_level'] === null && $ciRow($ciJan)['plan'] === null,
+            'An empty target clears the selected month through the manual form.');
+        auth()->guard('web')->setUser($viewer);
+        $check($http('POST', $manualUrl, $payload)->getStatusCode() === 403 &&
+            $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan->id, 'q' => '000-CI-MAT']))->query('//a[@data-ci-edit-target]')->length === 0,
+            'Viewers cannot submit or see manual target controls.');
+    } finally {
+        DB::rollBack();
+        auth()->guard('web')->setUser($user->fresh());
+    }
+
     $ciLevelFormResponse = $http('GET', '/calculation-import/input-level', $range);
     $form = $ciXpath($ciLevelFormResponse);
     $check($ciLevelFormResponse->getStatusCode() === 200 &&
@@ -168,10 +210,15 @@ try {
         ['SOURCE', 'PART NO ERP', 'UNIT', '2039-01', 'Jan-2039'],
         ['SOURCE', 'PART NO ERP', 'UNIT', '2039-01', '2039-03'],
     ] as $badHeaders) {
-        $bad = $levels->preview($workbook($badHeaders, [['IMPORT', '000-CI-MAT', 'PCS', 1, 2]]), [...$range, 'source' => null]);
-        $check($bad->status === 'invalid' && $bad->summary['errors'],
-            'Missing, duplicate and out-of-range month headers block the entire import.');
+        $batchCount = ImportBatch::count();
+        $reject(fn () => $levels->preview($workbook($badHeaders, [['IMPORT', '000-CI-MAT', 'PCS', 1, 2]]), [...$range, 'source' => null]),
+            'Missing or duplicate required headers reject the upload before preview.');
+        $check(ImportBatch::count() === $batchCount, 'Invalid stock level headers do not create a batch.');
     }
+    $extraMonth = $levels->preview($workbook([...$headers, '2039-03'], [['IMPORT', '000-CI-MAT', 'PCS', 1, 2, 99]]), [...$range, 'source' => null]);
+    $check($extraMonth->status === 'preview' && $extraMonth->headers === $headers &&
+        $extraMonth->rows()->firstOrFail()->raw_values === ['IMPORT', '000-CI-MAT', 'PCS', 1, 2],
+        'Months outside the selected range are ignored when all required headers are present.');
     $formulaFile = $workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', '=1+2', 2]]);
     $cachedFormula = $levels->preview($formulaFile, [...$range, 'source' => null]);
     $check($cachedFormula->status === 'preview' && $cachedFormula->rows()->first()->normalized_values['targets']['2039-01-01'] === '3.000000',

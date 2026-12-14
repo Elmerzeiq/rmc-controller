@@ -105,8 +105,6 @@ class ImportCalculationOpeningImportService
                     $errors[] = "Bulan berulang: $header.";
                 }
                 $months[$month] = $index;
-            } elseif (trim($header) !== '') {
-                $errors[] = "Header tidak dikenal atau di luar rentang bulan: $header.";
             }
         }
         foreach (self::HEADERS as $header => $field) {
@@ -140,7 +138,11 @@ class ImportCalculationOpeningImportService
             $periods = $this->periods(PlanningPeriod::findOrFail($data['period']), PlanningPeriod::findOrFail($data['through']));
             $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
             $mapping = $this->mapping($book['headers'], $periods);
-            $errors = $mapping['errors'];
+            [$book, $mapping['fixed'], $mapping['months']] = $this->workbook->selectColumns(
+                $book, $mapping['errors'], $mapping['fixed'], $mapping['months'],
+            );
+            unset($mapping['errors']);
+            $errors = [];
             $materials = $this->calculations->rows($periods->first(), null, null, $source)->keyBy('material_key');
             $inputs = ImportCalculationInput::whereIn('month', $periods->map(fn ($period) => $period->month->format('Y-m-d')))
                 ->whereIn('material_key', $materials->keys())->get()->groupBy('material_key');
@@ -223,7 +225,8 @@ class ImportCalculationOpeningImportService
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
                         'summary' => ['source' => $source, 'period' => $periods->first()->id, 'through' => $periods->last()->id,
                             'months' => $periods->map(fn ($period) => $period->month->format('Y-m-d'))->all(),
-                            'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped],
+                            'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped,
+                            'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
                     ]);
                     foreach ($rows as $row) {

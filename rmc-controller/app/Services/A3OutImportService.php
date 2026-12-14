@@ -33,6 +33,7 @@ class A3OutImportService
 
     public function __construct(
         private WorkbookService $workbook,
+        private ExcelHeaderMapper $headers,
         private ImportCalculationService $calculations,
         private ImportValidationService $validation,
         private AuditLogService $audit,
@@ -131,25 +132,12 @@ class A3OutImportService
             }
             $headers = $transactionType === 'transfer' ? self::TRANSFER_HEADERS : self::HEADERS;
             $quantityHeader = $transactionType === 'transfer' ? 'QTY TRANSFER' : 'QTY KELUAR';
+            [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], $headers, array_values($headers));
+            [$book, $mapping] = $this->workbook->selectColumns($book, $headerErrors, $mapping);
+            $errors = [];
+
             $snapshot = $this->state();
             $context = $this->context($date, $source, $warehouseId);
-            $mapping = [];
-            $errors = [];
-            foreach ($book['headers'] as $index => $header) {
-                $label = mb_strtoupper(preg_replace('/\s+/', ' ', trim($header)));
-                if (! isset($headers[$label])) {
-                    $errors[] = 'Kolom tidak dikenal: '.$header.'. Gunakan template import A3.';
-                } elseif (isset($mapping[$headers[$label]])) {
-                    $errors[] = 'Header duplikat: '.$header.'.';
-                } else {
-                    $mapping[$headers[$label]] = $index;
-                }
-            }
-            foreach (['source', 'part_no_erp', 'unit', 'quantity'] as $field) {
-                if (! array_key_exists($field, $mapping)) {
-                    $errors[] = 'Header wajib belum tersedia: '.array_search($field, $headers, true).'.';
-                }
-            }
             $rows = [];
             $keys = [];
             foreach ($book['rows'] as $row) {
@@ -278,7 +266,7 @@ class A3OutImportService
                             'date' => $date, 'source' => $source, 'warehouse_id' => $warehouseId,
                             'transaction_type' => $transactionType, 'to_warehouse_id' => $toWarehouseId,
                             'report_id' => $context['report']->id,
-                            'state' => $snapshot, 'errors' => $errors],
+                            'state' => $snapshot, 'errors' => $errors, 'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
                     ]);
                     foreach ($rows as $row) {

@@ -233,6 +233,16 @@ try {
     $expectClosingRejected(fn () => A3Holiday::create(['date' => '2068-11-02', 'name' => 'Closed calendar']),
         'Closed shared calendars are protected.');
 
+    $closedEdit = $http('GET', '/calculation-import/'.$key.'/edit', ['period' => $nov->id, 'source' => 'IMPORT']);
+    $closedWrite = $http('POST', route('calculation-import.store'), [
+        'period' => $nov->id, 'source' => 'IMPORT', 'material_key' => $key,
+        'revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision, 'target_level' => '2',
+    ]);
+    $check($closedEdit->getStatusCode() === 200 &&
+        ! str_contains($closedEdit->getContent(), 'name="target_level"') &&
+        $closedWrite->getStatusCode() === 422 && isset(json_decode($closedWrite->getContent(), true)['errors']['closing']),
+        'The manual target editor and backend both enforce month closing.');
+
     $targetFile = $workbook(['SOURCE', 'PART NO ERP', 'UNIT', '2068-11'], [
         ['LOCAL', 'CLOSE-00', 'PCS', '2'], ['IMPORT', 'CLOSE-00', 'PCS', '2'],
     ]);

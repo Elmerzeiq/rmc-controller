@@ -191,6 +191,13 @@
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <span class="ci-level ci-level-{{ $levelState }}" data-ci-projected-level>{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['stock_level']) }}</span>
                                 <small class="ci-cell-note d-block" data-ci-target-level>Target {{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['target_level']) }}</small>
+                                @can('import.manage')
+                                    @if ($projectionPeriod && ! $calculation['closed_id'])
+                                        <a class="ci-cell-note d-block" data-ci-edit-target
+                                            href="{{ route('calculation-import.edit', ['key' => $row['material_key'], 'period' => $projectionPeriod->id, 'source' => $source ?? '']) }}"
+                                            aria-label="Edit target {{ $row['part_no_erp'] }} {{ $row['unit'] }} {{ $row['source'] }} {{ $projectionPeriod->month->translatedFormat('F Y') }}">Edit target</a>
+                                    @endif
+                                @endcan
                             </td>
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}" data-ci-actual-as-of="{{ $calculation['actual_as_of'] }}">
                                 <span class="ci-level ci-level-{{ $actualLevelState }}">{{ \App\Services\ImportCalculationFormula::formatTwoDecimals($calculation['actual_stock_level']) }}</span>

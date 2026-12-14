@@ -100,8 +100,8 @@ try {
     $main = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id]));
     $check($main->query('//a[@data-import-opening-stock]')->length === 1 &&
         $main->query('//a[@data-input-opening-stock]')->length === 0, 'Calculation offers separate opening import and removes manual stock actions.');
-    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 302, 'Legacy edit links redirect to import.');
-    $check($http('POST', '/calculation-import', $ciPayload(['opening_stock' => '999', 'target_level' => '9']))->getStatusCode() === 405, 'Manual input endpoint is no longer writable.');
+    $check($http('POST', route('calculation-import.store'), $ciPayload(['opening_stock' => '999', 'target_level' => '9']))->getStatusCode() === 422,
+        'The manual target endpoint cannot also change opening stock.');
     $template = $opening->template(collect([$ciDec]), null);
     $check($template['headers'] === $headers && $template['rows']->count() === $ci->materialOptions(null)->count(), 'Template contains selected month, eligible SOURCE and UNIT combinations.');
     $download = $http('GET', $path.'/template', ['period' => $ciDec->id, 'source' => '']);
@@ -172,9 +172,8 @@ try {
         $check($bad->status === 'invalid', 'Invalid quantities, duplicates, identities and empty files cannot commit.');
         $reject(fn () => $opening->commit($bad), 'Invalid import is rejected atomically.');
     }
-    $wrongMonth = $opening->preview($workbook(['SOURCE','PART NO ERP','UNIT','STOK AWAL 2039-01'],
-        [['IMPORT','000-CI-MAT','PCS',1]]), $data);
-    $check($wrongMonth->status === 'invalid', 'Workbook from a different calculation month is rejected.');
+    $reject(fn () => $opening->preview($workbook(['SOURCE','PART NO ERP','UNIT','STOK AWAL 2039-01'],
+        [['IMPORT','000-CI-MAT','PCS',1]]), $data), 'Workbook from a different calculation month is rejected before preview.');
     $wrongSource = $opening->preview($workbook($headers, [['LOCAL','000-CI-MAT','PCS',1]]), [...$data, 'source' => 'IMPORT']);
     $check($wrongSource->status === 'invalid', 'Selected SOURCE cannot be bypassed in workbook.');
     $preciseFile = $workbook($headers, [['IMPORT','CI-UNUSED','PCS',null]]);

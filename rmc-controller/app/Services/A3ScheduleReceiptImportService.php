@@ -27,6 +27,7 @@ class A3ScheduleReceiptImportService
 
     public function __construct(
         private WorkbookService $workbook,
+        private ExcelHeaderMapper $headers,
         private ImportCalculationService $calculations,
         private ImportValidationService $validation,
         private AuditLogService $audit,
@@ -76,6 +77,11 @@ class A3ScheduleReceiptImportService
         }
 
         return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename) {
+            [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], self::HEADERS, [
+                'part_no_erp', 'unit', 'quantity', 'reference',
+            ]);
+            [$book, $mapping] = $this->workbook->selectColumns($book, $headerErrors, $mapping);
+
             $date = $data['date'];
             $warehouseId = (int) ($data['warehouse_id'] ?? auth()->user()?->warehouseScopeId()
                 ?? Warehouse::where('code', 'UTAMA')->value('id'));
@@ -101,24 +107,6 @@ class A3ScheduleReceiptImportService
                 JSON_THROW_ON_ERROR,
             ));
             $lines = $report->lines()->with('dailyValues')->get()->keyBy('material_key');
-            $mapping = [];
-            $errors = [];
-            foreach ($book['headers'] as $index => $header) {
-                $label = mb_strtoupper(preg_replace('/\s+/', ' ', trim($header)));
-                if (! isset(self::HEADERS[$label])) {
-                    $errors[] = 'Kolom tidak dikenal: '.$header.'. Gunakan template import A3.';
-                } elseif (isset($mapping[self::HEADERS[$label]])) {
-                    $errors[] = 'Header duplikat: '.$header.'.';
-                } else {
-                    $mapping[self::HEADERS[$label]] = $index;
-                }
-            }
-            foreach (['part_no_erp', 'unit', 'quantity', 'reference'] as $field) {
-                if (! array_key_exists($field, $mapping)) {
-                    $errors[] = 'Header wajib belum tersedia: '.array_search($field, self::HEADERS, true).'.';
-                }
-            }
-
             $rows = [];
             $keys = [];
             foreach ($book['rows'] as $row) {
@@ -256,16 +244,16 @@ class A3ScheduleReceiptImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($report, $date, $month, $warehouseId, $filename, $path, $stored, $book, $mapping, $errors, $rows, $valid, $snapshot) {
+                return DB::transaction(function () use ($report, $date, $month, $warehouseId, $filename, $path, $stored, $book, $mapping, $rows, $valid, $snapshot) {
                     $batch = ImportBatch::create([
                         'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'daily_replace',
-                        'status' => $errors || $valid !== count($rows) ? 'invalid' : 'preview',
+                        'status' => $valid !== count($rows) ? 'invalid' : 'preview',
                         'filename' => $filename, 'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
                         'base_month' => $month.'-01', 'end_month' => $month.'-01',
                         'planning_revision' => PlanningState::current()->revision,
                         'headers' => $book['headers'], 'header_mapping' => $mapping,
                         'summary' => ['date' => $date, 'month' => $month, 'warehouse_id' => $warehouseId, 'report_id' => $report->id,
-                            'state' => $snapshot, 'errors' => $errors],
+                            'state' => $snapshot, 'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
                     ]);
                     foreach ($rows as $row) {

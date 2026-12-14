@@ -81,7 +81,7 @@ try {
     $ciPayload = fn ($values) => ['revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision,
         'period' => $ciDec->id, 'material_key' => $ciKey, ...$values];
     // Existing calculation fixtures exercise domain input validation directly.
-    // User-facing writes now use the separate opening/level Excel endpoints.
+    // Opening balances use Excel in the interface. These fixtures also exercise the underlying save logic.
     $ciSubmit = function (array $data) use ($ci) {
         if (! auth()->user()?->hasPermission('import.manage')) {
             return response('', 403);
@@ -143,8 +143,8 @@ try {
         json_encode($a3Pcs['line']->only([
             'part_no_erp', 'part_name', 'unit', 'snp', 'plan_production', 'forecast_usage',
         ])));
-    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 302,
-        'Legacy manual links redirect to the opening import.');
+    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciDec->id])->getStatusCode() === 200,
+        'The material edit link opens the manual target form.');
     $initialCiPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
     $check($initialCiPage->query('//a[@data-import-opening-stock]')->length === 1 &&
         $initialCiPage->query('//a[@data-input-opening-stock]')->length === 0,
@@ -181,8 +181,10 @@ try {
     $check($ciRow($ciJan)['plan'] === '0' && $ciRow($ciJan)['stock_end'] === '80.000000',
         'An explicit monthly target calculates a plan using the carried opening balance.');
     $check($ciRow($ciJan)['input']->opening_stock === '777.000000', 'Automatic carry-over does not overwrite a stored manual stock fallback.');
-    $check($http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciJan->id])->getStatusCode() === 302,
-        'Legacy links from carried months also redirect to import.');
+    $carriedEdit = $http('GET', '/calculation-import/'.$ciKey.'/edit', ['period' => $ciJan->id]);
+    $check($carriedEdit->getStatusCode() === 200 &&
+        $ciXpath($carriedEdit)->query('//input[@name="opening_stock"]')->length === 0,
+        'Months with carried balances also offer target editing and no opening stock field.');
     $check($ciRow($ciFeb)['stock_end'] === '35.000000' && $ciRow($ciFeb)['stock_level'] === null &&
         $ciRow($ciMar)['plan'] === null, 'Explicit zero and a missing next forecast have distinct outcomes.');
     $check($ciSubmit($ciPayload(['period' => $ciJan->id, 'opening_stock' => '999', 'target_level' => '1.5']))->getStatusCode() === 422,

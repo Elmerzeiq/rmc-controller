@@ -238,8 +238,9 @@ try {
         $reject(fn () => $stockImports->commit('minimum', $invalid), 'Invalid batches cannot commit.');
         $check($snapshot() === $before, 'Invalid imports leave all operational data unchanged.');
     }
-    $wrongMonth = $stockImports->preview('minimum', $workbook($headers('minimum','2039-01'), [['IMPORT','000-CI-MAT','PCS',1]]), $base);
-    $check($wrongMonth->status === 'invalid', 'Wrong-month template is rejected.');
+    $reject(fn () => $stockImports->preview('minimum',
+        $workbook($headers('minimum','2039-01'), [['IMPORT','000-CI-MAT','PCS',1]]), $base),
+        'Wrong-month template is rejected before preview.');
     $wrongSource = $stockImports->preview('minimum', $workbook($headers('minimum'), [['LOCAL','000-CI-MAT','PCS',1]]), [...$base,'source'=>'IMPORT']);
     $check($wrongSource->status === 'invalid', 'Workbook cannot bypass selected SOURCE.');
     $stale = $stockImports->preview('minimum', $workbook($headers('minimum'), [['IMPORT','000-CI-MAT','PCS',1]]), $base);

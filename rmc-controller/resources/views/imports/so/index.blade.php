@@ -176,7 +176,7 @@
                             Gunakan angka Excel atau desimal bertitik. Isi nol secara eksplisit bila qty memang nol.
                             Pada mode Tambah/perbarui SO, kosongkan bulan yang ingin dibiarkan tetap.
                         </li>
-                        <li>Kolom tambahan dan nilai mentah tetap disimpan untuk audit.</li>
+                        <li>Preview hanya menampilkan kolom yang dipakai. Kolom tambahan diabaikan.</li>
                         <li>File berformula harus sudah dihitung dan disimpan di Excel.</li>
                     </ul>
                 </x-card>

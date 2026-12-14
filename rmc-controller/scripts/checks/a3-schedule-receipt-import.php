@@ -234,18 +234,14 @@ try {
     $weekendPreview = $service->preview($file, ['date' => '2038-12-18']);
     $check($weekendPreview->status === 'preview',
         'Schedule Receipt import accepts a weekend without changing workdays.');
-    $missingUnit = $service->preview($workbook(
-        ['SOURCE', 'PART NO ERP', 'QTY SCHEDULE RECEIPT'],
-        [['IMPORT', '000-CI-MAT', 1]],
-    ), ['date' => $scheduleDate]);
-    $check($missingUnit->status === 'invalid' && $missingUnit->summary['errors'],
-        'A missing required material identity column is reported without writing A3 values.');
-    $missingInvoice = $service->preview($workbook(
+    $reject(fn () => $service->preview($workbook(
+        ['SOURCE', 'PART NO ERP', 'QTY SCHEDULE RECEIPT', 'NO INVOICE'],
+        [['IMPORT', '000-CI-MAT', 1, 'INV-001']],
+    ), ['date' => $scheduleDate]), 'A missing UNIT header rejects Schedule Receipt before preview.');
+    $reject(fn () => $service->preview($workbook(
         ['PART NO ERP', 'UNIT', 'QTY SCHEDULE RECEIPT'],
         [['CI-UNUSED', 'PCS', 1]],
-    ), ['date' => $scheduleDate]);
-    $check($missingInvoice->status === 'invalid' && $missingInvoice->summary['errors'],
-        'A missing required NO INVOICE column is rejected before any changes are committed.');
+    ), ['date' => $scheduleDate]), 'A missing NO INVOICE header rejects Schedule Receipt before preview.');
 
     $withinMonthDate = CarbonImmutable::parse($scheduleDate)->addDay()->format('Y-m-d');
     $withinMonth = $service->preview($workbook($headers, [

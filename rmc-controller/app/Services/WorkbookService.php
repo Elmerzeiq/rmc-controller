@@ -97,6 +97,46 @@ class WorkbookService
         return compact('headers', 'rows');
     }
 
+    /**
+     * Keep mapped columns in workbook order and return the mappings with their new indexes.
+     */
+    public function selectColumns(array $book, array $errors, array ...$mappings): array
+    {
+        $columns = array_values(array_unique(array_merge(...array_map('array_values', $mappings))));
+        sort($columns, SORT_NUMERIC);
+        if (! $columns) {
+            array_unshift($errors, 'Tidak ada header yang cocok dengan template import. Gunakan template yang sesuai.');
+        }
+        if ($errors) {
+            throw ValidationException::withMessages(['file' => $errors]);
+        }
+
+        $indexes = array_flip($columns);
+        $ignoredCount = count($book['headers']) - count($columns);
+        $project = static fn (array $values) => array_values(array_intersect_key($values, $indexes));
+        $rows = [];
+        foreach ($book['rows'] as $row) {
+            $raw = $project($row['raw']);
+            if (! count(array_filter($raw, fn ($value) => $value !== null && $value !== ''))) {
+                continue;
+            }
+            $rows[] = [
+                'line' => $row['line'],
+                'raw' => $raw,
+                'formatted' => $project($row['formatted']),
+                'errors' => $project($row['errors_by_column']),
+            ];
+        }
+        if (! $rows) {
+            throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data pada kolom yang sesuai template.']);
+        }
+
+        return [
+            ['headers' => $project($book['headers']), 'rows' => $rows, 'ignored_column_count' => $ignoredCount],
+            ...array_map(fn ($mapping) => array_map(fn ($index) => $indexes[$index], $mapping), $mappings),
+        ];
+    }
+
     public function scalar(mixed $value): mixed
     {
         return is_array($value) && array_key_exists('formula', $value) ? $value['cached'] : $value;

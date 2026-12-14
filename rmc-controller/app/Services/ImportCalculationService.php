@@ -308,7 +308,7 @@ class ImportCalculationService
             $input = ImportCalculationInput::firstOrNew(['month' => $period->month->format('Y-m-d'),
                 'material_key' => $data['material_key']]);
             $before = $input->exists ? $input->toArray() : null;
-            app(MaterialMonthClosingGuard::class)->assertMaterialWritable($period->month->format('Y-m-d'), $row['material_key']);
+            app(MaterialMonthClosingGuard::class)->assertMaterialWritable($period->month->format('Y-m-d'), $row['material_key'], $row['source']);
             $values = ['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
                 'target_level' => $this->decimal($data['target_level']), 'revision' => $input->revision + 1];
             if ($row['opening_editable'] && array_key_exists('opening_stock', $data)) {
