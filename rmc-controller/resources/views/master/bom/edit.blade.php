@@ -172,13 +172,12 @@
                         :value="$bom->rasio_ng" required />
                 </div>
                 <div class="col-md-6 col-xl-3">
-                    <x-form.select
+                    <x-form.master-input
                         name="unit"
                         label="UNIT"
                         :options="$units"
                         :value="$bom->unit"
-                        placeholder="Pilih unit"
-                        help="Kelola satuan melalui Master data > Unit." required />
+                        maxlength="32" required />
                 </div>
             </div>
         </x-card>

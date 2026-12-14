@@ -11,7 +11,6 @@ use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
 use App\Services\ReportExportService;
 use App\Services\UnitManagementService;
-use Database\Seeders\UnitSeeder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -27,16 +26,11 @@ DB::beginTransaction();
 try {
     auth()->guard('web')->setUser($user->fresh());
     $unitService = app(UnitManagementService::class);
-    $unitSeeder = app(UnitSeeder::class);
-    $unitSeeder->run();
-    $check(Unit::count() === 5, 'Unit seeding must provide the five initial units.');
-    $pcs = Unit::where('code', 'PCS')->firstOrFail();
+    $pcs = Unit::firstOrCreate(['code' => 'PCS'], ['name' => 'Custom piece name', 'is_active' => true]);
     $pcs->update(['name' => 'Custom piece name', 'is_active' => false]);
-    $unitSeeder->run();
-    $check(
-        $pcs->fresh()->name === 'Custom piece name' && ! $pcs->fresh()->is_active,
-        'Repeated Unit seeding must preserve configured names and status.',
-    );
+    $reject(fn () => $unitService->register('pcs'), 'Automatic registration must not reactivate inactive units.');
+    $check($pcs->fresh()->name === 'Custom piece name' && ! $pcs->fresh()->is_active,
+        'Automatic registration preserves configured names and inactive status.');
     $unitCookies = [];
     $unitHttp = function ($method, $url, $payload = []) use ($httpKernel, &$unitCookies) {
         $response = $httpKernel->handle(Request::create(
@@ -119,14 +113,14 @@ try {
             $kg->bomRows()->whereKey($unitBom->id)->exists(),
         'Manual BOM must persist and relate a normalized Unit code.',
     );
-    foreach (['NOT_REGISTERED', 'PCS'] as $invalidCode) {
+    foreach (['BAD CODE', str_repeat('X', 33), 'PCS'] as $invalidCode) {
         $reject(
             fn () => app(BomMasterService::class)->values(completeBomFixture([...$unitFields, 'unit' => $invalidCode])),
-            'Unknown or inactive Unit codes must be rejected by BOM services.',
+            'Malformed or inactive Unit codes must be rejected by BOM services.',
         );
         $check(
             $unitHttp('POST', route('bom.preview'), [...$unitFields, 'unit' => $invalidCode])->getStatusCode() === 422,
-            'BOM HTTP validation must reject unknown or inactive Units.',
+            'BOM HTTP validation must reject malformed or inactive Units.',
         );
     }
     $bomForm = $unitHttp('GET', route('bom.edit', $unitBom));
@@ -135,8 +129,8 @@ try {
     $bomUnitXpath = new DOMXPath($bomUnitDom);
     $check(
         $bomForm->getStatusCode() === 200 &&
-            $bomUnitXpath->query('//select[@name="unit"]/option[@value="KG" and @selected]')->length === 1 &&
-            $bomUnitXpath->query('//select[@name="unit"]/option[@value="PCS"]')->length === 0,
+            $bomUnitXpath->query('//input[@name="unit" and @value="KG" and @maxlength="32"]')->length === 1 &&
+            $bomUnitXpath->query('//button[@data-master-option="PCS"]')->length === 0,
         'BOM Unit dropdown must select the saved code and exclude inactive units.',
     );
     $check(
@@ -159,14 +153,28 @@ try {
         BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->firstOrFail()->unit === 'KG',
         'Committing a legacy workbook must not erase an assigned Unit.',
     );
-    $invalidUnitBatch = $imports->preview('BOM', [], $workbook($unitHeaders, [$unitRow([...$unitFields, 'unit' => 'BAD_UNIT'])]));
+    $invalidUnitBatch = $imports->preview('BOM', [], $workbook($unitHeaders, [$unitRow([...$unitFields, 'unit' => 'BAD UNIT'])]));
     $check(
         $invalidUnitBatch->status === 'invalid' && str_contains(implode(' ', $invalidUnitBatch->rows()->first()->errors), 'UNIT'),
-        'Import preview must report unknown Unit codes on their source row.',
+        'Import preview must report malformed Unit codes on their source row.',
     );
+    $newUnitFields = [...$unitFields, 'part_no_erp' => 'UNIT-NEW-MANUAL', 'unit' => ' auto_unit '];
+    $newPreview = $unitHttp('POST', route('bom.preview'), $newUnitFields);
+    $check($newPreview->getStatusCode() === 200 && ! Unit::where('code', 'AUTO_UNIT')->exists(),
+        'Manual preview accepts a new normalized Unit without creating master data.');
+    $newUnitDom = new DOMDocument;
+    @$newUnitDom->loadHTML($newPreview->getContent());
+    $newUnitToken = (new DOMXPath($newUnitDom))->query('//input[@name="token"]')->item(0)?->getAttribute('value');
+    $check($unitHttp('POST', route('bom.commit'), ['token' => $newUnitToken, 'confirmed' => 1])->getStatusCode() === 302
+        && Unit::where('code', 'AUTO_UNIT')->where('name', 'AUTO_UNIT')->where('is_active', true)->exists(),
+        'Manual commit creates a new active Unit with its code as the initial name.');
+    $unitService->register(' auto_unit ');
+    $check(Unit::where('code', 'AUTO_UNIT')->count() === 1, 'Repeated registration never duplicates normalized Unit codes.');
+    Unit::where('code', 'M')->delete();
     $validUnitBatch = $imports->preview('BOM', [], $workbook($unitHeaders, [$unitRow([...$unitFields, 'unit' => 'm'])]));
-    $check($validUnitBatch->status === 'preview', 'Import must accept registered Unit codes and normalize case.');
+    $check($validUnitBatch->status === 'preview' && ! Unit::where('code', 'M')->exists(), 'Import preview accepts new Unit codes without creating master data.');
     $imports->commit($validUnitBatch);
+    $check(Unit::where('code', 'M')->where('name', 'M')->where('is_active', true)->exists(), 'Import commit registers the new normalized Unit.');
     $currentUnitBoms = BomMaster::currentMaster()->where('part_no_erp', 'UNIT-CHECK-MAT')->get();
     $currentUnitBom = $currentUnitBoms->firstWhere('unit', 'KG');
     $check($currentUnitBoms->count() === 2 &&
@@ -197,7 +205,7 @@ try {
     $unitBook->disconnectWorksheets();
 
     $staleUnitBatch = $imports->preview('BOM', [], $workbook($unitHeaders, [$unitRow([...$unitFields, 'unit' => 'M'])]));
-    $unitService->save(['code' => 'L', 'name' => 'Liter renamed', 'is_active' => true], Unit::where('code', 'L')->firstOrFail());
+    $unitService->save(['code' => 'L', 'name' => 'Liter renamed', 'is_active' => true], Unit::firstOrCreate(['code' => 'L'], ['name' => 'Liter', 'is_active' => true]));
     $reject(fn () => $imports->commit($staleUnitBatch), 'Unit changes must invalidate earlier BOM previews.');
     app(BomManagementService::class)->deactivate($currentUnitBom, app(BomMasterService::class)->revision());
     app(BomManagementService::class)->deactivate($currentUnitBoms->firstWhere('unit', 'M'), app(BomMasterService::class)->revision());
@@ -223,7 +231,7 @@ $app->instance('env', 'testing');
 DB::beginTransaction();
 try {
     auth()->guard('web')->setUser($user->fresh());
-    app(UnitSeeder::class)->run();
+
     $detailRows = BomMaster::count();
     Schema::table('bom_master', function (Blueprint $table) {
         $table->dropColumn(['part_name', 'specification', 'price']);

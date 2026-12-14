@@ -50,7 +50,7 @@ class BomRequest extends BaseRequest
         }
         $rules['category'] = ['required', 'string', 'max:100'];
         $rules['source'][] = Rule::in(['LOCAL', 'IMPORT']);
-        $rules['unit'] = ['required', 'string', 'max:32', Rule::exists('units', 'code')->where('is_active', true)];
+        $rules['unit'] = ['required', 'string', 'max:32', 'regex:/^[A-Z0-9][A-Z0-9._-]*$/D'];
 
         return $rules;
     }

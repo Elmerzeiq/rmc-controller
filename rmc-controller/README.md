@@ -142,7 +142,7 @@ Buka **Master data → Unit** untuk menambah atau mengedit kode, nama, dan statu
 
 Dropdown **UNIT** pada tambah/edit BOM memakai unit aktif. Kolom UNIT berada setelah RASIO NG pada tabel, detail, preview, template, export BOM, dan BOM Conversion. UNIT wajib diisi menggunakan kode aktif dari Master Unit. File import wajib memuat seluruh kolom input BOM; header atau nilai kosong ditolak. Data lama tetap dapat dibaca, tetapi harus dilengkapi saat direvisi.
 
-Jalankan `php artisan migrate` lalu `php artisan db:seed --class=UnitSeeder` pada instalasi yang sudah ada. Seeder menyediakan PCS, KG, M, L, dan SET tanpa menimpa perubahan unit yang sudah ada. BOM lama tidak diberi unit secara otomatis.
+Jalankan `php artisan migrate` pada instalasi yang sudah ada. Unit tidak memerlukan seeder: kode baru dari input/import BOM otomatis tersimpan ke master Unit saat commit berhasil. Preview tidak menambah master Unit. Nama awal unit sama dengan kodenya dan dapat diedit melalui master Unit. Unit nonaktif tetap ditolak. BOM lama tidak diberi unit secara otomatis.
 
 ## Tampilan Data SO
 

@@ -8,6 +8,28 @@ use Illuminate\Validation\ValidationException;
 
 class UnitManagementService
 {
+    public static function normalize(?string $code): ?string
+    {
+        return $code === null ? null : mb_strtoupper(trim($code));
+    }
+
+    // The BOM writer holds the master lock and transaction during registration.
+    public function register(?string $code): void
+    {
+        $code = self::normalize($code);
+        if ($code === null || $code === '') {
+            return;
+        }
+        $errors = app(BomMasterService::class)->unitErrors($code);
+        if ($errors) {
+            throw ValidationException::withMessages(['unit' => $errors]);
+        }
+        $unit = Unit::firstOrCreate(['code' => $code], ['name' => $code, 'is_active' => true]);
+        if ($unit->wasRecentlyCreated) {
+            app(AuditLogService::class)->record('unit.create', $unit, null, $unit->toArray());
+        }
+    }
+
     public function save(array $data, ?Unit $unit = null): Unit
     {
         return app(PlanningLockService::class)->masters(

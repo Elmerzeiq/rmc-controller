@@ -1,4 +1,4 @@
-@props(['name', 'label', 'options' => [], 'value' => null, 'required' => false])
+@props(['name', 'label', 'options' => [], 'value' => null, 'required' => false, 'maxlength' => 255])
 <div class="mb-3">
     <label class="form-label" for="{{ $name }}">{{ $label }} @if ($required)<span class="text-danger">*</span>@endif</label>
     <div class="input-group" data-master-combobox>
@@ -8,7 +8,7 @@
             name="{{ $name }}"
             id="{{ $name }}"
             value="{{ old($name, $value) }}"
-            maxlength="255"
+            maxlength="{{ $maxlength }}"
             placeholder="Pilih atau ketik {{ $label }}"
             autocomplete="off"
             aria-describedby="{{ $name }}-help"

@@ -285,8 +285,8 @@ try {
         }
         $empty = $referenceHttp('GET', route('bom.create'));
         $emptyDom = $referenceDom($empty);
-        $check($empty->getStatusCode() === 200 && $emptyDom->query('//button[@data-master-option]')->length === 0
-            && $emptyDom->query('//*[@data-master-combobox]/input')->length === 4,
+        $check($empty->getStatusCode() === 200 && $emptyDom->query('//*[@data-master-combobox][input[@name!="unit"]]//button[@data-master-option]')->length === 0
+            && $emptyDom->query('//*[@data-master-combobox]/input')->length === 5,
             'Typed input works when all reference masters are empty.');
         $emptyPreview = $referenceHttp('POST', route('bom.preview'), [
             ...$referenceFields, 'part_no_erp' => 'SYNTH-REF-EMPTY',

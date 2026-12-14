@@ -28,7 +28,7 @@ Untuk database yang sudah terpasang, jalankan php artisan rmc:upgrade-bom-detail
 
 ## Unit material
 
-UNIT memakai kode aktif dari **Master data → Unit** dan disimpan pada `bom_master.unit` dengan foreign key ke `units.code`. Kolom ini boleh kosong untuk data lama. Template baru menambahkan UNIT setelah RASIO NG. UNIT wajib diisi untuk input atau revisi baru. File tanpa header UNIT atau dengan UNIT kosong ditolak. Kode tidak terdaftar atau nonaktif ditolak saat preview dan commit.
+UNIT memakai kode aktif dari **Master data → Unit** dan disimpan pada `bom_master.unit` dengan foreign key ke `units.code`. Kolom ini boleh kosong untuk data lama. Template baru menambahkan UNIT setelah RASIO NG. UNIT wajib diisi untuk input atau revisi baru. File tanpa header UNIT atau dengan UNIT kosong ditolak. Kode baru otomatis masuk master Unit saat input/import BOM berhasil disimpan, bukan saat preview. Kode dinormalisasi ke huruf besar, maksimal 32 karakter (huruf, angka, titik, garis bawah, minus). Nama awal sama dengan kode dan dapat diedit di master Unit. Unit nonaktif tetap ditolak. Tidak ada data Unit bawaan dari seeder.
 
 Master Unit menyimpan kode unik, nama, dan status aktif. Admin/Staff dapat menambah dan mengedit; Viewer hanya melihat. Kode yang sudah digunakan BOM atau riwayatnya tidak dapat diganti maupun dihapus. Unit yang dipakai BOM aktif tidak dapat dinonaktifkan. Penghapusan unit yang belum dipakai hanya untuk Admin. Perubahan unit dicatat pada audit dan membatalkan preview lama.
 

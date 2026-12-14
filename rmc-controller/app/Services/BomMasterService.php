@@ -106,8 +106,11 @@ class BomMasterService
 
     public function unitErrors(?string $code): array
     {
-        if ($code !== null && ! Unit::active()->where('code', $code)->exists()) {
-            return ["UNIT '$code' belum terdaftar atau nonaktif. Tambahkan atau aktifkan melalui Master data > Unit."];
+        if ($code !== null && (mb_strlen($code) > 32 || ! preg_match('/^[A-Z0-9][A-Z0-9._-]*$/D', $code))) {
+            return ['UNIT maksimal 32 karakter: huruf, angka, titik, garis bawah, atau tanda minus.'];
+        }
+        if ($code !== null && Unit::where('code', $code)->where('is_active', false)->exists()) {
+            return ["UNIT '$code' nonaktif. Aktifkan melalui Master data > Unit."];
         }
 
         return [];
@@ -154,7 +157,7 @@ class BomMasterService
         if ($fields['category'] !== null && mb_strlen($fields['category']) > 100) {
             $errors[] = 'CATEGORY lebih dari 100 karakter.';
         }
-        $fields['unit'] = isset($fields['unit']) ? strtoupper($fields['unit']) : null;
+        $fields['unit'] = UnitManagementService::normalize($fields['unit'] ?? null);
         $references = $this->caseReferences();
         $errors = [...$errors, ...$this->caseErrors($fields, $references), ...$this->unitErrors($fields['unit'])];
         if ($errors) {
@@ -297,6 +300,7 @@ class BomMasterService
 
     public function registerReferences(array $values): void
     {
+        app(UnitManagementService::class)->register($values['unit']);
         app(DivisionManagementService::class)->register($values['div']);
         app(CustomerManagementService::class)->register($values['customer']);
         app(SupplierManagementService::class)->register($values['supplier_raw']);

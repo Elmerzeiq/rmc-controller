@@ -215,8 +215,7 @@ class BomController extends Controller
                 'supplier_raw' => app(SupplierManagementService::class)->options(),
                 'status' => app(BomStatusManagementService::class)->options(),
             ],
-            'units' => Unit::active()->orderBy('code')->get()
-                ->mapWithKeys(fn ($unit) => [$unit->code => $unit->code.' - '.$unit->name])->all(),
+            'units' => Unit::active()->orderBy('code')->pluck('code')->all(),
         ];
     }
 }

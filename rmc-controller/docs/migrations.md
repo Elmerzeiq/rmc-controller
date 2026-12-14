@@ -83,7 +83,7 @@ Migration penambahan unit menghapus foreign key dan kolom unit saat rollback. Mi
 
 Database lokal telah dipindahkan ke skema ini dengan backup sebelum perubahan. Seluruh 11 baris BOM mempertahankan 16 nilai sumber dan metadata versinya; data SO dan hasil conversion tetap sama. Baseline memiliki 15 migration, diikuti migration Unit, penambahan detail, dan ukuran material BOM. Instalasi lain dengan skema lama memerlukan pemindahan data dan penyelarasan catatan migration terlebih dahulu.
 
-Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate` dan `php artisan db:seed --class=UnitSeeder`. Migration menambah master Unit, kolom nullable, dan ukuran material BOM tanpa mengisi nilai pada BOM lama.
+Instalasi dengan baseline yang sudah berjalan cukup menjalankan `php artisan migrate`. Migration menambah master Unit, kolom nullable, dan ukuran material BOM tanpa mengisi nilai pada BOM lama.
 
 ## Satu rencana aktif
 

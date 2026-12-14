@@ -26,7 +26,6 @@ use App\Services\PlanningPeriodService;
 use App\Services\SalesOrderDataService;
 use App\Services\SalesOrderManualService;
 use Database\Seeders\RolePermissionSeeder;
-use Database\Seeders\UnitSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -125,8 +124,8 @@ try {
     $check((new ImportCalculationInput)->getTable() === 'import_calculation_inputs',
         'Calculation Import uses the primary database table without a separate connection.');
 
+    $check(Unit::count() === 0, 'Fresh installation starts without seeded Units.');
     app(RolePermissionSeeder::class)->run();
-    app(UnitSeeder::class)->run();
     $user = User::create(['name' => 'Plan check', 'email' => 'plan@example.invalid', 'password' => bin2hex(random_bytes(20)), 'is_active' => true]);
     $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
     auth()->guard('web')->setUser($user->fresh());

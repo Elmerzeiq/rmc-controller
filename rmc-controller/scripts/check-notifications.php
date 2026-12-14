@@ -23,7 +23,6 @@ use App\Services\WorkspaceNotification;
 use App\Services\WorkspaceNotificationService;
 use Carbon\Carbon;
 use Database\Seeders\RolePermissionSeeder;
-use Database\Seeders\UnitSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -90,7 +89,6 @@ $workbook = function (array $headers, array $rows) use ($temp) {
 try {
     $check(Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) === 0, 'Fresh migrations succeed.');
     app(RolePermissionSeeder::class)->run();
-    app(UnitSeeder::class)->run();
     $makeUser = function (string $name, ?string $role, bool $active = true, ?int $warehouseId = null) {
         $user = User::create([
             'name' => $name, 'email' => $name.'@example.invalid',
@@ -110,6 +108,8 @@ try {
     auth()->guard('web')->setUser($admin);
     $batch = ImportBatch::create(['user_id' => $admin->id, 'type' => 'BOM', 'mode' => 'manual', 'status' => 'committed',
         'filename' => 'notification-fixture', 'file_hash' => str_repeat('a', 64), 'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now()]);
+    // Raw BOM fixtures bypass the normal BOM writer, so register their unit explicitly.
+    app(\App\Services\UnitManagementService::class)->register('KG');
     foreach (['IMPORT', 'LOCAL'] as $source) {
         BomMaster::create(completeBomFixture(['import_batch_id' => $batch->id, 'part_no_fg_erp' => 'FG-1', 'part_no_erp' => 'MAT-1',
             'source' => $source, 'unit' => 'KG', 'use' => '1', 'snp' => '1', 'is_current' => true, 'is_active' => true]));

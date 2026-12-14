@@ -95,7 +95,7 @@ class BomMasterImportService
             $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
             $key = $this->diff->identity('BOM', $values);
             $old = $existing[$key] ?? null;
-            $values['unit'] = isset($values['unit']) ? strtoupper($values['unit']) : null;
+            $values['unit'] = UnitManagementService::normalize($values['unit'] ?? null);
             $errors = [...$errors, ...$this->master->unitErrors($values['unit'])];
             $before = $old ? collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all() : null;
             $rows[] = [
