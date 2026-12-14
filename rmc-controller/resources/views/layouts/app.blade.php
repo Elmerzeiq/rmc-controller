@@ -130,7 +130,7 @@
     <div class="main-shell">
 
         <header class="topbar">
-            <div class="d-flex align-items-center gap-3">
+            <div class="topbar-brand-group d-flex align-items-center gap-3">
                 <button class="btn btn-light d-none d-lg-inline-flex" type="button" data-sidebar-desktop-toggle
                     aria-label="Sembunyikan navigasi" title="Sembunyikan navigasi" aria-pressed="false">
                     <i class="bi bi-layout-sidebar"></i>
@@ -139,12 +139,15 @@
                     <i class="bi bi-list"></i>
                 </button>
 
-                <div>
-                    <div class="topbar-label">Sistem Informasi Purchasing</div>
-                    <div class="topbar-title">{{ config('app.name') }}</div>
+                <div class="topbar-brand">
+                    <span class="topbar-brand-mark" aria-hidden="true"><i class="bi bi-box-seam"></i></span>
+                    <div class="topbar-brand-copy">
+                        <span class="topbar-brand-name">{{ config('app.name') }}</span>
+                        <span class="topbar-brand-caption">Sistem Informasi Purchasing</span>
+                    </div>
                 </div>
             </div>
-            <div class="d-flex align-items-center gap-3">
+            <div class="topbar-actions d-flex align-items-center gap-3">
                 <span class="text-secondary small d-none d-xl-block">
                     <i class="bi bi-calendar3 me-2"></i>
                     {{ now()->translatedFormat('d F Y') }}

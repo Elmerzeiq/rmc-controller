@@ -127,13 +127,62 @@ body {
     justify-content: space-between;
     gap: 12px;
 }
-.topbar-label {
-    font-size: 0.76rem;
-    color: #77879b;
+.topbar-brand-group,
+.topbar-brand,
+.topbar-brand-copy {
+    min-width: 0;
 }
-.topbar-title {
-    font-weight: 600;
-    font-size: 0.85rem;
+.topbar-brand-group > .btn,
+.topbar-actions {
+    flex-shrink: 0;
+}
+.topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.topbar-brand-mark {
+    display: grid;
+    flex: 0 0 42px;
+    height: 42px;
+    place-items: center;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #2365b5, var(--rmc-navy));
+    box-shadow: 0 3px 8px rgba(var(--rmc-primary-rgb), 0.24), inset 0 1px 0 #ffffff40;
+    color: #fff;
+    font-size: 1.2rem;
+}
+.topbar-brand-name,
+.topbar-brand-caption {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.topbar-brand-name {
+    color: var(--rmc-navy);
+    font-size: clamp(1.3rem, 2vw, 1.65rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
+}
+@supports (background-clip: text) {
+    .topbar-brand-name {
+        background: linear-gradient(105deg, var(--rmc-navy) 8%, #1c60ab 88%);
+        background-clip: text;
+        color: transparent;
+        width: fit-content;
+        max-width: 100%;
+    }
+}
+.topbar-brand-caption {
+    margin-top: 3px;
+    color: #526881;
+    font-size: 0.63rem;
+    font-weight: 700;
+    letter-spacing: 0.085em;
+    line-height: 1.25;
+    text-transform: uppercase;
 }
 .user-avatar {
     display: grid;
@@ -765,7 +814,7 @@ fieldset:disabled .upload-zone {
     .filter-bar {
         padding: 15px;
     }
-    .topbar-label {
+    .topbar-brand-caption {
         display: none;
     }
 }
@@ -1169,10 +1218,22 @@ fieldset:disabled .upload-zone {
     .topbar > .d-flex {
         gap: 0.5rem !important;
     }
-    .topbar-title {
-        max-width: 100px;
-        font-size: 0.75rem;
-        line-height: 1.3;
+    .topbar-brand {
+        gap: 7px;
+    }
+    .topbar-brand-mark {
+        flex-basis: 32px;
+        height: 32px;
+        border-radius: 9px;
+        font-size: 0.95rem;
+    }
+    .topbar-brand-name {
+        font-size: 1.15rem;
+    }
+}
+@media (max-width: 359.98px) {
+    .topbar-brand-mark {
+        display: none;
     }
 }
 
