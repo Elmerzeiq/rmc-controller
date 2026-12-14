@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
 use App\Models\BomMaster;
+use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\User;
@@ -202,6 +203,7 @@ class WorkspaceNotificationService
             $this->syncPlanUseAlertsForDate($date, true, $materialKeys);
         }, 3);
     }
+
     public function syncPlanUseAlerts(): void
     {
         $today = CarbonImmutable::today();
@@ -218,7 +220,7 @@ class WorkspaceNotificationService
     {
         $dateKey = $date->format('Y-m-d');
         $report = A3Report::query()->whereDate('month', $date->startOfMonth()->format('Y-m-d'))
-            ->with(['lines.dailyValues' => fn ($query) => $query
+            ->with(['lines.dailyValues.warehouse', 'lines.dailyValues' => fn ($query) => $query
                 ->whereDate('date', $dateKey)->where('type', 'actual_out')])
             ->first();
         if (! $report) {
@@ -246,17 +248,32 @@ class WorkspaceNotificationService
                 6,
             );
 
-            if ($checkOveruse && bccomp($actualOut, $limit, 6) > 0) {
-                $this->sendPlanUseAlert($line, $dateKey, 'a3.plan_use.overuse', [
-                    'title' => $line->part_no_erp.' overuse Plan Use',
-                    'message' => 'Actual Out '.$this->number($actualOut).' '.($line->unit ?? '').
-                        ' melebihi batas '.$this->number($limit).' (Plan Use '.$this->number($planUse).
-                        ' + '.$this->number($tolerance).'%) pada '.$dateKey.'.',
-                    'plan_use' => $planUse,
-                    'actual_out' => $actualOut,
-                    'tolerance_percent' => $tolerance,
-                    'limit' => $limit,
-                ]);
+            if ($checkOveruse) {
+                foreach ($line->dailyValues->groupBy('warehouse_id') as $values) {
+                    $warehouse = $values->first()->warehouse;
+                    if (! $warehouse) {
+                        continue;
+                    }
+                    $warehouseOut = $values->reduce(
+                        fn (string $total, $value) => bcadd($total, $value->quantity, 6),
+                        '0.000000',
+                    );
+                    if (bccomp($warehouseOut, $limit, 6) <= 0) {
+                        continue;
+                    }
+                    $this->sendPlanUseAlert($line, $dateKey, 'a3.plan_use.overuse', [
+                        'title' => $line->part_no_erp.' overuse Plan Use - '.$warehouse->code,
+                        'warehouse_id' => $warehouse->id,
+                        'warehouse' => $warehouse->code.' - '.$warehouse->name,
+                        'message' => 'Gudang '.$warehouse->code.': Actual Out '.$this->number($warehouseOut).' '.($line->unit ?? '').
+                            ' melebihi batas '.$this->number($limit).' (Plan Use '.$this->number($planUse).
+                            ' + '.$this->number($tolerance).'%) pada '.$dateKey.'.',
+                        'plan_use' => $planUse,
+                        'actual_out' => $warehouseOut,
+                        'tolerance_percent' => $tolerance,
+                        'limit' => $limit,
+                    ]);
+                }
             }
 
             if (! $checkOveruse && bccomp($planUse, '0', 6) > 0 && bccomp($actualOut, '0', 6) === 0) {
@@ -274,6 +291,9 @@ class WorkspaceNotificationService
     private function sendPlanUseAlert(A3ReportLine $line, string $date, string $kind, array $details): void
     {
         $alertKey = $kind.':'.$line->material_key.':'.$date;
+        if (isset($details['warehouse_id'])) {
+            $alertKey .= ':warehouse:'.$details['warehouse_id'];
+        }
         $this->send([
             'kind' => $kind,
             ...$details,
@@ -297,7 +317,7 @@ class WorkspaceNotificationService
 
     public function calculationSnapshot(): array
     {
-        $periods = \App\Models\PlanningPeriod::orderBy('month')->get();
+        $periods = PlanningPeriod::orderBy('month')->get();
         if ($periods->isEmpty()) {
             return [];
         }
@@ -363,6 +383,7 @@ class WorkspaceNotificationService
             ]);
         }
     }
+
     public function dismissNotifications($query): int
     {
         return DB::transaction(function () use ($query) {
@@ -383,6 +404,7 @@ class WorkspaceNotificationService
             return $deleted;
         }, 3);
     }
+
     public function bomSnapshot(): array
     {
         return BomMaster::currentMaster()->orderBy('id')->get()
@@ -446,6 +468,7 @@ class WorkspaceNotificationService
                     $cards[] = ['part' => $row['part_no_erp'], 'context' => $context,
                         'label' => $change['status'] === 'added' ? 'Material ditambahkan' : 'Material dihapus / dinonaktifkan',
                         'value' => 'USE '.$this->bomDisplay($row['use'] ?? null), 'metrics' => []];
+
                     continue;
                 }
                 foreach ($change['fields'] as $field) {
@@ -493,6 +516,15 @@ class WorkspaceNotificationService
     {
         $recipients = User::where('is_active', true)
             ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', $permission));
+        if (($data['kind'] ?? '') === 'a3.plan_use.overuse' && isset($data['warehouse_id'])) {
+            $recipients->where(function ($query) use ($data) {
+                $query->whereHas('roles', fn ($roles) => $roles->where('roles.name', 'Admin'))
+                    ->orWhere(function ($query) use ($data) {
+                        $query->where('warehouse_id', $data['warehouse_id'])
+                            ->whereHas('roles', fn ($roles) => $roles->where('roles.name', 'Warehouse'));
+                    });
+            });
+        }
         if (! str_starts_with((string) ($data['kind'] ?? ''), 'a3.')) {
             $recipients->where(function ($query) {
                 $query->whereDoesntHave('roles', fn ($roles) => $roles->where('roles.name', 'Warehouse'))

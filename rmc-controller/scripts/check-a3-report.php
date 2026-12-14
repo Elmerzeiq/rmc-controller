@@ -7,13 +7,15 @@ use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\A3DashboardService;
 use App\Services\A3ReportService;
 use App\Services\AuditLogService;
 use App\Services\ImportCalculationService;
 use App\Services\PlanningLockService;
+use App\Services\WorkspaceNotification;
 use App\Services\WorkspaceNotificationService;
-use Database\Seeders\RolePermissionSeeder;
 use Carbon\CarbonImmutable;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -723,7 +725,7 @@ try {
         $notifications = app(WorkspaceNotificationService::class);
         $notifications->syncPlanUseAlerts();
         $alertRows = DB::table('notifications')
-            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+            ->where('type', WorkspaceNotification::DATABASE_TYPE)
             ->whereIn('data->kind', ['a3.plan_use.overuse', 'a3.plan_use.missing_out'])
             ->get();
         $alertData = $alertRows->map(fn ($row) => json_decode($row->data, true));
@@ -732,10 +734,14 @@ try {
             $alertData->contains(fn ($item) => $item['kind'] === 'a3.plan_use.missing_out' &&
                 $item['date'] === '2027-01-04'),
             'A3 notifies overuse using the material percentage and missing Actual Out after the day ends.');
-        $viewerAlert = $viewer->notifications()
-            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+        $check($viewer->notifications()->where('data->kind', 'a3.plan_use.overuse')->count() === 0,
+            'Viewer does not receive warehouse overuse notifications.');
+        $viewerAlert = $user->notifications()
+            ->where('type', WorkspaceNotification::DATABASE_TYPE)
             ->where('data->kind', 'a3.plan_use.overuse')->firstOrFail();
+        auth()->guard('web')->setUser($user->fresh());
         $openedAlert = $http('POST', '/notifications/'.$viewerAlert->id.'/open');
+        auth()->guard('web')->setUser($viewer->fresh());
         $check($openedAlert->getStatusCode() === 302 &&
             str_contains($openedAlert->headers->get('Location'), '/a3-report?') &&
             str_contains($openedAlert->headers->get('Location'), 'filters='),
@@ -743,7 +749,7 @@ try {
         $countAfterFirstCheck = $alertRows->count();
         $notifications->syncPlanUseAlerts();
         $check(DB::table('notifications')
-            ->where('type', \App\Services\WorkspaceNotification::DATABASE_TYPE)
+            ->where('type', WorkspaceNotification::DATABASE_TYPE)
             ->whereIn('data->kind', ['a3.plan_use.overuse', 'a3.plan_use.missing_out'])
             ->count() === $countAfterFirstCheck,
             'A3 plan-use notifications are deduplicated per material and date.');
@@ -770,7 +776,7 @@ try {
             $check($selectedWarehouseRow['daily']['2027-01-31']['actual_stock'] === $primaryStock &&
                 $selectedWarehouseRow['status'] === 'ok',
                 'STATUS uses total stock from all warehouses while daily stock remains warehouse-filtered.');
-            $dashboardRow = app(\App\Services\A3DashboardService::class)->rows(
+            $dashboardRow = app(A3DashboardService::class)->rows(
                 collect([['line' => $line]]), $warehouse->id,
             )->first();
             $expectedTotal = $line->fresh()->actualStockAt('2027-01-05');
@@ -823,9 +829,8 @@ try {
         CarbonImmutable::setTestNow();
     }
 
-    $dashboard = app(\App\Services\A3DashboardService::class);
-    $day = fn ($date, $receipt, $plan, $min = '10', $working = true) =>
-        ['date' => $date, 'receipt' => $receipt, 'plan' => $plan, 'minimum' => $min, 'working' => $working];
+    $dashboard = app(A3DashboardService::class);
+    $day = fn ($date, $receipt, $plan, $min = '10', $working = true) => ['date' => $date, 'receipt' => $receipt, 'plan' => $plan, 'minimum' => $min, 'working' => $working];
     $projection = $dashboard->project(['20', '30'], '10', [
         $day('2027-01-29', '1000', '20'),
         $day('2027-01-30', '0', '0', null, false),

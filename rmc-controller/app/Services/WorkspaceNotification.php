@@ -88,6 +88,7 @@ class WorkspaceNotification extends Notification
 
         return self::formatQuantity($rounded);
     }
+
     public static function presentation(array $data): array
     {
         if (($data['kind'] ?? '') === 'calculation.changed') {
@@ -162,7 +163,7 @@ class WorkspaceNotification extends Notification
             $cards[] = [
                 'part' => $data['part_no_erp'] ?? '-',
                 'label' => $kind === 'a3.minimum' ? 'On Hand Stock' : 'Actual Out',
-                'context' => $data['date'] ?? '',
+                'context' => implode(' | ', array_filter([$data['warehouse'] ?? null, $data['date'] ?? null])),
                 'value' => $quantity($kind === 'a3.minimum' ? ($data['stock'] ?? null) : ($data['actual_out'] ?? null), $data['unit'] ?? null),
                 'metrics' => $kind === 'a3.minimum' ? [[
                     'label' => 'Batas MIN',
@@ -177,11 +178,12 @@ class WorkspaceNotification extends Notification
         // Stock-only alerts created before the new presentation retain their saved balance.
         if (! $cards && empty($data['changes'])) {
             $cards[] = ['part' => $data['part_no_erp'] ?? $data['title'] ?? '-',
-                'label' => 'On Hand Stock', 'context' => $data['date'] ?? '',
+                'label' => 'On Hand Stock', 'context' => implode(' | ', array_filter([$data['warehouse'] ?? null, $data['date'] ?? null])),
                 'value' => array_key_exists('stock', $data) ? $quantity($data['stock'], $data['unit'] ?? null)
                     : preg_replace('/^On Hand Stock:\s*/', '', $data['message'] ?? '')];
             $title = 'On Hand Stock';
         }
+
         return array_replace($data, [
             'title' => $title,
             'message' => $kind === 'a3.minimum'
@@ -190,6 +192,7 @@ class WorkspaceNotification extends Notification
             'cards' => $cards, 'changes' => [],
         ]);
     }
+
     public static function dismissalHash(array $data): ?string
     {
         if (! in_array($data['kind'] ?? '', ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {
@@ -199,8 +202,14 @@ class WorkspaceNotification extends Notification
             return null;
         }
 
-        return hash('sha256', json_encode([$data['kind'], $data['material_key'], $data['date']], JSON_THROW_ON_ERROR));
+        $identity = [$data['kind'], $data['material_key'], $data['date']];
+        if (isset($data['warehouse_id'])) {
+            $identity[] = (int) $data['warehouse_id'];
+        }
+
+        return hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
     }
+
     public function __construct(private array $data) {}
 
     public function via(object $notifiable): array

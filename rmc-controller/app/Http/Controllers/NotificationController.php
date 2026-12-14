@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PlanningPeriod;
 use App\Services\WorkspaceNotification;
 use App\Services\WorkspaceNotificationService;
 use Carbon\CarbonImmutable;
@@ -16,8 +17,7 @@ class NotificationController extends Controller
 
     private function categoryQuery($query, string $category)
     {
-        return $query->when($category !== 'all', fn ($query) =>
-            $query->where('data->kind', 'like', $category.'.%'));
+        return $query->when($category !== 'all', fn ($query) => $query->where('data->kind', 'like', $category.'.%'));
     }
 
     public function index(Request $request)
@@ -53,6 +53,7 @@ class NotificationController extends Controller
             'notifications', 'unreadCount', 'categories', 'category', 'status', 'search', 'counts', 'categoryTotal',
         ));
     }
+
     public function feed(Request $request, WorkspaceNotificationService $service)
     {
         $service->syncLowStock();
@@ -94,7 +95,7 @@ class NotificationController extends Controller
         }
         if (str_starts_with($data['kind'], 'calculation.')) {
             return redirect()->route('calculation-import.index', [
-                'period' => \App\Models\PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all',
+                'period' => PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all',
                 'source' => $data['source'] ?? '', 'q' => $data['part_no_erp'],
             ]);
         }        if ($data['kind'] === 'a3.minimum') {
@@ -114,6 +115,7 @@ class NotificationController extends Controller
             return redirect()->route('a3-report.index', [
                 'date_from' => $data['month'],
                 'date_to' => $data['date'],
+                'warehouse' => $data['warehouse_id'] ?? null,
                 'source' => '',
                 'filters' => json_encode(['part_no_erp' => [$data['part_no_erp']]]),
             ]);
@@ -144,6 +146,7 @@ class NotificationController extends Controller
         return redirect()->route('notifications.index', ['category' => $data['category']])
             ->with('success', $deleted.' notifikasi dihapus.');
     }
+
     public function destroy(Request $request, string $notification)
     {
         $query = $this->notifications($request)->whereKey($notification);
@@ -160,7 +163,13 @@ class NotificationController extends Controller
         $notifications = $request->user()->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
             ->whereNull('data->dismissed_at');
         if ($request->user()->isWarehouseUser()) {
-            $notifications->where('data->kind', 'like', 'a3.%');
+            $notifications->where('data->kind', 'like', 'a3.%')
+                ->where(function ($query) use ($request) {
+                    $query->where('data->kind', '!=', 'a3.plan_use.overuse');
+                    if ($request->user()->warehouse_id !== null) {
+                        $query->orWhere('data->warehouse_id', (int) $request->user()->warehouse_id);
+                    }
+                });
         }
 
         return $notifications;
