@@ -662,6 +662,7 @@ function initializeA3ColumnVisibility(table) {
     const emptyCell = table.querySelector('[data-a3-empty-columns]');
     const emptySpan = emptyCell?.colSpan;
     const reset = picker.querySelector('[data-a3-columns-reset]');
+    const hideAll = picker.querySelector('[data-a3-columns-hide-all]');
     const summary = picker.querySelector('[data-a3-column-summary]');
     const apply = () => {
         groups.forEach(({input, key, cells}) => {
@@ -675,6 +676,7 @@ function initializeA3ColumnVisibility(table) {
             emptyCell.colSpan = emptySpan - staticCount - (hidden.has('11') ? months.length : 0);
         }
         if (reset) reset.disabled = hidden.size === 0;
+        if (hideAll) hideAll.disabled = hidden.size === allowed.size;
         if (summary) summary.textContent = hidden.size ? hidden.size + ' kolom disembunyikan' : '';
         table.dispatchEvent(new Event('a3-columns-changed'));
     };
@@ -694,6 +696,11 @@ function initializeA3ColumnVisibility(table) {
             apply();
             persist();
         });
+    });
+    hideAll?.addEventListener('click', () => {
+        allowed.forEach((key) => hidden.add(key));
+        apply();
+        persist();
     });
     reset?.addEventListener('click', () => {
         hidden.clear();

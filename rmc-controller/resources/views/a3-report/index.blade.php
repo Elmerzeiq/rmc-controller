@@ -180,6 +180,7 @@
                             {{ $columnLabel }}
                         </label>
                     @endforeach
+                    <button class="btn btn-light btn-sm" type="button" data-a3-columns-hide-all>Sembunyikan kolom selain ERP</button>
                     <button class="btn btn-light btn-sm" type="button" data-a3-columns-reset disabled>Tampilkan semua</button>
                 </div>
                 <p class="form-text mb-0 mt-2">Hilangkan centang untuk menyembunyikan kolom. PART NO ERP tetap terlihat sebagai identitas material. Pilihan disimpan di browser ini.</p>

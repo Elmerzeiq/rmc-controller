@@ -1320,9 +1320,15 @@ fieldset:disabled .upload-zone {
 .a3-column-options {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 12px 18px;
+    flex-wrap: nowrap;
+    gap: 12px;
     margin-top: 14px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+.a3-column-options > * {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 .a3-column-options label {
     display: inline-flex;
