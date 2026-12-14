@@ -2,7 +2,7 @@
 
 use App\Http\Controllers\A3ReportController;
 use App\Http\Controllers\AuditLogController;
-use App\Http\Controllers\AuthController;
+use App\Http\Controllers\Auth\UserPasswordResetController;
 use App\Http\Controllers\BomController;
 use App\Http\Controllers\BomConversionController;
 use App\Http\Controllers\BomImportController;
@@ -45,12 +45,8 @@ Route::model('role', Role::class);
 Route::model('salesOrder', SalesOrderRow::class);
 Route::model('a3Report', A3Report::class);
 Route::model('holiday', A3Holiday::class);
-Route::middleware('guest')->group(function () {
-    Route::get('/login', [AuthController::class, 'create'])->name('login');
-    Route::post('/login', [AuthController::class, 'store'])->name('login.store');
-});
+require __DIR__.'/auth.php';
 Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revalidate'])->group(function () {
-    Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
     Route::middleware('can:notifications.view')->prefix('notifications')->name('notifications.')->group(function () {
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::get('/feed', [NotificationController::class, 'feed'])->name('feed');
@@ -251,6 +247,8 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
     Route::resource('roles', RolePermissionController::class)->only(['index'])->middleware('can:roles.view');
     Route::middleware('can:admin')->group(function () {
         Route::resource('users', UserController::class)->only(['create', 'store', 'edit', 'update']);
+        Route::put('users/{user}/password', UserPasswordResetController::class)
+            ->middleware('throttle:6,1')->name('users.password.reset');
         Route::resource('roles', RolePermissionController::class)->only(['create', 'store', 'edit', 'update']);
     });
 });

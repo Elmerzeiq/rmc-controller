@@ -37,4 +37,21 @@
             </x-card>
         </div>
     </div>
+    @can('admin')
+        <div class="mt-4">
+            <x-card title="Reset password pengguna">
+                <p class="text-secondary small">Tetapkan password baru untuk {{ $user->name }}. Sesi database dan remember me pengguna akan dibatalkan.</p>
+                <form method="POST" action="{{ route('users.password.reset', $user) }}">
+                    @csrf
+                    @method('PUT')
+                    <x-form.input name="password" type="password" label="Password baru"
+                        autocomplete="new-password" required minlength="12"
+                        help="Minimal 12 karakter, dengan huruf besar, huruf kecil, dan angka." />
+                    <x-form.input name="password_confirmation" type="password" label="Konfirmasi password baru"
+                        autocomplete="new-password" required minlength="12" />
+                    <button class="btn btn-warning" type="submit">Reset password</button>
+                </form>
+            </x-card>
+        </div>
+    @endcan
 @endsection
