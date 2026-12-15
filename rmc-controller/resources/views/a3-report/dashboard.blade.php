@@ -17,7 +17,7 @@
         <a href="{{ route('a3-report.index') }}" class="btn btn-outline-primary">A3 Report</a>
     </div>
 </div>
-<p class="text-secondary">Saldo aktual per {{ $today->format('d/m/Y') }}.</p>
+<p class="text-secondary">On Hand aktual per {{ $today->format('d/m/Y') }}.</p>
 <form method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
     @if ($columnFilters)
         <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
@@ -41,10 +41,7 @@
     </div>
 </form>
 <div class="card mb-3">
-    <div class="card-header"><strong>Dashboard A3 · Total seluruh gudang</strong></div>
-    <div class="card-body">
-        <p class="small text-secondary">Day Life = total On Hand ÷ rata-rata Plan Use per hari kerja bulan berjalan. Rata-rata Plan Use = forecast pemakaian bulan ini ÷ jumlah hari kerja kalender A3. Estimasi memakai laju yang sama meskipun melewati akhir bulan. Schedule Receipt dan MIN tidak memengaruhi Day Life. Status MIN membandingkan total On Hand dengan MIN bulan ini.</p>
-        <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
+            <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
         <div class="table-responsive">
             <table class="table table-sm align-middle">
                 <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="category">Kategori</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" data-column-filter-field="day_life">Day Life</th></tr></thead>
