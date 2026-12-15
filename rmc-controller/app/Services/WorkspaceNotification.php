@@ -171,8 +171,8 @@ class WorkspaceNotification extends Notification
                 ]] : [],
             ];
             if ($kind === 'a3.plan_use.overuse') {
-                $cards[0]['context'] .= ' · Plan Use '.$quantity($data['plan_use'] ?? null, $data['unit'] ?? null).
-                    ' · Batas '.$quantity($data['limit'] ?? null, $data['unit'] ?? null);
+                $cards[0]['context'] .= ' · Plan Use '.(self::formatUse(isset($data['plan_use']) ? (string) $data['plan_use'] : null).(! empty($data['unit']) ? ' '.$data['unit'] : '')).
+                    ' · Batas '.(self::formatUse(isset($data['limit']) ? (string) $data['limit'] : null).(! empty($data['unit']) ? ' '.$data['unit'] : ''));
             }
         }
         // Stock-only alerts created before the new presentation retain their saved balance.
