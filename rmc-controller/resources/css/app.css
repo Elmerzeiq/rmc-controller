@@ -1388,3 +1388,19 @@ fieldset:disabled .upload-zone {
     .inbox-toolbar { padding: 12px; }
 }
 .ci-level-danger { color: #b42318; background: #fee4e2; font-weight: 700; }
+
+/* Keep dashboard controls and column headings outside the scrolling data. */
+.a3-dashboard-table-scroll {
+    max-height: 60vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-behavior: auto;
+}
+.a3-dashboard-table-scroll > table {
+    margin-bottom: 0;
+}
+.a3-dashboard-table-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}

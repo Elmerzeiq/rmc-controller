@@ -715,7 +715,8 @@ document.querySelectorAll('.a3-table').forEach((table) => {
 });
 
 const a3DashboardAutoScroll = document.querySelector('[data-a3-dashboard-autoscroll]');
-if (a3DashboardAutoScroll) {
+const a3DashboardScroll = document.querySelector('[data-a3-dashboard-scroll]');
+if (a3DashboardAutoScroll && a3DashboardScroll) {
     const startButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-start]');
     const stopButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-stop]');
     const status = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-status]');
@@ -725,6 +726,7 @@ if (a3DashboardAutoScroll) {
     let navigatingBetweenPages = false;
     let animationFrame = null;
     let lastFrameTime = null;
+    let bottomSince = null;
 
     const persistState = (running) => {
         try {
@@ -749,6 +751,7 @@ if (a3DashboardAutoScroll) {
         if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
         animationFrame = null;
         lastFrameTime = null;
+        bottomSince = null;
         persistState(false);
         updateControls();
         status.textContent = message;
@@ -760,10 +763,17 @@ if (a3DashboardAutoScroll) {
 
         const elapsed = Math.min(timestamp - lastFrameTime, 100);
         lastFrameTime = timestamp;
-        window.scrollBy({ top: elapsed * 0.04, left: 0, behavior: 'instant' });
+        a3DashboardScroll.scrollBy({ top: elapsed * 0.04, left: 0, behavior: 'instant' });
 
-        const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+        const atBottom = a3DashboardScroll.scrollTop + a3DashboardScroll.clientHeight >= a3DashboardScroll.scrollHeight - 2;
         if (atBottom) {
+            // Leave time to read the last rows, including pages that fit without scrolling.
+            if (bottomSince === null) bottomSince = timestamp;
+            if (timestamp - bottomSince < 3000) {
+                animationFrame = window.requestAnimationFrame(scrollPage);
+                return;
+            }
+            bottomSince = null;
             animationFrame = null;
             lastFrameTime = null;
             const nextPageUrl = a3DashboardAutoScroll.dataset.nextPageUrl;
@@ -777,7 +787,7 @@ if (a3DashboardAutoScroll) {
                 }
             } else if (Number(a3DashboardAutoScroll.dataset.currentPage) === 1) {
                 status.textContent = 'Semua halaman selesai. Mengulang dari halaman pertama.';
-                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+                a3DashboardScroll.scrollTo({ top: 0, left: a3DashboardScroll.scrollLeft, behavior: 'instant' });
                 // Keep checking even when all rows fit, so zoom or resizing can resume scrolling.
                 animationFrame = window.requestAnimationFrame(scrollPage);
             } else if (!canContinue) {
@@ -816,8 +826,8 @@ if (a3DashboardAutoScroll) {
     document.addEventListener('keydown', (event) => {
         if (active && event.key === 'Escape') stop('Auto-scroll dihentikan.');
     });
-    window.addEventListener('wheel', () => {
-        if (active) stop('Auto-scroll dihentikan karena scroll manual.');
+    a3DashboardScroll.addEventListener('wheel', () => {
+        if (active) stop('Auto-scroll dihentikan karena scroll manual pada tabel.');
     }, { passive: true });
     window.addEventListener('pagehide', () => {
         if (active && !navigatingBetweenPages) persistState(false);
@@ -830,7 +840,7 @@ if (a3DashboardAutoScroll) {
         console.warn('Status auto-scroll A3 tidak dapat dibaca.', error);
     }
     if (shouldResume) {
-        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        a3DashboardScroll.scrollTo({ top: 0, left: a3DashboardScroll.scrollLeft, behavior: 'instant' });
         start(true);
     }
 }
