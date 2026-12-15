@@ -112,7 +112,7 @@ class WorkspaceNotification extends Notification
         $title = match ($kind) {
             'a3.minimum' => 'Peringatan MIN',
             'a3.plan_use.overuse' => 'Pemakaian melebihi batas',
-            'a3.plan_use.missing_out' => 'Actual Out belum diisi',
+            'a3.plan_use.missing_out' => 'Actual Out tidak digunakan',
             default => 'Perubahan A3',
         };
         if ($kind === 'a3.changed') {
