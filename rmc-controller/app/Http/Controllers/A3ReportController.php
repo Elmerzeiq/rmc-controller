@@ -31,16 +31,32 @@ use Illuminate\Validation\ValidationException;
 
 class A3ReportController extends Controller
 {
+    private const CONTROL_LABELS = [
+        'schedule_receipt' => 'Schedule Receipt',
+        'actual_receipt' => 'Actual Receipt',
+        'transfer_in' => 'Transfer In',
+        'outstanding_receipt' => 'Outstanding Receipt',
+        'plan_use' => 'Plan Use',
+        'actual_out' => 'Actual Out',
+        'transfer_out' => 'Transfer Out',
+        'simulated_stock' => 'Simulated Stock',
+        'actual_stock' => 'On Hand Stock',
+    ];
+
     public function index(Request $request, A3ReportService $service)
     {
         $request->validate([
             'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
+            'controls' => ['nullable', 'array', 'max:9'],
+            'controls.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::in(array_keys(self::CONTROL_LABELS))],
             'page' => ['nullable', 'integer', 'min:1'],
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
             'warehouse' => ['nullable', 'integer', 'exists:warehouses,id'],
         ]);
+        $controlOptions = self::CONTROL_LABELS;
+        $selectedControls = $request->input('controls') ?? [];
         $perPage = $this->tablePageSize($request);
         $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $warehouseId = $request->user()->warehouseScopeId();
@@ -86,6 +102,7 @@ class A3ReportController extends Controller
                 $request, $allRows,
                 ['part_no_erp' => fn ($row) => $row['line']->part_no_erp],
                 fn ($row, $index) => $index,
+                ['control'],
             );
         if ($columnFilters) {
             $matchingIds = $allRows->only($matchingKeys)->mapWithKeys(fn ($row) => [$row['line']->id => true]);
@@ -95,6 +112,19 @@ class A3ReportController extends Controller
                 return $monthly;
             });
         }
+        $requestedColumnFilters = json_decode($request->input('filters') ?? '{}', true);
+        if (array_key_exists('control', $requestedColumnFilters)) {
+            validator(['controls' => $requestedColumnFilters['control']], [
+                'controls' => ['array', 'max:9'],
+                'controls.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::in(array_keys($controlOptions))],
+            ])->validate();
+            $selectedControls = $requestedColumnFilters['control'];
+            $columnFilters['control'] = $selectedControls;
+        } elseif ($selectedControls) {
+            $columnFilters['control'] = $selectedControls;
+        }
+        $columnOptions[] = ['field' => 'control', 'options' => collect($controlOptions)
+            ->map(fn ($label, $type) => ['value' => $type, 'label' => $label])->values()->all()];
         $rangeRows = [];
         foreach ($reports as $monthly) {
             $monthKey = $monthly['period']->month->format('Y-m');
@@ -122,7 +152,7 @@ class A3ReportController extends Controller
             $monthly['period']->month->format('Y-m') => [
                 'action' => route('a3-report.holidays.store', [
                     $monthly['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo,
-                    'warehouse' => $warehouseId,
+                    'warehouse' => $warehouseId, 'controls' => $selectedControls,
                     'filters' => $columnFilters ? json_encode($columnFilters) : null,
                     'page' => $rangeRows->currentPage(),
                     'per_page' => $rangeRows->perPage(),
@@ -133,7 +163,7 @@ class A3ReportController extends Controller
 
 
 
-        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId'));
+        return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId', 'controlOptions', 'selectedControls'));
     }
 
 
@@ -577,7 +607,7 @@ class A3ReportController extends Controller
     private function dateFilters(Request $request): array
     {
         return [...array_filter(
-            $request->only(['date_from', 'date_to', 'filters', 'page', 'per_page', 'warehouse']),
+            $request->only(['date_from', 'date_to', 'filters', 'page', 'per_page', 'warehouse', 'controls']),
             fn ($value) => $value !== null && $value !== '',
         ), 'source' => $request->input('source', 'IMPORT') ?? ''];
     }

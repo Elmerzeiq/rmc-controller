@@ -322,6 +322,11 @@
                         const url = new URL(window.location.href);
                         url.searchParams.delete('page');
                         url.searchParams.delete('export');
+                        (server?.clearQueryParameters ?? []).forEach((parameter) => {
+                            Array.from(url.searchParams.keys()).forEach((key) => {
+                                if (key === parameter || key.startsWith(parameter + '[')) url.searchParams.delete(key);
+                            });
+                        });
                         if (Object.keys(filters).length) url.searchParams.set('filters', JSON.stringify(filters));
                         else url.searchParams.delete('filters');
                         window.location.assign(url.toString());
@@ -458,6 +463,11 @@
                                         const url = new URL(window.location.href);
                                         url.searchParams.delete('page');
                                         url.searchParams.delete('export');
+                        (server?.clearQueryParameters ?? []).forEach((parameter) => {
+                            Array.from(url.searchParams.keys()).forEach((key) => {
+                                if (key === parameter || key.startsWith(parameter + '[')) url.searchParams.delete(key);
+                            });
+                        });
                                         url.searchParams.set('column_options', state.field);
                                         state.loading = fetch(url, {
                                             headers: { Accept: 'application/json' },
