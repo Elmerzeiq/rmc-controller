@@ -73,7 +73,9 @@ try {
         'password' => bin2hex(random_bytes(20)),
         'is_active' => true,
     ]);
-    auth()->guard('web')->setUser($user);
+    app(RolePermissionSeeder::class)->run();
+    $user->roles()->syncWithoutDetaching([Role::where('name', 'Admin')->firstOrFail()->id]);
+    auth()->guard('web')->setUser($user->fresh());
     PlanningPeriod::create(['month' => '2027-01-01']);
     PlanningPeriod::create(['month' => '2027-02-01']);
     $key = hash('sha256', json_encode(['MAT-1', 'KG'], JSON_THROW_ON_ERROR));
@@ -340,7 +342,7 @@ try {
     })();
 
     app(RolePermissionSeeder::class)->run();
-    $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
+    $user->roles()->syncWithoutDetaching([Role::where('name', 'Admin')->firstOrFail()->id]);
     $user = $user->fresh();
     auth()->guard('web')->setUser($user);
     $app->instance(ImportCalculationService::class, $calculation);

@@ -525,8 +525,16 @@
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                         </div>
                         <div class="modal-body">
-                            <x-form.input name="address" label="Batas overuse (%)" inputmode="decimal" maxlength="9" />
-                            <p class="form-text mb-3">Kosong menggunakan batas default {{ $formatPercent((string) config('rmc.a3_overuse_default_percent', 0)) }}. Address lama yang bukan angka akan dianggap belum diatur.</p>
+                            @can('admin')
+                                <x-form.input name="address" label="Batas overuse (%)" inputmode="decimal" maxlength="9" />
+                                <p class="form-text mb-3">Kosong menggunakan batas default {{ $formatPercent((string) config('rmc.a3_overuse_default_percent', 0)) }}. Address lama yang bukan angka akan dianggap belum diatur.</p>
+                            @else
+                                <div class="mb-3">
+                                    <span class="form-label d-block">Batas overuse (%)</span>
+                                    <p class="form-control-plaintext mb-0" data-a3-overuse-value></p>
+                                    <p class="form-text">Hanya Admin yang dapat mengubah batas overuse.</p>
+                                </div>
+                            @endcan
                             <x-form.input name="maximum_stock" label="Maximum stock (MAX)" inputmode="decimal" maxlength="21" />
                             <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
                         </div>
@@ -678,7 +686,12 @@
                         const form = event.target.querySelector('form');
                         setReportContext(form, button.dataset);
                         form.elements.line_id.value = button.dataset.lineId;
-                        form.elements.address.value = button.dataset.address ?? '';
+                        if (form.elements.address) form.elements.address.value = button.dataset.address ?? '';
+                        const overuseValue = event.target.querySelector('[data-a3-overuse-value]');
+                        if (overuseValue) {
+                            overuseValue.textContent = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+                                .format(Number(button.dataset.address ?? 0)) + '%';
+                        }
                         form.elements.maximum_stock.value = button.dataset.maximum ?? '';
                     });
                 });

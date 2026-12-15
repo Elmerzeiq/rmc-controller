@@ -539,6 +539,9 @@ class A3ReportService
 
     public function saveMaterialSettings(A3Report $report, array $data): void
     {
+        if (array_key_exists('address', $data)) {
+            abort_unless(auth()->user()?->can('admin'), 403, 'Hanya Admin yang dapat mengubah batas overuse.');
+        }
         app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data) {
             $report = $this->lockReport($report, $data);
             $line = $this->assertActiveLine($report, (int) $data['line_id'], $data['source'] ?? null);

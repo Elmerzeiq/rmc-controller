@@ -144,6 +144,49 @@ try {
     $request = Request::create('/a3-report?controls[]=plan_use&controls[]=actual_out', 'POST');
     $check($method->invoke($controller, $request)['controls'] === ['plan_use', 'actual_out'],
         'Post-save redirect retains control selection.');
+    $postSettings = function (array $changes) use ($kernel, $user, $report, $line, $warehouse) {
+        auth()->guard('web')->setUser($user->fresh());
+        return $kernel->handle(Request::create('/a3-report/'.$report->id.'/material-settings', 'POST', $changes + [
+            'line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'warehouse' => $warehouse->id, 'source' => 'IMPORT',
+            'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
+        ], [], [], ['HTTP_ACCEPT' => 'application/json']));
+    };
+    $hasOveruseInput = function ($response) {
+        $dom = new DOMDocument; @$dom->loadHTML($response->getContent());
+        return (new DOMXPath($dom))->query('//input[@name="address"]')->length > 0;
+    };
+    $check($hasOveruseInput($http()), 'Admin can edit overuse in the settings modal.');
+    $check($postSettings(['address' => '12.5'])->getStatusCode() === 302 && $line->fresh()->overuseTolerancePercent() === '12.50',
+        'Admin can save overuse percentage.');
+    $check($postSettings(['address' => 'invalid'])->getStatusCode() === 422, 'Admin still receives numeric validation.');
+    $user->roles()->sync([Role::where('name', 'Warehouse')->firstOrFail()->id]);
+    $user->update(['warehouse_id' => $warehouse->id]);
+    $page = $http();
+    $check($page->getStatusCode() === 200 && ! $hasOveruseInput($page) && str_contains($page->getContent(), 'data-a3-overuse-value'),
+        'Warehouse sees a read-only overuse value without a submitted input.');
+    $beforeRevision = $report->fresh()->revision;
+    foreach (['99', '12.5', null] as $forged) {
+        $check($postSettings(['address' => $forged, 'maximum_stock' => '200'])->getStatusCode() === 403,
+            'Warehouse cannot set, resubmit, or clear overuse through direct HTTP requests.');
+    }
+    $check($line->fresh()->overuseTolerancePercent() === '12.50' && $report->fresh()->revision === $beforeRevision,
+        'Rejected requests do not modify settings or report revision.');
+    $check($postSettings(['maximum_stock' => '100'])->getStatusCode() === 302 && $line->fresh()->maximum_stock === '100.000000',
+        'Warehouse can still change MAX without an overuse field.');
+    try {
+        app(A3ReportService::class)->saveMaterialSettings($report, ['address' => null]);
+        throw new RuntimeException('Service accepted a non-admin overuse update.');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+        $check($e->getStatusCode() === 403, 'Service independently blocks non-admin overuse changes.');
+    }
+    $editor = Role::create(['name' => 'A3 Settings Editor', 'is_system' => false]);
+    $editor->permissions()->sync(\App\Models\Permission::whereIn('name', ['a3.view', 'a3.manage'])->pluck('id'));
+    $user->roles()->sync([$editor->id]);
+    $check($postSettings(['address' => '20'])->getStatusCode() === 403, 'A3 manage permission alone cannot change overuse.');
+    $check($postSettings(['maximum_stock' => '150'])->getStatusCode() === 302, 'Other A3 editors keep their existing settings permission.');
+    $user->roles()->sync([Role::where('name', 'Admin')->firstOrFail()->id]);
+    $check($postSettings(['address' => null])->getStatusCode() === 302 && $line->fresh()->address === null,
+        'Admin can clear the override to use the default tolerance.');
     echo 'Passed '.$checks." isolated A3 control filter checks.\n";
 } finally {
     CarbonImmutable::setTestNow();

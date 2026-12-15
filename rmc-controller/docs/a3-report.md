@@ -18,7 +18,7 @@ Preview berlaku 30 menit dan harus diulang jika A3/BOM berubah. File asli serta 
 
 ## Import Beginning dan MIN
 
-Gunakan **Import Beginning** untuk saldo awal per material/gudang dan **Import MIN** untuk batas minimum per material/bulan. Keduanya menyediakan template berisi material aktif, preview nilai lama dan baru, serta konfirmasi. Sel kosong dilewati; 0 sah. Beginning otomatis dari saldo bulan sebelumnya dan material terkait bulan tertutup tidak dapat diubah. MIN tidak boleh melebihi MAX tersimpan. Form pengaturan material hanya mengatur Address dan MAX.
+Gunakan **Import Beginning** untuk saldo awal per material/gudang dan **Import MIN** untuk batas minimum per material/bulan. Keduanya menyediakan template berisi material aktif, preview nilai lama dan baru, serta konfirmasi. Sel kosong dilewati; 0 sah. Beginning otomatis dari saldo bulan sebelumnya dan material terkait bulan tertutup tidak dapat diubah. MIN tidak boleh melebihi MAX tersimpan. Form pengaturan material mengatur Batas Overuse (kolom Address) dan MAX. Hanya Admin yang dapat mengubah atau mengosongkan Batas Overuse. Akun lain dapat melihat nilainya dan tetap mengubah MAX jika memiliki izin kelola A3. Request langsung yang membawa perubahan Batas Overuse dari akun selain Admin ditolak; nilai tersebut tetap dapat diteruskan otomatis ke bulan baru.
 
 Panduan lengkap: [Import Beginning dan MIN](a3-stock-settings-import.md).
 

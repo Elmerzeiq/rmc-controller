@@ -4,6 +4,11 @@ namespace App\Http\Requests;
 
 class A3MaterialSettingsRequest extends A3RevisionRequest
 {
+    public function authorize(): bool
+    {
+        return parent::authorize() && (! $this->exists('address') || $this->user()->can('admin'));
+    }
+
     public function rules(): array
     {
         return [
