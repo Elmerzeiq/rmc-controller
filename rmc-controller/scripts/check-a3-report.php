@@ -779,9 +779,24 @@ try {
             $dashboardRow = app(A3DashboardService::class)->rows(
                 collect([['line' => $line]]), $warehouse->id,
             )->first();
-            $expectedTotal = $line->fresh()->actualStockAt('2027-01-05');
-            $check($dashboardRow['on_hand'] === $expectedTotal && $dashboardRow['warehouses']->count() === 1,
-                'Dashboard reads actual total across warehouses while limiting warehouse details to the assigned warehouse.');
+            $expectedStock = $line->warehouseStocks()->where('warehouse_id', $warehouse->id)
+                ->firstOrFail()->actualStockAt('2027-01-05');
+            $check($dashboardRow['on_hand'] === $expectedStock && $dashboardRow['warehouses']->count() === 1,
+                'Dashboard calculates stock using only the selected warehouse.');
+            $globalRow = app(A3DashboardService::class)->rows(collect([['line' => $line]]))->first();
+            $check($globalRow['on_hand'] === $line->fresh()->actualStockAt('2027-01-05'),
+                'Dashboard retains combined stock when no warehouse is selected.');
+            $warehousePage = $http('GET', '/dashboard-a3', [
+                'source' => 'IMPORT', 'q' => 'MAT-1', 'warehouse' => $warehouse->id,
+            ]);
+            $warehouseData = $warehousePage->original->getData();
+            $check($warehousePage->getStatusCode() === 200 &&
+                $warehouseData['warehouseId'] === $warehouse->id &&
+                $warehouseData['dashboardRows']->first()['on_hand'] === $expectedStock &&
+                str_contains($warehouseData['materials']->url(2), 'warehouse='.$warehouse->id),
+                'Dashboard applies and preserves the selected warehouse through pagination.');
+            $check($http('GET', '/dashboard-a3', ['warehouse' => 999999])->getStatusCode() === 422,
+                'Dashboard rejects unknown warehouses.');
             $check($http('GET', '/a3-report?period='.$jan->id)->getStatusCode() === 200,
                 'Dashboard renders successfully with current-month data and multiple warehouses.');
             $dashboardPage = $http('GET', '/dashboard-a3?source=IMPORT&q=MAT-1');

@@ -12,7 +12,7 @@ class A3DashboardService
 {
     public function __construct(private A3ReportService $reports) {}
 
-    public function rows(Collection $materials, ?int $detailWarehouseId = null): Collection
+    public function rows(Collection $materials, ?int $warehouseId = null): Collection
     {
         $today = CarbonImmutable::today();
         $lines = A3ReportLine::with(['report', 'warehouseStocks.warehouse', 'dailyValues', 'transfers'])
@@ -29,21 +29,24 @@ class A3DashboardService
             }
         }
 
-        return $materials->map(function ($material) use ($today, $lines, $warehouseIds, $workingDays, $detailWarehouseId) {
+        return $materials->map(function ($material) use ($today, $lines, $warehouseIds, $workingDays, $warehouseId) {
             $monthly = ($lines->get($material['line']->material_key) ?? collect())
                 ->keyBy(fn ($line) => $line->report->month->format('Y-m'));
             $current = $monthly->get($today->format('Y-m'));
             $stocks = [];
             if ($current) {
-                // Include inactive warehouses with existing stock, as well as every active warehouse.
-                foreach ($warehouseIds->merge($current->warehouseStocks->pluck('warehouse_id'))->unique() as $id) {
+                // Global totals include every active warehouse and inactive warehouses with stock.
+                $stockWarehouseIds = $warehouseId === null
+                    ? $warehouseIds->merge($current->warehouseStocks->pluck('warehouse_id'))->unique()
+                    : collect([$warehouseId]);
+                foreach ($stockWarehouseIds as $id) {
                     $stock = $current->warehouseStocks->firstWhere('warehouse_id', $id);
                     $stocks[$id] = $stock?->actualStockAt($today->format('Y-m-d'));
                 }
             }
             $result = $this->dayLife($stocks, $current?->minimum_stock, $current?->forecast_usage, $workingDays);
             $details = $current?->warehouseStocks
-                ->filter(fn ($stock) => $detailWarehouseId === null || (int) $stock->warehouse_id === $detailWarehouseId)
+                ->filter(fn ($stock) => $warehouseId === null || (int) $stock->warehouse_id === $warehouseId)
                 ->map(fn ($stock) => ['name' => $stock->warehouse?->name ?? 'Gudang',
                     'stock' => $stocks[$stock->warehouse_id] ?? null]) ?? collect();
 

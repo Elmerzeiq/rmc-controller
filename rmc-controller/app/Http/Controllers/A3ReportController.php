@@ -144,10 +144,22 @@ class A3ReportController extends Controller
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'q' => ['nullable', 'string', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'warehouse' => ['nullable', 'integer', 'exists:warehouses,id'],
         ]);
+        $warehouses = Warehouse::where('is_active', true)->orderBy('code')->get();
         $warehouseId = $request->user()->warehouseScopeId();
-        abort_if($request->user()->isWarehouseUser() && $warehouseId === null, 403,
-            'Akun Warehouse belum memiliki gudang.');
+        if ($request->user()->isWarehouseUser()) {
+            abort_if($warehouseId === null, 403, 'Akun Warehouse belum memiliki gudang.');
+            abort_if(
+                $request->filled('warehouse') && $request->integer('warehouse') !== $warehouseId,
+                403,
+                'Anda tidak memiliki akses ke gudang ini.',
+            );
+        } else {
+            $warehouseId = $request->filled('warehouse') ? $request->integer('warehouse') : null;
+        }
+        $selectedWarehouse = $warehouseId === null ? null : $warehouses->firstWhere('id', $warehouseId);
+        abort_if($warehouseId !== null && ! $selectedWarehouse, 404);
         $source = $request->input('source', 'IMPORT');
         $search = trim((string) $request->input('q', ''));
         $today = CarbonImmutable::today();
@@ -166,7 +178,7 @@ class A3ReportController extends Controller
             ->orderBy('part_no_erp')->orderBy('unit')->orderBy('id')->get();
         $allRows = $dashboard->rows(
             $lines->map(fn ($line) => ['line' => $line]),
-            $request->user()->isWarehouseUser() ? $warehouseId : null,
+            $warehouseId,
         );
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
@@ -190,7 +202,7 @@ class A3ReportController extends Controller
         );
 
         return view('a3-report.dashboard', compact('dashboardRows', 'materials', 'source', 'search', 'today',
-            'sourceByMaterial', 'categoryByMaterial', 'columnFilters', 'columnOptions'));
+            'sourceByMaterial', 'categoryByMaterial', 'columnFilters', 'columnOptions', 'warehouses', 'warehouseId', 'selectedWarehouse'));
     }
     public function stockImport(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports)
     {

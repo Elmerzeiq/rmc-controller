@@ -14,15 +14,35 @@
         <button type="button" class="btn btn-outline-primary" data-a3-autoscroll-start>Mulai auto-scroll</button>
         <button type="button" class="btn btn-outline-danger" data-a3-autoscroll-stop hidden>Berhenti</button>
         <span class="small text-secondary" data-a3-autoscroll-status role="status" aria-live="polite">Auto-scroll nonaktif.</span>
-        <a href="{{ route('a3-report.index') }}" class="btn btn-outline-primary">A3 Report</a>
+        <a href="{{ route('a3-report.index', ['warehouse' => $warehouseId]) }}" class="btn btn-outline-primary">A3 Report</a>
     </div>
 </div>
-<p class="text-secondary">On Hand aktual per {{ $today->format('d/m/Y') }}.</p>
+<p class="text-secondary">
+    On Hand aktual per {{ $today->format('d/m/Y') }} &middot;
+    {{ $selectedWarehouse ? $selectedWarehouse->code.' - '.$selectedWarehouse->name : 'Semua gudang' }}.
+    @if ($selectedWarehouse)
+        <span class="d-block small">Status membandingkan stok gudang dengan MIN material. Day Life menggunakan forecast pemakaian material bulan ini, belum dibagi per gudang.</span>
+    @endif
+</p>
 <form method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
     @if ($columnFilters)
         <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
     @endif
     <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div>
+            <label for="dashboard-warehouse" class="form-label">Gudang</label>
+            @if (auth()->user()->isWarehouseUser())
+                <input type="hidden" name="warehouse" value="{{ $warehouseId }}" />
+                <input id="dashboard-warehouse" class="form-control" value="{{ $selectedWarehouse?->code }} - {{ $selectedWarehouse?->name }}" disabled />
+            @else
+                <select id="dashboard-warehouse" name="warehouse" class="form-select">
+                    <option value="">Semua gudang</option>
+                    @foreach ($warehouses as $warehouse)
+                        <option value="{{ $warehouse->id }}" @selected($warehouseId === $warehouse->id)>{{ $warehouse->code }} - {{ $warehouse->name }}</option>
+                    @endforeach
+                </select>
+            @endif
+        </div>
         <div>
             <label for="dashboard-source" class="form-label">SOURCE</label>
             <select id="dashboard-source" name="source" class="form-select">
