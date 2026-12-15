@@ -250,7 +250,7 @@
                                                 @if ($monthRow)
                                                     <small class="d-block text-secondary">
                                                         @if ($reports->count() > 1){{ $monthData['period']->month->format('M-Y') }} · @endif
-                                                        Plan production: {{ $monthRow['line']->plan_production }} · Forecast usage: {{ $format($monthRow['line']->forecast_usage) }}
+                                                        Plan production: {{ $monthRow['line']->plan_production }} · Forecast usage: {{ $formatInteger($monthRow['line']->forecast_usage) }}
                                                     </small>
                                                 @endif
                                             @endforeach
