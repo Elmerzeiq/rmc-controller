@@ -342,9 +342,8 @@ class BomConversionService
         } elseif ($previous !== null) {
             $delta = bcsub((string) $value, (string) $previous, 6);
             $comparison = bccomp($delta, '0', 6);
-            $description = 'Sebelumnya '.number_format((float) $previous, 2, ',', '.').
-                ' → Sekarang '.number_format((float) $value, 2, ',', '.').
-                '. Pembanding: SO sebelum penyimpanan terakhir pada bulan yang sama.';
+            $description = 'Sebelum '.ImportCalculationFormula::formatInteger($previous).
+                ' → Sesudah '.ImportCalculationFormula::formatInteger($value);
             if ($comparison === 0) {
                 $direction = 'same';
                 $label = '0%';
