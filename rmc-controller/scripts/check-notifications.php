@@ -264,6 +264,91 @@ try {
     $check($a3ChangesAfterUpdate === $a3ChangesAfterOut + 3, 'A changed daily value notifies even without a new MIN transition.');
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $check($countKind('a3.changed') === $a3ChangesAfterUpdate, 'Saving an unchanged daily value does not duplicate A3 change notifications.');
+    DB::beginTransaction();
+    $clockBeforeMinimumChecks = Carbon::getTestNow();
+    try {
+        $settings($importLine, '500', '100');
+        $daily($importLine, '2026-11-24', 'actual_out', '450');
+        $minQuery = fn ($account) => $account->notifications()->where('data->kind', 'a3.minimum')
+            ->where('data->material_key', $importLine->material_key);
+        $liveMinimum = $minQuery($admin)->where('data->alert_status', 'active')->firstOrFail();
+        $liveId = $liveMinimum->id;
+        $firstKey = $liveMinimum->data['alert_key'];
+        $initialMinCount = $countKind('a3.minimum');
+        $check($liveMinimum->data['stock'] === '50.000000' && $liveMinimum->data['minimum'] === '100.000000',
+            'On Hand 500 minus Actual Out 450 creates MIN with stock 50 and MIN 100.');
+        $liveMinimum->markAsRead();
+        $originalReadAt = $liveMinimum->fresh()->read_at->toDateTimeString();
+        $originalCreatedAt = $liveMinimum->created_at->toDateTimeString();
+        $a3History = $countKind('a3.changed');
+        $daily($importLine, '2026-11-24', 'actual_out', '400');
+        $updatedMinimum = $liveMinimum->fresh();
+        $check($updatedMinimum->id === $liveId && $updatedMinimum->data['stock'] === '100.000000' &&
+            $updatedMinimum->data['alert_status'] === 'active' && $countKind('a3.minimum') === $initialMinCount,
+            'Editing Actual Out to 400 updates the same MIN at equality without duplicates.');
+        $check($updatedMinimum->read_at->toDateTimeString() === $originalReadAt && $updatedMinimum->created_at->toDateTimeString() === $originalCreatedAt,
+            'Quantity updates preserve read status and original notification date.');
+        $viewerMinimum = $minQuery($viewer)->where('data->alert_key', $firstKey)->firstOrFail();
+        $check($viewerMinimum->data['stock'] === '100.000000' && $viewerMinimum->read_at === null,
+            'Unread recipients remain unread and receive the latest quantity too.');
+        $check($countKind('a3.changed') === $a3History + 3, 'Actual Out revision retains its own new history notification.');
+        $changesBeforeRepeat = $countKind('a3.changed');
+        $daily($importLine, '2026-11-24', 'actual_out', '400');
+        $notifications->syncLowStock();
+        $check($countKind('a3.minimum') === $initialMinCount && $countKind('a3.changed') === $changesBeforeRepeat,
+            'Identical saves and polling add neither MIN nor Actual Out duplicates.');
+        $daily($importLine, '2026-11-24', 'actual_out', '399');
+        $recovered = $liveMinimum->fresh();
+        $shown = WorkspaceNotification::presentation($recovered->data);
+        $check($recovered->data['alert_status'] === 'recovered' && $recovered->data['stock'] === '101.000000' &&
+            ! empty($recovered->data['recovered_at']) && str_contains($shown['title'], 'Sudah pulih') && $shown['severity'] === 'success',
+            'Stock above MIN marks the existing alert recovered with its current balance.');
+        $check($recovered->read_at->toDateTimeString() === $originalReadAt && $countKind('a3.minimum') === $initialMinCount,
+            'Recovery creates no new MIN and does not reset read status.');
+        $daily($importLine, '2026-11-24', 'actual_out', '450');
+        $nextMinimum = $minQuery($admin)->where('data->alert_status', 'active')->firstOrFail();
+        $check($nextMinimum->id !== $liveId && $nextMinimum->data['alert_key'] !== $firstKey && $nextMinimum->read_at === null &&
+            $countKind('a3.minimum') === $initialMinCount + 3, 'Re-entering MIN creates a fresh episode on the same day.');
+        $check($liveMinimum->fresh()->data['stock'] === '101.000000', 'Recovered history stays unchanged during the new episode.');
+        $notifications->dismissNotifications($admin->notifications()->whereKey($nextMinimum->id));
+        $dismissed = $nextMinimum->fresh()->data['dismissed_at'];
+        $daily($importLine, '2026-11-24', 'actual_out', '460');
+        $check($nextMinimum->fresh()->data['stock'] === '40.000000' && $nextMinimum->fresh()->data['dismissed_at'] === $dismissed &&
+            $countKind('a3.minimum') === $initialMinCount + 3, 'Dismissed MIN updates quietly without being recreated.');
+        $daily($importLine, '2026-11-24', 'actual_out', '390');
+        $daily($importLine, '2026-11-24', 'actual_out', '450');
+        $thirdMinimum = $minQuery($admin)->where('data->alert_status', 'active')->firstOrFail();
+        $check($thirdMinimum->id !== $nextMinimum->id && empty($thirdMinimum->data['dismissed_at']) &&
+            $thirdMinimum->read_at === null && $countKind('a3.minimum') === $initialMinCount + 6,
+            'A dismissed previous episode does not suppress a new low-stock episode.');
+        $legacy = $thirdMinimum->data; unset($legacy['alert_status'], $legacy['alert_key']);
+        $thirdMinimum->forceFill(['data' => $legacy])->save();
+        $daily($importLine, '2026-11-24', 'actual_out', '440');
+        $check($thirdMinimum->fresh()->data['stock'] === '60.000000' &&
+            $thirdMinimum->fresh()->data['alert_status'] === 'active', 'Legacy MIN payloads update in place without a migration.');
+        $payloadBeforeRollback = $thirdMinimum->fresh()->data;
+        DB::beginTransaction();
+        try {
+            $daily($importLine, '2026-11-24', 'actual_out', '390');
+            $check($thirdMinimum->fresh()->data['alert_status'] === 'recovered', 'Recovery participates in the surrounding transaction.');
+        } finally {
+            DB::rollBack();
+        }
+        $check($thirdMinimum->fresh()->data === $payloadBeforeRollback &&
+            (bool) DB::table('a3_stock_alert_states')->where('material_key', $importLine->material_key)->value('is_low'),
+            'Rollback restores both MIN notification payload and low-stock state.');
+        Carbon::setTestNow('2026-11-25 12:00:00');
+        $notifications->syncLowStock();
+        $check($thirdMinimum->fresh()->data['date'] === '2026-11-25' && $countKind('a3.minimum') === $initialMinCount + 6,
+            'An active MIN updates across dates without creating another alert.');
+    } finally {
+        Carbon::setTestNow($clockBeforeMinimumChecks);
+        DB::rollBack();
+    }
+    if (in_array('--minimum-only', $argv ?? [], true)) {
+        echo 'Passed '.$checks." isolated notification and MIN lifecycle checks.\n";
+        return;
+    }
     $daily($localLine, '2026-11-24', 'actual_out', '5');
     $check($countKind('a3.minimum') === $count + 6, 'LOCAL and IMPORT with the same ERP/unit have independent transitions.');
     $daily($importLine, '2026-11-24', 'actual_receipt', '10');

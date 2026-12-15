@@ -163,32 +163,61 @@ class WorkspaceNotificationService
                 ->lockForUpdate()->pluck('is_low', 'material_key');
             foreach ($lines as $line) {
                 $stock = $line->actualStockAt($today);
-                $low = $stock !== null && $line->minimum_stock !== null && bccomp($stock, $line->minimum_stock, 6) <= 0;
-                if ((bool) $states->get($line->material_key, false) === $low) {
+                if ($stock === null || $line->minimum_stock === null) {
                     continue;
                 }
-                $values = ['is_low' => $low, 'updated_at' => now()];
-                if ($states->has($line->material_key)) {
-                    DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
-                } else {
-                    DB::table('a3_stock_alert_states')->insert([
-                        ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
-                    ]);
+                $low = bccomp($stock, $line->minimum_stock, 6) <= 0;
+                $wasLow = (bool) $states->get($line->material_key, false);
+                if ($wasLow !== $low) {
+                    $values = ['is_low' => $low, 'updated_at' => now()];
+                    if ($states->has($line->material_key)) {
+                        DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
+                    } else {
+                        DB::table('a3_stock_alert_states')->insert([
+                            ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
+                        ]);
+                    }
                 }
-                if (! $low) {
-                    continue;
-                }
-                $source = $materials[$line->material_key]['source'];
                 $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
-                $this->send([
+                $data = [
                     'kind' => 'a3.minimum', 'title' => $line->part_no_erp,
                     'message' => 'On Hand Stock: '.$this->number($stock).' '.($line->unit ?? ''),
                     'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
-                    'source' => $source, 'unit' => $line->unit, 'stock' => $stock, 'minimum' => $line->minimum_stock,
+                    'source' => $materials[$line->material_key]['source'], 'unit' => $line->unit,
+                    'stock' => $stock, 'minimum' => $line->minimum_stock,
                     'date' => $date, 'month' => $line->report->month->toDateString(),
-                ], 'a3.view');
+                    'alert_status' => $low ? 'active' : 'recovered',
+                    'recovered_at' => $low ? null : now()->toIso8601String(),
+                ];
+                if ($wasLow) {
+                    $this->updateMinimumNotifications($line->material_key, $data);
+                } elseif ($low) {
+                    // A new low-stock episode can occur again on the same date.
+                    $this->send($data + ['alert_key' => 'a3.minimum:'.$line->material_key.':'.\Illuminate\Support\Str::uuid()], 'a3.view');
+                }
             }
         }, 3);
+    }
+
+    private function updateMinimumNotifications(string $materialKey, array $changes): void
+    {
+        $alerts = DB::table('notifications')->where('type', WorkspaceNotification::DATABASE_TYPE)
+            ->where('data->kind', 'a3.minimum')->where('data->material_key', $materialKey)
+            ->whereNull('data->recovered_at')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->get();
+        // Only the latest episode per recipient is live; older legacy alerts remain history.
+        $alerts = $alerts->sortByDesc(fn ($alert) => isset(json_decode($alert->data, true)['alert_key']))
+            ->unique(fn ($alert) => $alert->notifiable_type.'|'.$alert->notifiable_id);
+        foreach ($alerts as $alert) {
+            $before = json_decode($alert->data, true);
+            $after = array_replace($before, $changes);
+            if ($before === $after) {
+                continue;
+            }
+            // Updating payload only preserves read state, creation time, and dismissals.
+            DB::table('notifications')->where('id', $alert->id)->update([
+                'data' => json_encode($after, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'updated_at' => now(),
+            ]);
+        }
     }
 
     public function syncOveruseAlerts(string $date, array $materialKeys): void

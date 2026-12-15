@@ -109,8 +109,9 @@ class WorkspaceNotification extends Notification
         $quantity = static fn ($value, $unit = null) => $value === null
             ? 'Belum diatur' : self::formatQuantity((string) $value).($unit ? ' '.$unit : '');
         $kind = $data['kind'];
+        $recovered = $kind === 'a3.minimum' && ($data['alert_status'] ?? null) === 'recovered';
         $title = match ($kind) {
-            'a3.minimum' => 'Peringatan MIN',
+            'a3.minimum' => $recovered ? 'MIN - Sudah pulih' : 'Peringatan MIN',
             'a3.plan_use.overuse' => 'Pemakaian melebihi batas',
             'a3.plan_use.missing_out' => 'Actual Out tidak digunakan',
             default => 'Perubahan A3',
@@ -186,8 +187,9 @@ class WorkspaceNotification extends Notification
 
         return array_replace($data, [
             'title' => $title,
+            'severity' => $recovered ? 'success' : ($data['severity'] ?? 'info'),
             'message' => $kind === 'a3.minimum'
-                ? 'Stok sudah mencapai atau berada di bawah batas MIN.'
+                ? ($recovered ? 'Stok sudah pulih di atas batas MIN.' : 'Stok sudah mencapai atau berada di bawah batas MIN.')
                 : ($cards ? '' : 'Tidak ada rincian penerimaan, transfer, atau stok.'),
             'cards' => $cards, 'changes' => [],
         ]);
@@ -205,6 +207,10 @@ class WorkspaceNotification extends Notification
         $identity = [$data['kind'], $data['material_key'], $data['date']];
         if (isset($data['warehouse_id'])) {
             $identity[] = (int) $data['warehouse_id'];
+        }
+
+        if (($data['kind'] ?? '') === 'a3.minimum' && isset($data['alert_key'])) {
+            $identity[] = $data['alert_key'];
         }
 
         return hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));

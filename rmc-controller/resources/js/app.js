@@ -436,7 +436,7 @@ if (notificationBell) {
                 const button = node('button', `notification-item${item.read ? '' : ' notification-unread'}`);
                 button.type = 'submit';
                 const title = node('span', 'd-flex align-items-center gap-2');
-                const icon = node('i', (item.kind === 'a3.minimum' || item.severity === 'danger')
+                const icon = node('i', item.severity === 'success' ? 'bi bi-check-circle text-success' : (item.kind === 'a3.minimum' || item.severity === 'danger')
                     ? 'bi bi-exclamation-triangle text-danger'
                     : (item.kind.startsWith('a3.') ? 'bi bi-box-seam text-primary' : 'bi bi-file-earmark-text text-primary'));
                 icon.setAttribute('aria-hidden', 'true');
