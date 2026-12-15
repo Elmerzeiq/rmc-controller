@@ -255,13 +255,13 @@ try {
         $detailItem->use === '1234567.123400' && $detailItem->ukuran_material === 1234567 &&
         $detailItem->price === '1500.500000',
         'Manual BOM must retain four-decimal USE, material size, name, multiline specification, and comma-decimal price.');
-    $check(BomMaster::formatUse($detailItem->use) === '1.234.567,1234' &&
-        BomMaster::formatUse('1234.000000') === '1.234' &&
-        BomMaster::formatUse('1.234500') === '1,2345',
-        'USE formatting must group thousands, use a decimal comma, and trim trailing zeros.');
-    $check(BomMaster::formatPrice($detailItem->price) === '1.500,50' &&
-        BomMaster::formatPrice('0.000001') === '0,000001' &&
-        BomMaster::formatPrice('999999999999.123456') === '999.999.999.999,123456' &&
+    $check(BomMaster::formatUse($detailItem->use) === '1,234,567.1234' &&
+        BomMaster::formatUse('1234.000000') === '1,234' &&
+        BomMaster::formatUse('1.234500') === '1.2345',
+        'USE formatting must group thousands, use a decimal point, and trim trailing zeros.');
+    $check(BomMaster::formatPrice($detailItem->price) === '1,500.50' &&
+        BomMaster::formatPrice('0.000001') === '0.000001' &&
+        BomMaster::formatPrice('999999999999.123456') === '999,999,999,999.123456' &&
         BomMaster::formatPrice(null) === null, 'Price formatting must retain precision and distinguish missing values.');
     $detailRequestRules = new class extends BomRequest
     {
@@ -270,6 +270,14 @@ try {
             $this->prepareForValidation();
         }
     };
+    foreach (['1,234.56' => '1234.56', '1.234' => '1.234', '0.0001' => '0.0001'] as $entered => $expected) {
+        $detailRequestRules->initialize([], [...$detailFields, 'use' => $entered, 'price' => $entered, 'ukuran_material' => '1,234']);
+        $detailRequestRules->setMethod('POST');
+        $detailRequestRules->normalizePrice();
+        $check($detailRequestRules->input('use') === $expected && $detailRequestRules->input('price') === $expected &&
+            $detailRequestRules->input('ukuran_material') === '1234',
+            'US grouped form input preserves decimal values and normalizes thousands.');
+    }
     $detailRequestRules->initialize([], $detailFields);
     $detailRequestRules->setMethod('POST');
     $detailRequestRules->normalizePrice();
@@ -310,6 +318,8 @@ try {
         'HTTP requests must reject USE values with more than four decimal places.');
     $check($detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.2345']))['use'] === '1.234500',
         'Manual BOM validation must accept USE values with four decimal places.');
+    $check($detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.234']))['use'] === '1.234000',
+        'Manual USE keeps a dot followed by three decimal digits as a decimal value.');
     $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.12345'])),
         'Manual BOM validation must reject USE values with more than four decimal places.');
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
@@ -378,8 +388,8 @@ try {
     $detailDom = new DOMDocument;
     @$detailDom->loadHTML($detailList);
     $detailXpath = new DOMXPath($detailDom);
-    $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1.750,25') &&
-        substr_count($detailList, '1.234.567') >= 1 && str_contains($detailList, '1.234.567,1234') &&
+    $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1,750.25') &&
+        substr_count($detailList, '1,234,567') >= 1 && str_contains($detailList, '1,234,567.1234') &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="SPESIFIKASI"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="UKURAN MATERIAL"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="PART NAME"]')->length === 1 &&

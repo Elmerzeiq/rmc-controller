@@ -64,7 +64,7 @@
             <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
         <div class="table-responsive a3-dashboard-table-scroll" data-a3-dashboard-scroll tabindex="0" role="region" aria-label="Data Dashboard A3">
             <table class="table table-sm align-middle">
-                <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="category">Kategori</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" data-column-filter-field="day_life">Day Life</th></tr></thead>
+                <thead><tr><th scope="col" data-column-filter-field="part_no_erp">Part No</th><th scope="col" data-column-filter-field="part_name">Part Name</th><th scope="col" data-column-filter-field="category">Kategori</th><th scope="col" data-column-filter-field="unit">Unit</th><th scope="col" data-column-filter-field="source">Source</th><th scope="col" class="text-end" data-column-filter-field="on_hand">Total On Hand</th><th scope="col" class="text-end" data-column-filter-field="minimum">MIN bulan ini</th><th scope="col" data-column-filter-field="status">Status</th><th scope="col" class="text-end" data-column-filter-field="day_life">Day Life</th></tr></thead>
                 <tbody>
                 @forelse ($dashboardRows as $item)
                     <tr>
@@ -73,15 +73,15 @@
                         <td>{{ $categoryByMaterial->get($item['line']->material_key) ?: '-' }}</td>
                         <td>{{ $item['line']->unit ?? '—' }}</td>
                         <td>{{ $sourceByMaterial->get($item['line']->material_key) }}</td>
-                        <td>{{ $format($item['on_hand']) }}</td>
-                        <td>{{ $format($item['minimum']) }}</td>
+                        <td class="text-end">{{ $format($item['on_hand']) }}</td>
+                        <td class="text-end">{{ $format($item['minimum']) }}</td>
                         <td>
                             {{ $item['status'] }}
                             @if ($item['day_life_display'] === null && $item['limitation'])
                                 <div class="small text-secondary">{{ $item['limitation'] }}</div>
                             @endif
                         </td>
-                        <td class="text-nowrap">{{ $item['day_life_display'] ?? '—' }}</td>
+                        <td class="text-nowrap text-end">{{ $item['day_life_display'] ?? '—' }}</td>
 
                     </tr>
                 @empty

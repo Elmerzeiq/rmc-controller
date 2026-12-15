@@ -98,7 +98,7 @@
 
                             {{-- Estimasi akhir: pembulatan bilangan bulat --}}
                             <td class="numeric">
-                                {{ number_format(round($row['calculation']['stock_end']), 0, ',', '.') }}
+                                {{ number_format(round($row['calculation']['stock_end']), 0, '.', ',') }}
                             </td>
 
                             <td class="numeric">
@@ -107,7 +107,7 @@
 
                             {{-- Selisih: pembulatan bilangan bulat --}}
                             <td class="numeric">
-                                {{ number_format(round($row['variance']), 0, ',', '.') }}
+                                {{ number_format(round($row['variance']), 0, '.', ',') }}
                             </td>
 
                             <td class="numeric">
@@ -238,7 +238,7 @@
 
                                             {{-- Estimasi akhir riwayat: pembulatan bilangan bulat --}}
                                             <td class="numeric">
-                                                {{ number_format(round($line->calculation_snapshot['stock_end']), 0, ',', '.') }}
+                                                {{ number_format(round($line->calculation_snapshot['stock_end']), 0, '.', ',') }}
                                             </td>
 
                                             <td class="numeric">
@@ -247,7 +247,7 @@
 
                                             {{-- Selisih riwayat: pembulatan bilangan bulat --}}
                                             <td class="numeric">
-                                                {{ number_format(round($line->variance), 0, ',', '.') }}
+                                                {{ number_format(round($line->variance), 0, '.', ',') }}
                                             </td>
 
                                             <td class="numeric">

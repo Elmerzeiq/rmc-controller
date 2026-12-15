@@ -125,7 +125,7 @@ class BomMasterService
             $fields[$field] = $field === 'ukuran_material'
                 ? $validator->integer($data[$field] ?? null, $label, $errors, true)
                 : ($field === 'use'
-                    ? $validator->bomUse($data[$field] ?? null, $label, $errors)
+                    ? $validator->number($data[$field] ?? null, $label, $errors, false, true, 4)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
                         ? $validator->number($data[$field] ?? null, $label, $errors, false, true)
                     : $validator->text(

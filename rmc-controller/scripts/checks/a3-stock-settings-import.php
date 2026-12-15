@@ -39,16 +39,16 @@ try {
     foreach ([[null, '1', '1', '1', '1'], ['1', null, '1', '1', '1'], ['1', '1', null, '1', '1'], ['1', '1', '1', null, '1']] as $missing) {
         $check($formula->calculate(...$missing)['plan'] === null, 'Unknown calculation inputs are not silently replaced by zero.');
     }
-    $check(ImportCalculationFormula::format('12345678901234.500001') === '12.345.678.901.234,500001' &&
+    $check(ImportCalculationFormula::format('12345678901234.500001') === '12,345,678,901,234.500001' &&
         ImportCalculationFormula::format('0.000000') === '0', 'Quantity formatting preserves all six decimal places without float conversion.');
-    $check(ImportCalculationFormula::formatInteger('1234567.499999') === '1.234.567' &&
-        ImportCalculationFormula::formatInteger('1234567.500000') === '1.234.568' &&
+    $check(ImportCalculationFormula::formatInteger('1234567.499999') === '1,234,567' &&
+        ImportCalculationFormula::formatInteger('1234567.500000') === '1,234,568' &&
         ImportCalculationFormula::formatInteger('-0.500000') === '-1' &&
         ImportCalculationFormula::formatInteger(null) === '—',
         'Forecast display rounds exact decimal values to integers without float conversion.');
-    $check(ImportCalculationFormula::formatTwoDecimals('1.777777') === '1,78' &&
-        ImportCalculationFormula::formatTwoDecimals('1234.5') === '1.234,50' &&
-        ImportCalculationFormula::formatTwoDecimals('-0.001000') === '0,00' &&
+    $check(ImportCalculationFormula::formatTwoDecimals('1.777777') === '1.78' &&
+        ImportCalculationFormula::formatTwoDecimals('1234.5') === '1,234.50' &&
+        ImportCalculationFormula::formatTwoDecimals('-0.001000') === '0.00' &&
         ImportCalculationFormula::formatTwoDecimals(null) === '—',
         'Stock level display rounds to exactly two decimal places without float conversion.');
     $ciXpath = function ($response) {

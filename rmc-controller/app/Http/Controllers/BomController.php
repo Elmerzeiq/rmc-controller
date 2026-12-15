@@ -64,7 +64,7 @@ class BomController extends Controller
                             $value === null || $value === '' => '(Kosong)',
                             $field === 'price' => 'Rp '.BomMaster::formatPrice((string) $value),
                             $field === 'use' => BomMaster::formatUse((string) $value),
-                            in_array($field, ['snp', 'ukuran_material'], true) => number_format((float) $value, 0, ',', '.'),
+                            in_array($field, ['snp', 'ukuran_material'], true) => number_format((float) $value, 0, '.', ','),
                             default => (string) $value,
                         };
 

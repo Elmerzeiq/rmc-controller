@@ -309,10 +309,10 @@ class WorkspaceNotificationService
     private function number(string $value): string
     {
         [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
-        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole);
         $fraction = rtrim($fraction, '0');
 
-        return $whole.($fraction === '' ? '' : ','.$fraction);
+        return $whole.($fraction === '' ? '' : '.'.$fraction);
     }
 
     public function calculationSnapshot(): array

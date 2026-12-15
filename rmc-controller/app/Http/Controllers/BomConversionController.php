@@ -46,8 +46,8 @@ class BomConversionController extends Controller
                     $value === null => null,
                     $field === 'price' => 'Rp '.BomMaster::formatPrice($value),
                     $field === 'use' => BomMaster::formatUse($value),
-                    $field === 'snp' => number_format((float) $value, 0, ',', '.'),
-                    $field === 'rasio_ng' => number_format((float) $value, 2, ',', '.'),
+                    $field === 'snp' => number_format((float) $value, 0, '.', ','),
+                    $field === 'rasio_ng' => number_format((float) $value, 2, '.', ','),
                     default => (string) $value,
                 };
             };

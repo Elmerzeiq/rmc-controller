@@ -19,11 +19,11 @@ class WorkspaceNotification extends Notification
         $value = bcadd($value, '0', 6);
         $direction = bccomp($value, '0', 6);
         [$whole, $fraction] = array_pad(explode('.', ltrim($value, '-'), 2), 2, '');
-        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole);
         $fraction = rtrim($fraction, '0');
         $sign = $direction < 0 ? '-' : ($signed && $direction > 0 ? '+' : '');
 
-        return $sign.$whole.($fraction === '' ? '' : ','.$fraction);
+        return $sign.$whole.($fraction === '' ? '' : '.'.$fraction);
     }
 
     public static function soChangeDetails(array $change): array

@@ -11,7 +11,7 @@
     <div class="panel-note mb-3">
         <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
         <div>Forecast bulan ini {{ $format($row['forecast']) }} · Forecast bulan berikutnya {{ $format($row['next_forecast']) }} · SNP {{ $format($row['snp']) }}</div>
-        <div>Contoh target 1,5 berarti stok akhir minimal mencukupi 1,5 kali forecast bulan berikutnya.</div>
+        <div>Contoh target 1.5 berarti stok akhir minimal mencukupi 1.5 kali forecast bulan berikutnya.</div>
     </div>
     @if ($locked)
         <x-alert type="warning">Material terkait bulan yang sudah ditutup. Buka kembali penutupan terkait sebelum mengubah target.</x-alert>

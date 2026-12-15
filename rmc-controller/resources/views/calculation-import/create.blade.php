@@ -55,7 +55,7 @@
                 <div class="card-body">
                     <p class="form-text mt-0">Pilih maksimal 12 bulan dan klik Siapkan import, lalu download template. Template berisi material sesuai SOURCE dan target yang sudah tersimpan. Satu baris untuk satu PART NO ERP, UNIT, dan SOURCE. Isi target pada kolom bulan, misalnya 2026-11 dan 2026-12.</p>
                     <x-form.input name="file" label="File Excel target level stok" type="file" accept=".xlsx,.xls" required
-                        help="Gunakan angka seperti 1,5 atau 0. Sel kosong dilewati; isi IKUTI untuk menghapus target bulan itu." />
+                        help="Gunakan angka seperti 1.5 atau 0. Sel kosong dilewati; isi IKUTI untuk menghapus target bulan itu." />
                     <div class="form-text mt-3">Target hanya berlaku pada bulan yang diisi. Bulan lain perlu diisi targetnya sendiri. Material yang tidak ada di file tidak diperbarui. Stok awal diisi terpisah melalui menu Import stok awal pada perhitungan.</div>
                 </div>
                 <div class="card-footer text-end">

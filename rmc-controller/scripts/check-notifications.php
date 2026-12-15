@@ -140,8 +140,8 @@ try {
     $change = $item->data['changes'][0];
     $check($change['erp_no'] === 'FG-1' && $change['quantity_before'] === '10.000000' &&
         $change['quantity_after'] === '8.123456' && $change['difference'] === '-1.876544', 'Manual change preserves ERP and exact before/after/difference.');
-    $check(WorkspaceNotification::formatQuantity('999999999999.123456', true) === '+999.999.999.999,123456' &&
-        WorkspaceNotification::formatQuantity('-0.000001', true) === '-0,000001' &&
+    $check(WorkspaceNotification::formatQuantity('999999999999.123456', true) === '+999,999,999,999.123456' &&
+        WorkspaceNotification::formatQuantity('-0.000001', true) === '-0.000001' &&
         WorkspaceNotification::formatQuantity('0.000000', true) === '0', 'Quantity labels preserve large values, tiny differences and zero.');
 
     // Exercise the real Excel commit path, including identical import and whole-month revision.
@@ -446,8 +446,8 @@ try {
         $previewItem = collect($json['items'])->first(fn ($n) => str_ends_with($n['open_url'], '/'.$event->id.'/open'));
         $check($previewItem !== null && $previewItem['changes_count'] === 4 && count($previewItem['changes']) === 3, 'Dropdown returns three details and the full count.');
         $page = $http('GET', '/notifications');
-        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1,000001') &&
-            str_contains($page->getContent(), '-1,000001') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
+        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1.000001') &&
+            str_contains($page->getContent(), '-1.000001') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
         $storedChanges = $event->data['changes'];
         $manual->save(completeSoFixture([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => 'T-1',
             'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000001']]), $master->revision());

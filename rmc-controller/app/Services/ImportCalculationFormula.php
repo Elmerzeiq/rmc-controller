@@ -10,10 +10,10 @@ class ImportCalculationFormula
             return '—';
         }
         [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
-        $whole = preg_replace('/\\B(?=(\\d{3})+(?!\\d))/', '.', $whole);
+        $whole = preg_replace('/\\B(?=(\\d{3})+(?!\\d))/', ',', $whole);
         $fraction = rtrim($fraction, '0');
 
-        return $whole.($fraction === '' ? '' : ','.$fraction);
+        return $whole.($fraction === '' ? '' : '.'.$fraction);
     }
 
     public static function formatInteger(?string $value): string
@@ -46,9 +46,9 @@ class ImportCalculationFormula
             $rounded = '0.00';
         }
         [$whole, $fraction] = explode('.', $rounded, 2);
-        $whole = preg_replace('/\\B(?=(\\d{3})+(?!\\d))/', '.', $whole);
+        $whole = preg_replace('/\\B(?=(\\d{3})+(?!\\d))/', ',', $whole);
 
-        return $whole.','.str_pad($fraction, 2, '0');
+        return $whole.'.'.str_pad($fraction, 2, '0');
     }
 
     public function project(?string $opening, ?string $forecast, ?string $next, ?string $plan): array

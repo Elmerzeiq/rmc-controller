@@ -509,7 +509,7 @@ try {
             $check(str_contains($emptyPage->getContent(), 'data-column-server'), 'Zero results retain reset controls: '.$uri);
 
             $monthField = 'month_'.$dec->id;
-            $data = $reportPage($uri, [$monthField => ['1.320']], ['period' => $dec->id]);
+            $data = $reportPage($uri, [$monthField => ['1,320']], ['period' => $dec->id]);
             $check($data['rows']->total() === 1, 'Monthly column filter uses displayed values from all rows: '.$uri);
             $row = $data['rows']->first();
             $check(($uri === '/bom-conversion' ? $row['bom']->part_no_erp : $row['part_no_erp']) === 'REPORT-MAT-44',
@@ -534,7 +534,7 @@ try {
                 $check($http('GET', $uri, ['filters' => $invalidFilters])->getStatusCode() === 422, 'Invalid report filters are rejected: '.$uri);
             }
         }
-        $data = $reportPage('/material-accumulation', ['month_'.$dec->id => ['1.358']], ['period' => $dec->id]);
+        $data = $reportPage('/material-accumulation', ['month_'.$dec->id => ['1,358']], ['period' => $dec->id]);
         $check($data['rows']->total() === 1 && $data['rows']->first()['part_no_erp'] === 'REPORT-MAT-45' &&
             $data['rows']->first()['months'][$dec->id] === '1357.500000' && $data['summary']['bom_rows'] === 2,
             'Accumulation filters the complete sum from both suppliers without changing precision.');
@@ -542,16 +542,16 @@ try {
             'q' => 'REPORT-MAT-', 'column_options' => 'month_'.$dec->id,
         ]);
         $check($monthChoices->getStatusCode() === 200 &&
-            in_array('1.320', array_column($monthChoices->getData(true)['options'], 'value'), true),
+            in_array('1,320', array_column($monthChoices->getData(true)['options'], 'value'), true),
             'Lazy monthly choices still include forecast values from later pages.');
         $priceChoices = $http('GET', '/bom-conversion', ['q' => 'REPORT-MAT-', 'column_options' => 'price'])->getData(true)['options'];
-        $check(in_array('Rp 1.250,25', array_column($priceChoices, 'value'), true),
+        $check(in_array('Rp 1,250.25', array_column($priceChoices, 'value'), true),
             'Lazy numeric choices retain the displayed Rupiah format.');
         foreach (['/bom', '/bom-conversion'] as $uri) {
             $check($http('GET', $uri, ['column_options' => 'id'])->getStatusCode() === 422,
                 'Lazy filter requests reject unsupported columns: '.$uri);
         }
-        $data = $reportPage('/bom-conversion', ['price' => ['Rp 1.250,25']]);
+        $data = $reportPage('/bom-conversion', ['price' => ['Rp 1,250.25']]);
         $check($data['rows']->total() === 45, 'Conversion price filters match the displayed Rupiah format.');
     } finally {
         DB::rollBack();

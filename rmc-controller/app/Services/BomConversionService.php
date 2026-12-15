@@ -355,8 +355,8 @@ class BomConversionService
                 $absolute = $comparison > 0 ? $delta : bcsub('0', $delta, 6);
                 $percentage = bcdiv(bcmul($absolute, '100', 10), (string) $previous, 8);
                 $label = bccomp($percentage, '0.005', 8) < 0
-                    ? '<0,01%'
-                    : rtrim(rtrim(number_format((float) $percentage, 2, ',', '.'), '0'), ',').'%';
+                    ? '<0.01%'
+                    : rtrim(rtrim(number_format((float) $percentage, 2, '.', ','), '0'), '.').'%';
             }
         }
         $color = match ($direction) {

@@ -44,7 +44,7 @@ $ciPcsCells = $ciPageXpath->query('//*[@data-calculation-import-table]//tbody/tr
 $check(trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[16]/strong)')) === '0' &&
     trim($ciPcsCells->item(16)->textContent) === '135' &&
     trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[18]/strong)')) === '80' &&
-    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[19]/span)')) === '1,78',
+    trim($ciPageXpath->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[19]/span)')) === '1.78',
     'The next month displays its calculated plan, rounded demand, carried balance and two-decimal actual stock level.');
 $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/calculation-import/input-level")]')->length === 1 &&
     $ciPageXpath->query('//a[@data-import-opening-stock]')->length === 1 &&
@@ -168,8 +168,8 @@ try {
         'Future monthly reports do not display a balance as if it were already actual.');
     $ciReadState = [A3Report::count(), AuditLog::count(), $ci->revision()];
     $actualPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciDec->id, 'q' => '000-CI-MAT']));
-    $check(trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/span)')) === '0,70' &&
-        trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[14]/span)')) === '1,59' &&
+    $check(trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[15]/span)')) === '0.70' &&
+        trim($actualPage->evaluate('string(//*[@data-calculation-import-table]//tbody/tr[td[9][normalize-space(.)="PCS"]]/td[14]/span)')) === '1.59' &&
         $actualPage->query('//*[@data-ci-actual-as-of="2038-12-15"]//a[contains(@href,"/a3-report")]')->length === 1,
         'The report displays actual and projected levels in separate columns with an A3 source date.');
     $actualBook = $readCiExport(['period' => $ciDec->id, 'q' => '000-CI-MAT'], 'ci-a3-actual');

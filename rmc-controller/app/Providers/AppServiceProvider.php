@@ -31,11 +31,11 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('admin', fn ($user) => $user->is_active && $user->hasRole('Admin'));
         Blade::directive(
             'integer',
-            fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 0, ',', '.'); ?>",
+            fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 0, '.', ','); ?>",
         );
         Blade::directive(
             'number',
-            fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 2, ',', '.'); ?>",
+            fn ($value) => "<?php echo ($value) === null ? '—' : number_format((float) ($value), 2, '.', ','); ?>",
         );
     }
 }

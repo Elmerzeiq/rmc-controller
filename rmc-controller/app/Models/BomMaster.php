@@ -41,9 +41,9 @@ class BomMaster extends DomainModel
             return null;
         }
         [$whole, $fraction] = array_pad(explode('.', $price, 2), 2, '');
-        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole);
 
-        return $whole.','.str_pad(rtrim($fraction, '0'), 2, '0');
+        return $whole.'.'.str_pad(rtrim($fraction, '0'), 2, '0');
     }
 
     public static function formatUse(?string $use): ?string
@@ -52,10 +52,10 @@ class BomMaster extends DomainModel
             return null;
         }
         [$whole, $fraction] = array_pad(explode('.', $use, 2), 2, '');
-        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', '.', $whole);
+        $whole = preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole);
         $fraction = rtrim($fraction, '0');
 
-        return $whole.($fraction === '' ? '' : ','.$fraction);
+        return $whole.($fraction === '' ? '' : '.'.$fraction);
     }
 
     protected function casts(): array

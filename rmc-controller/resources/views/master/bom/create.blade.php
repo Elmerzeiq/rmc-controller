@@ -117,7 +117,7 @@
                         name="ukuran_material"
                         label="UKURAN MATERIAL"
                         inputmode="numeric"
-                        pattern="[1-9][0-9]*|[1-9][0-9]{0,2}(\.[0-9]{3})+"
+                        pattern="[1-9][0-9]*|[1-9][0-9]{0,2}(,[0-9]{3})+"
                         maxlength="13"
                         data-integer-group="10"
                         :value="$bom->ukuran_material"
@@ -129,10 +129,10 @@
                         label="HARGA"
                         :value="$bom->price"
                         inputmode="decimal"
-                        pattern="([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]{1,6})?"
+                        pattern="([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,6})?"
                         maxlength="24"
                         data-bom-price
-                        placeholder="1.500,00"
+                        placeholder="1,500.00"
                         help="Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka." required />
                 </div>
 
@@ -156,7 +156,7 @@
                         name="use"
                         label="USE"
                         inputmode="decimal"
-                        pattern="([0-9]{1,3}(\.[0-9]{3})+|[0-9]+)(,[0-9]{1,4})?"
+                        pattern="([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,4})?"
                         maxlength="21"
                         data-grouped-decimal="12"
                         :value="$bom->use"

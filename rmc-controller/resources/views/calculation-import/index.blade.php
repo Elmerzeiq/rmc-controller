@@ -75,7 +75,7 @@
                     </div>
                     <button class="btn btn-primary" type="submit">Simpan batas</button>
                 </div>
-                <p class="form-text mb-0" id="warning-level-help">Level Stock proyeksi pada atau di bawah batas ini ditandai merah. Berlaku untuk semua material LOCAL dan IMPORT serta notifikasinya. Contoh: 0,8. Target perhitungan PO tetap diatur per material.</p>
+                <p class="form-text mb-0" id="warning-level-help">Level Stock proyeksi pada atau di bawah batas ini ditandai merah. Berlaku untuk semua material LOCAL dan IMPORT serta notifikasinya. Contoh: 0.8. Target perhitungan PO tetap diatur per material.</p>
             </form>
         </details>
     @else
@@ -179,7 +179,7 @@
                             <td class="numeric ci-month-cell ci-tone-{{ $tone }}">
                                 <strong>{{ \App\Services\ImportCalculationFormula::formatInteger($calculation['stock_end']) }}</strong>
                                 @if ($projectionPeriod)
-                                    <small class="ci-cell-note" title="{{ $calculation['opening_from_actual'] ? 'Mengikuti On Hand A3 dari penutupan bulan sebelumnya' : ($calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan') }}">Awal {{ number_format(round($calculation['opening_stock']), 0, ',', '.') }}</small>
+                                    <small class="ci-cell-note" title="{{ $calculation['opening_from_actual'] ? 'Mengikuti On Hand A3 dari penutupan bulan sebelumnya' : ($calculation['opening_auto'] ? 'Mengikuti estimasi stok akhir bulan sebelumnya' : 'Stok awal perhitungan') }}">Awal {{ number_format(round($calculation['opening_stock']), 0, '.', ',') }}</small>
                                     @if ($calculation['closed_id'])
                                         <small class="ci-cell-note d-block"><i class="bi bi-lock" aria-hidden="true"></i>Ditutup</small>
                                     @elseif ($calculation['opening_from_actual'])

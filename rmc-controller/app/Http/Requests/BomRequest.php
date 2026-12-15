@@ -71,33 +71,29 @@ class BomRequest extends BaseRequest
                 $this->merge([$field => $value]);
             }
         }
-        $use = $this->input('use');
-
-        if (is_string($use)) {
-            $use = trim($use);
-            if (preg_match('/^\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,4})?$/D', $use)) {
-                $use = str_replace('.', '', $use);
+        // Grouped form fields use commas for thousands and a dot for decimals.
+        foreach (['use', 'price', 'ukuran_material'] as $field) {
+            $value = $this->input($field);
+            if (is_string($value) && preg_match('/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/D', $value)) {
+                $this->merge([$field => str_replace(',', '', $value)]);
             }
-            $this->merge(['use' => str_replace(',', '.', $use)]);
         }
-        $size = $this->input('ukuran_material');
-        if (is_string($size) && preg_match('/^\\d{1,3}(?:\\.\\d{3})+$/D', $size)) {
-            $this->merge(['ukuran_material' => str_replace('.', '', $size)]);
+        // Continue accepting unambiguous values from previously opened forms.
+        foreach (['use', 'price', 'ukuran_material'] as $field) {
+            $value = $this->input($field);
+            if (! is_string($value)) {
+                continue;
+            }
+            $legacy = $field === 'ukuran_material'
+                ? '/^\d{1,3}(?:\.\d{3})+$/D'
+                : '/^\d{1,3}(?:\.\d{3})+,\d+$/D';
+            if (preg_match($legacy, $value)) {
+                $this->merge([$field => str_replace(',', '.', str_replace('.', '', $value))]);
+            }
         }
-        foreach (['snp', 'rasio_ng', 'price'] as $field) {
+        foreach (['snp', 'rasio_ng', 'price', 'use'] as $field) {
             if ($this->has($field)) {
-                $value = $this->input($field);
-                if ($field === 'price' && is_string($value)) {
-                    $value = trim($value);
-                    if (str_contains($value, ',') && preg_match('/^\d{1,3}(?:\.\d{3})+,\d{1,6}$/D', $value)) {
-                        $value = str_replace('.', '', $value);
-                    } elseif (preg_match('/^\d{1,3}(?:\.\d{3}){2,}$/D', $value)) {
-                        $value = str_replace('.', '', $value);
-                    }
-                }
-                $this->merge([
-                    $field => app(ImportValidationService::class)->normalizeDecimal($value, true),
-                ]);
+                $this->merge([$field => app(ImportValidationService::class)->normalizeDecimal($this->input($field), true)]);
             }
         }
     }

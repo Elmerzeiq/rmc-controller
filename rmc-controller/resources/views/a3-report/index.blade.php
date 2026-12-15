@@ -4,9 +4,9 @@
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
         $formatPercent = static function (string $value): string {
-            $formatted = number_format((float) $value, 2, ',', '.');
+            $formatted = number_format((float) $value, 2, '.', ',');
 
-            return rtrim(rtrim($formatted, '0'), ',').'%';
+            return rtrim(rtrim($formatted, '0'), '.').'%';
         };
         $formatInteger = static function (?string $value) use ($format): string {
             if ($value === null) {
@@ -575,7 +575,7 @@
                     holidayModal?.addEventListener('show.bs.modal', syncHolidayReport);
                     const parseQuantity = (value) => {
                         const cleaned = value.replace(/[^\d.,]/g, '');
-                        const decimalIndex = cleaned.lastIndexOf(',');
+                        const decimalIndex = cleaned.lastIndexOf('.');
                         const integer = (decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex))
                             .replace(/\D/g, '')
                             .replace(/^0+(?=\d)/, '')
@@ -588,9 +588,9 @@
                     };
                     const formatQuantity = (value) => {
                         const { integer, fraction, hasDecimal } = parseQuantity(value);
-                        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-                        return grouped + (hasDecimal ? `,${fraction}` : '');
+                        return grouped + (hasDecimal ? `.${fraction}` : '');
                     };
                     document.getElementById('a3DailyModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;
@@ -603,8 +603,8 @@
                         const originalQuantity = button.dataset.quantity ?? '0';
                         const [integer, fraction = ''] = originalQuantity.split('.');
                         const displayFraction = fraction.slice(0, 2).replace(/0+$/, '');
-                        quantity.value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-                            + (displayFraction ? `,${displayFraction}` : '');
+                        quantity.value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+                            + (displayFraction ? `.${displayFraction}` : '');
                         quantity.dataset.original = originalQuantity;
                         quantity.dataset.initialDisplay = quantity.value;
                         quantity.dataset.edited = '0';
@@ -615,24 +615,17 @@
                     });
                     const quantity = document.querySelector('#a3DailyModal [name="quantity"]');
                     quantity?.addEventListener('keydown', (event) => {
-                        if (event.key !== '.') {
+                        if (event.key !== ',') {
                             return;
                         }
                         event.preventDefault();
-                        quantity.setRangeText(',', quantity.selectionStart, quantity.selectionEnd, 'end');
+                        quantity.setRangeText('.', quantity.selectionStart, quantity.selectionEnd, 'end');
                         quantity.dispatchEvent(new Event('input', { bubbles: true }));
                     });
                     quantity?.addEventListener('paste', (event) => {
                         event.preventDefault();
                         const pasted = event.clipboardData.getData('text').trim();
-                        let normalized = pasted;
-                        if (pasted.includes(',')) {
-                            normalized = pasted.replace(/\./g, '');
-                        } else if (/\.\d{1,2}$/.test(pasted)) {
-                            const decimalIndex = pasted.lastIndexOf('.');
-                            normalized = pasted.slice(0, decimalIndex).replace(/\./g, '')
-                                + ',' + pasted.slice(decimalIndex + 1);
-                        }
+                        const normalized = pasted.replace(/,/g, '');
                         quantity.setRangeText(normalized, quantity.selectionStart, quantity.selectionEnd, 'end');
                         quantity.dispatchEvent(new Event('input', { bubbles: true }));
                     });
@@ -640,7 +633,7 @@
                         quantity.dataset.edited = '1';
                         const caret = quantity.selectionStart ?? quantity.value.length;
                         const digitsBeforeCaret = quantity.value.slice(0, caret).replace(/\D/g, '').length;
-                        const decimalBeforeCaret = quantity.value.slice(0, caret).includes(',');
+                        const decimalBeforeCaret = quantity.value.slice(0, caret).includes('.');
                         quantity.value = formatQuantity(quantity.value);
 
                         let nextCaret = 0;
@@ -651,7 +644,7 @@
                             }
                             nextCaret++;
                         }
-                        if (decimalBeforeCaret && quantity.value[nextCaret] === ',') {
+                        if (decimalBeforeCaret && quantity.value[nextCaret] === '.') {
                             nextCaret++;
                         }
                         quantity.setSelectionRange(nextCaret, nextCaret);
