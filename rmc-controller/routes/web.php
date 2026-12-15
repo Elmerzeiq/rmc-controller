@@ -214,6 +214,7 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
                 Route::get('/', [SoImportController::class, 'index'])->name('index');
                 Route::get('/template', [SoImportController::class, 'template'])->name('template');
                 Route::get('/example', [SoImportController::class, 'example'])->name('example');
+                Route::post('/sheets', [SoImportController::class, 'sheets'])->name('sheets');
                 Route::post('/preview', [SoImportController::class, 'preview'])->name('preview');
                 Route::post('/{batch}/commit', [SoImportController::class, 'commit'])->name('commit');
                 Route::post('/{batch}/reprocess', [SoImportController::class, 'reprocess'])->name('reprocess');

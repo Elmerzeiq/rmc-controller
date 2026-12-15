@@ -18,6 +18,9 @@
             </a>
         @endif
     </x-page-header>
+    @if ($type === 'SO' && isset($batch->summary['sheet_name']))
+        <p class="text-secondary">Sheet sumber: <strong>{{ $batch->summary['sheet_name'] }}</strong>. Hanya data dari sheet ini yang diproses.</p>
+    @endif
     <div class="row g-3 mb-4">
         <div class="col-sm-6 col-xl-3">
             <x-summary-card label="Total baris" :value="$batch->total_rows" icon="list-ol" />

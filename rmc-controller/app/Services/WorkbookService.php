@@ -9,7 +9,7 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class WorkbookService
 {
-    public function read(string $path): array
+    private function reader(string $path): array
     {
         $fail = fn ($message) => throw ValidationException::withMessages(['file' => $message]);
         $kind = IOFactory::identify($path);
@@ -35,13 +35,21 @@ class WorkbookService
         if (! $info) {
             $fail('Workbook tidak memiliki worksheet.');
         }
-        if (
-            $info[0]['totalRows'] > config('rmc.max_rows') + 1 ||
-            $info[0]['totalColumns'] > config('rmc.max_columns')
-        ) {
+        return [$reader, $info];
+    }
+
+    public function read(string $path, ?string $sheetName = null): array
+    {
+        $fail = fn ($message) => throw ValidationException::withMessages(['file' => $message]);
+        [$reader, $info] = $this->reader($path);
+        $selected = $sheetName === null ? $info[0] : collect($info)->firstWhere('worksheetName', $sheetName);
+        if (! $selected) {
+            throw ValidationException::withMessages(['sheet_name' => 'Sheet yang dipilih tidak ditemukan pada workbook.']);
+        }
+        if ($selected['totalRows'] > config('rmc.max_rows') + 1 || $selected['totalColumns'] > config('rmc.max_columns')) {
             $fail('Jumlah baris/kolom melebihi batas. Pisahkan workbook.');
         }
-        $reader->setLoadSheetsOnly($info[0]['worksheetName']);
+        $reader->setLoadSheetsOnly($selected['worksheetName']);
         $reader->setReadDataOnly(false);
         $book = $reader->load($path);
         $sheet = $book->getSheet(0);
@@ -95,6 +103,77 @@ class WorkbookService
         }
 
         return compact('headers', 'rows');
+    }
+
+    /** Inspect headers only; unrelated sheet contents are never imported. */
+    public function inspectSoSheets(string $path, array $months): array
+    {
+        [$reader, $info] = $this->reader($path);
+        $reader->setReadDataOnly(false);
+        $reader->setReadFilter(new class implements \PhpOffice\PhpSpreadsheet\Reader\IReadFilter
+        {
+            public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+            {
+                return $row === 1;
+            }
+        });
+        $sheets = [];
+        foreach ($info as $index => $item) {
+            $errors = [];
+            $monthCount = 0;
+            if ($item['totalRows'] > config('rmc.max_rows') + 1 || $item['totalColumns'] > config('rmc.max_columns')) {
+                $errors[] = 'Jumlah baris/kolom sheet melebihi batas import.';
+            } elseif ($item['totalRows'] < 2) {
+                $errors[] = 'Sheet tidak memiliki baris data.';
+            } else {
+                $reader->setLoadSheetsOnly($item['worksheetName']);
+                $book = $reader->load($path);
+                try {
+                    $sheet = $book->getSheet(0);
+                    $headers = [];
+                    for ($column = 1; $column <= $item['totalColumns']; $column++) {
+                        $cell = $sheet->getCell([$column, 1]);
+                        if ($cell->isFormula()) {
+                            $errors[] = 'Header tidak boleh berupa formula.';
+                        }
+                        $headers[] = Date::isDateTime($cell) && is_numeric($cell->getValue())
+                            ? Date::excelToDateTimeObject($cell->getValue())->format('M-y')
+                            : trim((string) $cell->getValue());
+                    }
+                    $mapped = app(ExcelHeaderMapper::class)->map($headers, 'SO', $months);
+                    $errors = array_merge($errors, $mapped['errors']);
+                    $monthCount = count(array_filter($mapped['mapping'], fn ($column) => ($column['group'] ?? null) === 'quantity'));
+                } finally {
+                    $book->disconnectWorksheets();
+                }
+            }
+            $sheets[] = ['name' => $item['worksheetName'], 'index' => $index, 'matches' => ! $errors,
+                'month_count' => $monthCount, 'errors' => array_values(array_unique($errors))];
+        }
+        $matching = array_values(array_filter($sheets, fn ($sheet) => $sheet['matches']));
+        $best = $matching ? max(array_column($matching, 'month_count')) : null;
+        $recommended = array_values(array_filter($matching, fn ($sheet) => $sheet['month_count'] === $best));
+        return ['sheets' => $sheets, 'recommended' => count($recommended) === 1 ? $recommended[0]['name'] : null];
+    }
+
+    public function readSo(string $path, array $months, ?string $sheetName = null): array
+    {
+        $inspection = $this->inspectSoSheets($path, $months);
+        $sheetName ??= $inspection['recommended'];
+        if ($sheetName === null) {
+            $matching = array_filter($inspection['sheets'], fn ($sheet) => $sheet['matches']);
+            throw ValidationException::withMessages([$matching ? 'sheet_name' : 'file' => $matching
+                ? 'Beberapa sheet sesuai format SO. Pilih satu sheet sebelum preview.'
+                : array_merge(['Tidak ada sheet yang sesuai format SO. Header harus berada pada baris 1.'],
+                    array_map(fn ($sheet) => $sheet['name'].': '.implode(' ', $sheet['errors']), $inspection['sheets']))]);
+        }
+        $selected = collect($inspection['sheets'])->firstWhere('name', $sheetName);
+        if (! $selected || ! $selected['matches']) {
+            throw ValidationException::withMessages(['sheet_name' => $selected
+                ? array_merge(['Sheet tidak sesuai format SO: '.$sheetName], $selected['errors'])
+                : ['Sheet yang dipilih tidak ditemukan pada workbook.']]);
+        }
+        return $this->read($path, $sheetName) + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
     }
 
     /**

@@ -828,3 +828,64 @@ if (a3DashboardAutoScroll && a3DashboardScroll) {
         start(true);
     }
 }
+
+document.querySelectorAll('[data-so-sheets-url]').forEach((form) => {
+    const file = form.querySelector('[name="file"]');
+    const select = form.querySelector('[data-so-sheet-select]');
+    const panel = form.querySelector('[data-so-sheet-panel]');
+    const status = form.querySelector('[data-so-sheet-status]');
+    const details = form.querySelector('[data-so-sheet-details]');
+    const submit = form.querySelector('button[type="submit"]');
+    let request = null;
+    let inspecting = false;
+    const inspect = async () => {
+        request?.abort();
+        request = new AbortController();
+        const current = request;
+        const previous = select.value;
+        select.replaceChildren(new Option('Deteksi otomatis', ''));
+        select.required = false;
+        details.replaceChildren();
+        panel.hidden = !file.files.length;
+        if (!file.files.length) { inspecting = false; submit.disabled = false; return; }
+        const data = new FormData(form);
+        if (!data.get('base_month') || !data.get('mode')) return;
+        if (!data.get('end_month')) data.set('end_month', data.get('base_month'));
+        data.delete('sheet_name');
+        inspecting = true;
+        submit.disabled = true;
+        status.textContent = 'Memeriksa nama sheet dan kolom SO...';
+        try {
+            const response = await fetch(form.dataset.soSheetsUrl, {
+                method: 'POST', body: data, signal: current.signal,
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(Object.values(result.errors ?? {}).flat().join(' ') || 'Workbook tidak dapat diperiksa.');
+            const matching = result.sheets.filter((sheet) => sheet.matches);
+            result.sheets.forEach((sheet) => {
+                const option = new Option(sheet.name + (sheet.matches ? '' : ' (tidak sesuai)'), sheet.name);
+                option.disabled = !sheet.matches;
+                select.add(option);
+                const item = document.createElement('li');
+                item.textContent = sheet.name + ': ' + (sheet.matches ? 'Kolom SO sesuai; ' + sheet.month_count + ' kolom bulan terpilih.' : sheet.errors.join(' '));
+                details.append(item);
+            });
+            select.value = matching.some((sheet) => sheet.name === previous) ? previous : (result.recommended ?? '');
+            select.required = matching.length > 0;
+            status.textContent = !matching.length ? 'Tidak ada sheet yang sesuai. Periksa rincian kolom di bawah.'
+                : result.recommended ? 'Sheet yang paling sesuai disarankan otomatis. Periksa pilihan sebelum preview.'
+                : 'Beberapa sheet sesuai. Pilih satu sheet untuk preview.';
+            submit.disabled = !matching.length;
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+            status.textContent = error.message || 'Pemeriksaan sheet gagal. Pilih ulang file untuk mencoba lagi.';
+            submit.disabled = false;
+        } finally {
+            if (request === current) inspecting = false;
+        }
+    };
+    file.addEventListener('change', () => { select.value = ''; inspect(); });
+    ['base_month', 'end_month', 'mode'].forEach((name) => form.querySelector('[name="' + name + '"]').addEventListener('change', inspect));
+    form.addEventListener('submit', (event) => { if (inspecting) event.preventDefault(); });
+});

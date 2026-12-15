@@ -31,6 +31,7 @@
         enctype="multipart/form-data"
         action="{{ route('imports.so.preview') }}"
         data-import-form
+        data-so-sheets-url="{{ route('imports.so.sheets') }}"
         data-default-single-month
     >
         @csrf
@@ -111,6 +112,12 @@
                                 aria-label="File Excel SO"
                             />
                         </div>
+                        <div class="mb-3" data-so-sheet-panel hidden>
+                            <label for="so-sheet-name" class="form-label">Sheet SO</label>
+                            <select id="so-sheet-name" name="sheet_name" class="form-select" data-so-sheet-select></select>
+                            <div class="form-text" data-so-sheet-status role="status" aria-live="polite"></div>
+                            <ul class="small text-secondary mt-2 mb-0" data-so-sheet-details></ul>
+                        </div>
                         <p class="form-text mb-3">Customer Code dan Customer Name mengikuti file SO. Untuk identitas yang sama, qty berbeda dijumlahkan; baris dengan qty seluruh bulan terpilih yang sama dihitung sekali. Hasilnya terlihat di preview.</p>
                         <div class="form-check mb-4">
                             <input
@@ -166,7 +173,7 @@
                         Seluruh material FG dihitung menggunakan qty SO × USE, lalu dikali RASIO NG jika terisi dan bukan nol.
                     </p>
                     <ul class="small text-secondary ps-3 mb-0" style="line-height: 1.9">
-                        <li>Gunakan worksheet pertama dengan header pada baris 1.</li>
+                        <li>Header harus pada baris 1. Sistem memeriksa seluruh sheet; pilih sheet yang sesuai format SO.</li>
                         <li>Seluruh header identitas SO harus tersedia.</li>
                         <li>
                             Header bulan memakai format seperti <code>Nov-26</code> atau <code>2026-11</code>,

@@ -47,7 +47,8 @@ class ImportService
         $path = is_string($file) ? $file : $file->getRealPath();
         $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
         try {
-            $book = $this->workbook->read($path);
+            $months = $this->periods->range($data['base_month'], $data['end_month']);
+            $book = $this->workbook->readSo($path, $months, $data['sheet_name'] ?? null);
         } catch (ValidationException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -56,7 +57,8 @@ class ImportService
                 'file' => 'Workbook tidak dapat dibaca. Pastikan format Excel valid dan tidak diproteksi.',
             ]);
         }
-        $months = $this->periods->range($data['base_month'], $data['end_month']);
+        $sheetName = $book['sheet_name'];
+        $sheetIndex = $book['sheet_index'];
         $planning = PlanningState::current();
         $header = $this->mapper->map($book['headers'], $type, $months);
         [$book] = $this->workbook->selectColumns($book, $header['errors'], array_keys($header['mapping']));
@@ -64,7 +66,13 @@ class ImportService
         $errors = $this->periods->validateMode($type, $data);
         $hash = hash_file('sha256', $path);
         $duplicate = ImportBatch::where('type', $type)->where('file_hash', $hash)
-            ->whereDate('base_month', $months[0])->whereDate('end_month', end($months))->whereNotNull('committed_at')->exists();
+            ->whereDate('base_month', $months[0])->whereDate('end_month', end($months))->whereNotNull('committed_at')
+            ->where(function ($query) use ($sheetName, $sheetIndex) {
+                $query->where('summary->sheet_name', $sheetName);
+                if ($sheetIndex === 0) {
+                    $query->orWhereNull('summary->sheet_name');
+                }
+            })->exists();
         $allowDuplicate = in_array($data['mode'], ['upsert', 'revise'], true) && ! empty($data['allow_duplicate']);
         if ($duplicate && ! $allowDuplicate) {
             $errors[] =
@@ -197,7 +205,8 @@ class ImportService
             'allow_duplicate' => $allowDuplicate,
             'duplicate_detected' => $duplicate,
             'so_grouping' => $grouping,
-            'sheet' => 'Worksheet pertama; header pada baris 1.',
+            'sheet' => 'Sheet '.$sheetName.'; header pada baris 1.',
+            'sheet_name' => $sheetName,
             'roll_forward_affected' => $data['mode'] === 'upsert'
                 ? $months
                 : ($planning
@@ -501,6 +510,14 @@ class ImportService
             $mode = 'upsert';
         }
 
+        $sourcePath = Storage::disk('local')->path($batch->stored_path);
+        $sheetName = $batch->summary['sheet_name'] ?? null;
+        if ($sheetName === null) {
+            // Legacy SO batches always read the first worksheet.
+            $months = $this->periods->range($batch->base_month->format('Y-m-d'), $batch->end_month->format('Y-m-d'));
+            $sheetName = $this->workbook->inspectSoSheets($sourcePath, $months)['sheets'][0]['name'];
+        }
+
         return $this->preview(
             $batch->type,
             [
@@ -509,6 +526,7 @@ class ImportService
                 'base_month' => $batch->base_month->format('Y-m-d'),
                 'end_month' => $batch->end_month->format('Y-m-d'),
 
+                'sheet_name' => $sheetName,
                 'allow_duplicate' => (bool) $batch->committed_at || ($batch->summary['allow_duplicate'] ?? false),
             ],
             Storage::disk('local')->path($batch->stored_path),

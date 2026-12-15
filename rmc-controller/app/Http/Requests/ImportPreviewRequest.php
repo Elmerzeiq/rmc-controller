@@ -37,6 +37,7 @@ class ImportPreviewRequest extends BaseRequest
                 'max:'.config('rmc.upload_max_kb'),
             ],
             'allow_duplicate' => ['nullable', 'boolean'],
+            'sheet_name' => ['nullable', 'string', 'max:31'],
         ];
     }
 

@@ -2,6 +2,10 @@
 
 Buka **Data SO → Input SO → Import Excel**, pilih bulan awal, bulan akhir, dan mode. Tidak perlu membuat atau memilih planning cycle. Impor pertama menggunakan rencana yang sama dengan impor berikutnya.
 
+Import SO mendukung workbook dengan beberapa sheet dan kolom yang berbeda. Header setiap sheet diperiksa pada baris 1 menggunakan tujuh kolom identitas SO yang sama dengan template. Nama sheet bebas. Setelah memilih file, form menampilkan sheet yang sesuai dan rincian kolom yang belum cocok; sheet dengan kolom bulan terpilih paling lengkap disarankan otomatis. Jika beberapa sheet sama-sama sesuai, pilih satu sheet sebelum preview. Hanya sheet pilihan yang diimpor, tanpa menggabungkan sheet lain.
+
+Nama sheet tersimpan pada metadata batch dan ditampilkan pada preview/riwayat. Reprocess mempertahankan sheet sumber. Pemeriksaan file yang sama mempertimbangkan sheet pilihan. Tidak ada migration baru. Pengujian terisolasi: php scripts/check-so-sheets.php.
+
 | Mode | Perilaku |
 | --- | --- |
 | Tambah/perbarui SO | Tambah identitas baru atau ganti qty identitas yang sama pada seluruh bulan terpilih. Sel kosong atau kolom bulan terpilih yang tidak tersedia otomatis disimpan sebagai 0. SO lain tetap aktif. |
