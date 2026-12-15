@@ -74,6 +74,16 @@ use Illuminate\Support\Facades\Storage;
         $bomCount = BomMaster::count();
         $categoryCount = Category::count();
         foreach ($bomColumns as $label => $field) {
+            if ($field === 'price') {
+                $dom = new DOMDocument; @$dom->loadHTML($create->getContent());
+                $check((new DOMXPath($dom))->query('//input[@name="price" and @required]')->length === 0, 'BOM price field is optional.');
+                $missingPrice = $bom; unset($missingPrice['price']);
+                foreach ([$missingPrice, [...$bom, 'price' => null], [...$bom, 'price' => '   ']] as $optional) {
+                    $response = $http('POST', route('bom.preview'), $optional);
+                    $check($response->getStatusCode() === 200 && $master->values($optional)['price'] === null, 'Blank BOM prices are accepted without converting to zero.');
+                }
+                continue;
+            }
             if ($field === 'ukuran_material') {
                 $check($create->getStatusCode() === 200
                     && $dom($create)->query('//form[@action="'.route('bom.preview').'"]//*[@name="'.$field.'" and not(@required)]')->length === 1,

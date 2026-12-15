@@ -133,7 +133,7 @@
                         maxlength="24"
                         data-bom-price
                         placeholder="1,500.00"
-                        help="Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka." required />
+                        help="Opsional. Rupiah per UNIT. Pemisah ribuan otomatis; desimal maksimal 6 angka." />
                 </div>
 
                 <div class="col-md-6 col-xl-3">

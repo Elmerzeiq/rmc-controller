@@ -174,6 +174,9 @@ class ExcelHeaderMapper
             $mapping[$index] = ['header' => $original, 'month' => $month, 'group' => $group];
         }
         foreach ($fixed as $label => $field) {
+            if ($type === 'BOM' && $field === 'price') {
+                continue;
+            }
             if (! isset($found[$field])) {
                 $errors[] = "Header wajib tidak ditemukan: $label.";
             }

@@ -17,7 +17,7 @@ class BomRequest extends BaseRequest
     {
         $rules = ['bom_id' => ['nullable', 'integer', 'exists:bom_master,id']];
         foreach (ExcelHeaderMapper::bomInputFields() as $field) {
-            $presenceRule = $field === 'ukuran_material' ? 'nullable' : 'required';
+            $presenceRule = in_array($field, ['ukuran_material', 'price'], true) ? 'nullable' : 'required';
             if ($field === 'ukuran_material') {
                 $minimum = 1;
                 $maximum = 4294967295;

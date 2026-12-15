@@ -34,7 +34,7 @@
                     <li>Gunakan 19 kolom input sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
                     <li>VALIDASI SO dihitung otomatis per FG dan rencana aktif. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
                     <li>PART NO FG, USE, MODEL CODE, atau MODEL NAME yang berbeda disimpan dan dihitung sebagai baris terpisah. USE wajib diisi; isi 0 jika tidak ada kebutuhan material.</li>
-                    <li>Seluruh kolom input BOM wajib diisi. VALIDASI SO dihitung otomatis. File dengan kolom atau nilai wajib yang kosong akan ditolak.</li>
+                    <li>HARGA opsional: sel boleh kosong atau kolom HARGA boleh tidak disertakan. UKURAN MATERIAL juga opsional. Kolom input BOM lainnya tetap wajib diisi; VALIDASI SO dihitung otomatis.</li>
                     <li>
                         SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. USE menerima desimal koma
                         atau titik; teks berformat Indonesia dengan pemisah ribuan juga diterima, misalnya

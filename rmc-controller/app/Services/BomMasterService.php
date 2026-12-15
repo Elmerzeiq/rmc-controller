@@ -127,7 +127,7 @@ class BomMasterService
                 : ($field === 'use'
                     ? $validator->number($data[$field] ?? null, $label, $errors, false, true, 4)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                        ? $validator->number($data[$field] ?? null, $label, $errors, false, true)
+                        ? $validator->number($data[$field] ?? null, $label, $errors, $field === 'price', true)
                     : $validator->text(
                         $data[$field] ?? null,
                         $label,
@@ -235,7 +235,7 @@ class BomMasterService
         foreach ($peers as $peer) {
             $key = 'part:'.$peer->part_no_old;
             if ($peer->ukuran_material === null && isset($sizes[$key])) {
-                $missing = array_filter(ExcelHeaderMapper::bomInputFields(), fn ($field) => $field !== 'ukuran_material'
+                $missing = array_filter(ExcelHeaderMapper::bomInputFields(), fn ($field) => ! in_array($field, ['ukuran_material', 'price'], true)
                     && ($peer->$field === null || trim((string) $peer->$field) === ''));
                 if ($missing) {
                     $incompletePeers[$key] = ($incompletePeers[$key] ?? 0) + 1;
