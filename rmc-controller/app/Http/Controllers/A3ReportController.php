@@ -137,6 +137,15 @@ class A3ReportController extends Controller
         $rangeRows = collect($rangeRows)->sort(fn ($a, $b) => strcmp($a['line']->part_no_erp, $b['line']->part_no_erp)
             ?: strcmp($a['source']['source'], $b['source']['source'])
             ?: strcmp($a['line']->unit ?? '', $b['line']->unit ?? ''))->values();
+        if ($request->routeIs('a3-report.export')) {
+            $exportControls = array_key_exists('control', $columnFilters)
+                ? array_intersect_key($controlOptions, array_flip($selectedControls)) : $controlOptions;
+            return app(\App\Services\A3ReportExportService::class)->download(
+                $reports, $exportControls, $warehouseId,
+                $selectedWarehouse ? $selectedWarehouse->code.' - '.$selectedWarehouse->name : 'Semua gudang',
+                $dateFrom, $dateTo, $source,
+            );
+        }
         $page = max(1, $request->integer('page', 1));
         $rangeRows = new LengthAwarePaginator(
             $rangeRows->forPage($page, $perPage)->values(), $rangeRows->count(), $perPage, $page,

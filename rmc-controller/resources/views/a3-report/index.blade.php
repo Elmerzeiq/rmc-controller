@@ -163,6 +163,10 @@
             <div class="card-header">
                 <strong>{{ $rangeRows->total() }} material aktif</strong>
                 <span class="text-secondary ms-2">{{ $selectedWarehouse ? 'Stok '.$selectedWarehouse->code.' · '.$selectedWarehouse->name : 'Final Stock seluruh gudang' }}. Tanggal berlanjut antarbulan.</span>
+                <a class="btn btn-outline-primary btn-sm ms-auto" data-a3-export href="{{ route('a3-report.export', [
+                    'date_from' => $dateFrom, 'date_to' => $dateTo, 'source' => $source ?? '',
+                    'warehouse' => $warehouseId, 'filters' => $columnFilters ? json_encode($columnFilters) : null,
+                ]) }}"><i class="bi bi-download" aria-hidden="true"></i> Export Excel</a>
             </div>
             <details class="a3-column-picker" data-a3-column-picker>
                 <summary>Atur kolom <span class="text-secondary ms-2" data-a3-column-summary aria-live="polite"></span></summary>

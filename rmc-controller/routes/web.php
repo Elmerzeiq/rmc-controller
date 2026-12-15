@@ -198,6 +198,8 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         });
     Route::get('dashboard-a3', [A3ReportController::class, 'dashboard'])
         ->middleware('can:a3.view')->name('dashboard-a3.index');
+    Route::get('a3-report/export', [A3ReportController::class, 'index'])
+        ->middleware('can:a3.view')->name('a3-report.export');
     Route::get('a3-report', [A3ReportController::class, 'index'])
         ->middleware('can:a3.view')->name('a3-report.index');
     Route::middleware('can:a3.manage')->prefix('a3-report/{a3Report}')->name('a3-report.')->group(function () {

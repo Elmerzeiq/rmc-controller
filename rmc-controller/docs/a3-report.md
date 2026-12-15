@@ -57,3 +57,10 @@ Menu **Perencanaan → Dashboard A3** pada halaman terpisah di /dashboard-a3 mem
 Day Life menghitung hari kerja mulai besok sampai total On Hand aktual habis (<= 0), hanya dengan mengurangi Plan Use harian. Schedule Receipt dan MIN tidak memengaruhi Day Life. Status MIN tetap terpisah dan memakai MIN bulan ini. MIN kosong tidak menghalangi Day Life. Stok nol memiliki Day Life 0; stok positif yang sudah di bawah MIN tetap dihitung sampai habis.
 
 Perhitungan melintasi bulan selama Plan Use tersedia, mengikuti akhir pekan dan hari libur A3. Jika stok belum habis dalam periode tersedia, Plan Use belum lengkap, atau tidak ada pemakaian, dashboard menampilkan alasan tanpa menganggap Day Life tak terbatas. Stok awal gudang yang belum lengkap tidak dianggap nol. Dashboard hanya menampilkan angka Day Life tanpa kolom rincian, dan tidak menambahkan notifikasi Near.
+## Export Excel
+
+Klik **Export Excel** pada bagian atas tabel setelah menerapkan filter. Export mengikuti rentang tanggal, SOURCE, gudang, Part No ERP, dan Control yang aktif, serta mencakup seluruh material lintas halaman. Pilihan sembunyikan kolom yang disimpan di browser tidak memengaruhi struktur Excel.
+
+Workbook berisi satu sheet per bulan, dengan identitas material, pengaturan stok, Control, total bulan, dan kolom tanggal dalam rentang terpilih. Total bulan mengikuti TOTAL BULAN pada laporan, termasuk ketika rentang tanggal hanya mencakup sebagian bulan. Plan Use dan Simulated Stock tampil bulat; angka asli tetap disimpan sebagai nilai numerik Excel. Part number tetap teks. Akun Warehouse hanya dapat mengekspor gudang yang ditugaskan. Tidak diperlukan migration baru.
+
+Pemeriksaan terisolasi: php scripts/check-a3-export.php.
