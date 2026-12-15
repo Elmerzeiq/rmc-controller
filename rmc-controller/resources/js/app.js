@@ -760,7 +760,7 @@ if (a3DashboardAutoScroll) {
 
         const elapsed = Math.min(timestamp - lastFrameTime, 100);
         lastFrameTime = timestamp;
-        window.scrollBy(0, elapsed * 0.04);
+        window.scrollBy({ top: elapsed * 0.04, left: 0, behavior: 'instant' });
 
         const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
         if (atBottom) {
@@ -777,10 +777,9 @@ if (a3DashboardAutoScroll) {
                 }
             } else if (Number(a3DashboardAutoScroll.dataset.currentPage) === 1) {
                 status.textContent = 'Semua halaman selesai. Mengulang dari halaman pertama.';
-                window.scrollTo(0, 0);
-                if (document.documentElement.scrollHeight > window.innerHeight + 2) {
-                    animationFrame = window.requestAnimationFrame(scrollPage);
-                }
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+                // Keep checking even when all rows fit, so zoom or resizing can resume scrolling.
+                animationFrame = window.requestAnimationFrame(scrollPage);
             } else if (!canContinue) {
                 stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk kembali ke halaman pertama.');
             } else {
@@ -830,5 +829,8 @@ if (a3DashboardAutoScroll) {
     } catch (error) {
         console.warn('Status auto-scroll A3 tidak dapat dibaca.', error);
     }
-    if (shouldResume) start(true);
+    if (shouldResume) {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        start(true);
+    }
 }
