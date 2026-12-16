@@ -78,7 +78,6 @@ class ImportService
             $errors[] =
                 'File dan rentang ini sudah diimpor. Untuk memakai ulang file, pilih Tambah/perbarui SO atau Revisi seluruh data dan izinkan file yang sama secara eksplisit.';
         }
-        $bomFgs = BomMaster::currentMaster()->get()->groupBy('part_no_fg_erp');
         $old = $this->diff->existing($type, $months);
         $rows = [];
         $valid = 0;
@@ -132,18 +131,6 @@ class ImportService
                     $rowErrors[] = 'Qty seluruh bulan terpilih wajib diisi. Isi 0 jika qty nol.';
                 }
             }
-            if ($type === 'SO') {
-                $code = $values['erp_no'] ?? '';
-                if (! $bomFgs->has($code)) {
-                    $rowErrors[] = "FG '$code' belum memiliki master BOM aktif. Import atau lengkapi BOM terlebih dahulu.";
-                } else {
-                    $warnings[] =
-                        'FG terhubung dengan '.
-                        $bomFgs->get($code)->count().
-                        ' baris material master BOM. Kebutuhan dihitung dari qty SO × USE.';
-                }
-            }
-
             if (! $rowErrors) {
                 $valid++;
             }
@@ -474,16 +461,6 @@ class ImportService
 
     protected function saveSo($batch, $planning, $periods, int $line, array $v, array $raw): void
     {
-        if (
-            ! BomMaster::currentMaster()
-                ->where('part_no_fg_erp', $v['erp_no'])
-                ->get()
-                ->contains(fn ($bom) => $bom->part_no_fg_erp === $v['erp_no'])
-        ) {
-            throw ValidationException::withMessages([
-                'import' => "FG '{$v['erp_no']}' tidak memiliki master BOM aktif. Ulangi preview.",
-            ]);
-        }
         $row = SalesOrderRow::create([
             ...collect($v)->except('months')->all(),
             'import_batch_id' => $batch->id,

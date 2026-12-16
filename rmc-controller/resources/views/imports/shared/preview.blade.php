@@ -307,10 +307,20 @@
             <button class="btn btn-light" type="submit">Filter baris</button>
         </form>
         @if ($rows->count())
+            @php
+                $activeBomCodes = $type === 'SO'
+                    ? \App\Models\BomMaster::currentMaster()
+                        ->whereIn('part_no_fg_erp', $rows->getCollection()->map(fn ($row) => $row->normalized_values['erp_no'] ?? null)->filter()->uniqueStrict())
+                        ->pluck('part_no_fg_erp')->all()
+                    : [];
+            @endphp
             <x-table>
                 <thead>
                     <tr>
                         <th class="sticky-cell validation-cell">Validasi</th>
+                        @if ($type === 'SO')
+                            <th>VALIDASI BOM</th>
+                        @endif
                         @foreach ($previewHeaders as $header)
                             <th>{{ $header ?: '(Header kosong)' }}</th>
                         @endforeach
@@ -335,6 +345,16 @@
                                     </details>
                                 @endif
                             </td>
+                            @if ($type === 'SO')
+                                @php
+                                    $bomMatched = in_array($row->normalized_values['erp_no'] ?? null, $activeBomCodes, true);
+                                @endphp
+                                <td>
+                                    <span @class(['badge', 'text-bg-success' => $bomMatched, 'text-bg-warning' => ! $bomMatched])>
+                                        {{ $bomMatched ? 'OK' : 'CEK' }}
+                                    </span>
+                                </td>
+                            @endif
                             @foreach ($previewHeaders as $i => $header)
                                 @php
                                     $value = $row->raw_values[$i] ?? null;
