@@ -88,6 +88,7 @@
                             @foreach ($soFields as $label => $field)
                                 <th @class(['sticky-cell' => $loop->first])>{{ $label }}</th>
                             @endforeach
+                            <th scope="col">VALIDASI BOM</th>
                             @foreach ($selectedPeriods as $period)
                                 <th class="numeric">{{ $period->month->format('M-y') }}</th>
                             @endforeach
@@ -112,6 +113,11 @@
                                         {{ $order->$field ?? '—' }}
                                     </td>
                                 @endforeach
+                                <td>
+                                    <span @class(['badge', 'text-bg-success' => $row['validasi_bom'] === 'OK', 'text-bg-warning' => $row['validasi_bom'] === 'CEK'])>
+                                        {{ $row['validasi_bom'] }}
+                                    </span>
+                                </td>
                                 @foreach ($selectedPeriods as $period)
                                     <td class="numeric fw-semibold">@number($row['months'][$period->id])</td>
                                 @endforeach
@@ -167,6 +173,7 @@
         <div class="panel-note mt-3">
             Data mengikuti revisi SO terbaru. Customer, destination, model, dan part yang berbeda ditampilkan terpisah.
             Qty nol tetap ditampilkan sebagai 0, sedangkan tanda — berarti belum ada data untuk bulan tersebut.
+            VALIDASI BOM: OK jika PART NO ERP SO cocok persis dengan PART NO FG ERP pada BOM aktif terbaru; CEK jika tidak cocok.
             Export Excel mengikuti filter dan mencakup seluruh hasil.
             @can('admin')
                 Hapus mengikuti bulan yang ditampilkan: pilih satu bulan untuk menghapus qty bulan tersebut,

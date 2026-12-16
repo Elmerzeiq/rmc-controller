@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BomMaster;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
 use App\Models\SalesOrderRow;
@@ -86,6 +87,10 @@ class SalesOrderDataService
             return collect();
         }
         $orders = SalesOrderRow::whereIn('id', $items->pluck('row_id'))->get()->keyBy('id');
+        // Recheck saved SO against the current active BOM on every read.
+        $bomCodes = BomMaster::currentMaster()
+            ->whereIn('part_no_fg_erp', $orders->pluck('erp_no')->uniqueStrict())
+            ->pluck('part_no_fg_erp')->all();
         $sourceRows = $this->orders($planning, $periodIds)
             ->where(function (Builder $matches) use ($orders) {
                 foreach ($orders as $order) {
@@ -107,7 +112,7 @@ class SalesOrderDataService
             $totals[$key][$period] = bcadd($totals[$key][$period] ?? '0', $quantity->quantity, 6);
         }
 
-        return $items->map(function ($item) use ($orders, $totals, $periodIds) {
+        return $items->map(function ($item) use ($orders, $totals, $periodIds, $bomCodes) {
             $order = $orders->get($item->row_id);
             $key = $this->diff->identity('SO', $order->toArray());
             $months = [];
@@ -115,7 +120,11 @@ class SalesOrderDataService
                 $months[$period] = $totals[$key][$period] ?? null;
             }
 
-            return ['order' => $order, 'months' => $months];
+            return [
+                'order' => $order,
+                'validasi_bom' => in_array($order->erp_no, $bomCodes, true) ? 'OK' : 'CEK',
+                'months' => $months,
+            ];
         });
     }
 

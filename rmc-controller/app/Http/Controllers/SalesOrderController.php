@@ -126,6 +126,7 @@ class SalesOrderController extends Controller
             abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
                 ...array_keys($soFields),
+                'VALIDASI BOM',
                 ...$selectedPeriods->map(fn ($period) => $period->month->format('M-y'))->all(),
             ];
             $values = (function () use ($orders, $query, $planning, $periodIds, $soFields, $selectedPeriods) {
@@ -134,6 +135,7 @@ class SalesOrderController extends Controller
                     foreach ($soFields as $field) {
                         $values[] = $row['order']->$field;
                     }
+                    $values[] = $row['validasi_bom'];
                     foreach ($selectedPeriods as $period) {
                         $values[] = $row['months'][$period->id];
                     }
@@ -142,7 +144,7 @@ class SalesOrderController extends Controller
             })();
 
             return $exports->download('data-so', $headers, $values,
-                count($headers) > 7 ? range(7, count($headers) - 1) : [],
+                count($headers) > count($soFields) + 1 ? range(count($soFields) + 1, count($headers) - 1) : [],
             );
         }
         $rows = $query ? $query->paginate($perPage)->withQueryString() : new LengthAwarePaginator([], 0, $perPage);
