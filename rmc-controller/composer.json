@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "internal/rmc-control",
     "type": "project",
-    "description": "SIPusing - Sistem Informasi Purchasing with versioned Excel imports and monthly planning.",
+    "description": "W-PIS - Web Purchasing Inventory System with versioned Excel imports and monthly planning.",
     "keywords": [
         "laravel",
         "framework"

@@ -17,7 +17,7 @@ class ReportExportService
             function () use ($headers, $rows, $numericColumns, $numberFormats, $textColumns) {
                 $book = new Spreadsheet;
                 $sheet = $book->getActiveSheet();
-                $sheet->setTitle('SIPusing');
+                $sheet->setTitle('W-PIS');
                 foreach ($textColumns as $index) {
                     $column = Coordinate::stringFromColumnIndex($index + 1);
                     $sheet->getStyle($column.':'.$column)->getNumberFormat()->setFormatCode('@');
