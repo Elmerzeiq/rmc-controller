@@ -32,6 +32,9 @@
     </x-page-header>
     <div class="card mb-4">
         <form class="filter-bar border-0" method="GET" action="{{ route('sales-orders.index') }}">
+            @if ($columnFilters)
+                <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
+            @endif
 
             <div>
                 <label class="form-label" for="period">Bulan forecast</label>
@@ -75,92 +78,94 @@
                 <span>SO aktif · {{ $planning->name }}</span>
                 <span class="small text-secondary">Qty per bulan forecast</span>
             </div>
-            @if ($rows->count())
+            @if ($rows->count() || $columnFilters)
                 @php
-                    $deleteScope = $selectedPeriods->count() === 1
+                    $deleteScope = $selectedPeriods->isEmpty() ? '' : ($selectedPeriods->count() === 1
                         ? $selectedPeriods->first()->month->translatedFormat('F Y')
-                        : $selectedPeriods->first()->month->format('M Y') . ' — ' . $selectedPeriods->last()->month->format('M Y');
+                        : $selectedPeriods->first()->month->format('M Y') . ' — ' . $selectedPeriods->last()->month->format('M Y'));
                 @endphp
-                <x-table data-sales-orders-table>
-                    <thead>
-                        <tr>
-                            <th scope="col">No</th>
-                            @foreach ($soFields as $label => $field)
-                                <th @class(['sticky-cell' => $loop->first])>{{ $label }}</th>
-                            @endforeach
-                            <th scope="col">VALIDASI BOM</th>
-                            @foreach ($selectedPeriods as $period)
-                                <th class="numeric">{{ $period->month->format('M-y') }}</th>
-                            @endforeach
-                            @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
-                                <th>Aksi</th>
-                            @endif
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($rows as $row)
-                            @php $order = $row['order']; @endphp
+                <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
+                    <x-table data-sales-orders-table>
+                        <thead>
                             <tr>
-                                <td class="table-row-number" data-row-number>{{ $rows->firstItem() + $loop->index }}</td>
-                                @foreach ($soFields as $field)
-                                    <td
-                                        @class([
-                                            'sticky-cell' => $loop->first,
-                                            'code' => in_array($field, ['customer_code', 'model_code', 'part_no', 'erp_no'], true),
-                                            'wrap' => in_array($field, ['customer_name', 'model_name'], true)
-                                        ])
-                                    >
-                                        {{ $order->$field ?? '—' }}
-                                    </td>
+                                <th scope="col" data-column-filter-skip>No</th>
+                                @foreach ($soFields as $label => $field)
+                                    <th data-column-filter-field="{{ $field }}" @class(['sticky-cell' => $loop->first])>{{ $label }}</th>
                                 @endforeach
-                                <td>
-                                    <span @class(['badge', 'text-bg-success' => $row['validasi_bom'] === 'OK', 'text-bg-warning' => $row['validasi_bom'] === 'CEK'])>
-                                        {{ $row['validasi_bom'] }}
-                                    </span>
-                                </td>
+                                <th scope="col" data-column-filter-field="validasi_bom">VALIDASI BOM</th>
                                 @foreach ($selectedPeriods as $period)
-                                    <td class="numeric fw-semibold">@number($row['months'][$period->id])</td>
+                                    <th class="numeric" data-column-filter-field="month_{{ $period->id }}">{{ $period->month->format('M-y') }}</th>
                                 @endforeach
                                 @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
-                                    <td>
-                                        <div class="d-flex gap-2 flex-wrap">
-                                            @can('import.manage')
-                                                <a class="btn btn-outline-primary btn-sm" href="{{ route('sales-orders.edit', $order) }}">
-                                                    <i class="bi bi-pencil"></i>
-                                                    Edit
-                                                </a>
-                                            @endcan
-                                            @can('admin')
-                                                <form
-                                                    method="POST"
-                                                    action="{{ route('sales-orders.destroy', $order) }}"
-                                                    data-confirm="Hapus SO customer {{ $order->customer_code }}, ERP {{ $order->erp_no }}, part {{ $order->part_no ?? '—' }}, destination {{ $order->destination ?? '—' }} pada {{ $deleteScope }} di rencana aktif {{ $planning->name }}? Qty pada periode tersebut akan dihapus."
-                                                >
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <input type="hidden" name="revision" value="{{ $planning->revision }}" />
-                                                    <input type="hidden" name="confirmed" value="1" />
-                                                    <input type="hidden" name="q" value="{{ request('q') }}" />
-                                                    @if (request()->filled('period'))
-                                                        <input type="hidden" name="period" value="{{ $selectedPeriods->first()->id }}" />
-                                                    @endif
-                                                    <button
-                                                        class="btn btn-outline-danger btn-sm"
-                                                        type="submit"
-                                                        aria-label="Hapus SO {{ $order->customer_code }} untuk {{ $order->erp_no }}"
-                                                    >
-                                                        <i class="bi bi-trash"></i>
-                                                        Hapus
-                                                    </button>
-                                                </form>
-                                            @endcan
-                                        </div>
-                                    </td>
+                                    <th data-column-filter-skip>Aksi</th>
                                 @endif
                             </tr>
-                        @endforeach
-                    </tbody>
-                </x-table>
+                        </thead>
+                        <tbody>
+                            @foreach ($rows as $row)
+                                @php $order = $row['order']; @endphp
+                                <tr>
+                                    <td class="table-row-number" data-row-number>{{ $rows->firstItem() + $loop->index }}</td>
+                                    @foreach ($soFields as $field)
+                                        <td
+                                            @class([
+                                                'sticky-cell' => $loop->first,
+                                                'code' => in_array($field, ['customer_code', 'model_code', 'part_no', 'erp_no'], true),
+                                                'wrap' => in_array($field, ['customer_name', 'model_name'], true)
+                                            ])
+                                        >
+                                            {{ $order->$field ?? '—' }}
+                                        </td>
+                                    @endforeach
+                                    <td>
+                                        <span @class(['badge', 'text-bg-success' => $row['validasi_bom'] === 'OK', 'text-bg-warning' => $row['validasi_bom'] === 'CEK'])>
+                                            {{ $row['validasi_bom'] }}
+                                        </span>
+                                    </td>
+                                    @foreach ($selectedPeriods as $period)
+                                        <td class="numeric fw-semibold">@number($row['months'][$period->id])</td>
+                                    @endforeach
+                                    @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
+                                        <td>
+                                            <div class="d-flex gap-2 flex-wrap">
+                                                @can('import.manage')
+                                                    <a class="btn btn-outline-primary btn-sm" href="{{ route('sales-orders.edit', $order) }}">
+                                                        <i class="bi bi-pencil"></i>
+                                                        Edit
+                                                    </a>
+                                                @endcan
+                                                @can('admin')
+                                                    <form
+                                                        method="POST"
+                                                        action="{{ route('sales-orders.destroy', $order) }}"
+                                                        data-confirm="Hapus SO customer {{ $order->customer_code }}, ERP {{ $order->erp_no }}, part {{ $order->part_no ?? '—' }}, destination {{ $order->destination ?? '—' }} pada {{ $deleteScope }} di rencana aktif {{ $planning->name }}? Qty pada periode tersebut akan dihapus."
+                                                    >
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <input type="hidden" name="revision" value="{{ $planning->revision }}" />
+                                                        <input type="hidden" name="confirmed" value="1" />
+                                                        <input type="hidden" name="q" value="{{ request('q') }}" />
+                                                        @if (request()->filled('period'))
+                                                            <input type="hidden" name="period" value="{{ $selectedPeriods->first()->id }}" />
+                                                        @endif
+                                                        <button
+                                                            class="btn btn-outline-danger btn-sm"
+                                                            type="submit"
+                                                            aria-label="Hapus SO {{ $order->customer_code }} untuk {{ $order->erp_no }}"
+                                                        >
+                                                            <i class="bi bi-trash"></i>
+                                                            Hapus
+                                                        </button>
+                                                    </form>
+                                                @endcan
+                                            </div>
+                                        </td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </x-table>
+                </x-table-column-filters>
                 <x-pagination :records="$rows" detailed />
             @else
                 <x-empty-state
@@ -174,6 +179,7 @@
             Data mengikuti revisi SO terbaru. Customer, destination, model, dan part yang berbeda ditampilkan terpisah.
             Qty nol tetap ditampilkan sebagai 0, sedangkan tanda — berarti belum ada data untuk bulan tersebut.
             VALIDASI BOM: OK jika PART NO ERP SO cocok persis dengan PART NO FG ERP pada BOM aktif terbaru; CEK jika tidak cocok.
+            Filter kolom berlaku pada seluruh data, termasuk halaman lainnya.
             Export Excel mengikuti filter dan mencakup seluruh hasil.
             @can('admin')
                 Hapus mengikuti bulan yang ditampilkan: pilih satu bulan untuk menghapus qty bulan tersebut,

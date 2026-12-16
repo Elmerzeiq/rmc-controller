@@ -23,6 +23,7 @@ class BomConversionController extends Controller
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
+        $perPage = $this->tablePageSize($request);
         $planning = PlanningState::current();
         $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
@@ -132,7 +133,7 @@ class BomConversionController extends Controller
             'fg' => $query ? (clone $query)->distinct()->count('bom.part_no_fg_erp') : 0,
             'materials' => $query ? (clone $query)->distinct()->count('bom.part_no_erp') : 0,
         ];
-        $rows = $query ? $query->paginate(20)->withQueryString() : new LengthAwarePaginator([], 0, 20);
+        $rows = $query ? $query->paginate($perPage)->withQueryString() : new LengthAwarePaginator([], 0, $perPage);
         if ($query) {
             $rows->setCollection($conversion->withForecastChanges(
                 $conversion->convert($rows->getCollection(), $planning, $periodIds), $planning, $periodIds,

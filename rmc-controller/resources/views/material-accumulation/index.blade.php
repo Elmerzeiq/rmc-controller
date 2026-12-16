@@ -59,6 +59,7 @@
                     placeholder="Cari kode material ERP"
                 />
             </div>
+            <x-pagination :records="$rows" controls />
             <button class="btn btn-primary" type="submit">Tampilkan</button>
             <a
                 class="btn btn-light"
@@ -118,18 +119,20 @@
                     <x-table data-material-accumulation-table>
                         <thead>
                             <tr>
-                                <th>PART NO ERP</th>
-                                <th>SOURCE</th>
-                                <th>UNIT</th>
-                                <th class="numeric">Jumlah FG</th>
+                                <th scope="col" data-column-filter-skip>No</th>
+                                <th data-column-filter-field="part_no_erp">PART NO ERP</th>
+                                <th data-column-filter-field="source">SOURCE</th>
+                                <th data-column-filter-field="unit">UNIT</th>
+                                <th class="numeric" data-column-filter-field="fg_count">Jumlah FG</th>
                                 @foreach ($selectedPeriods as $period)
-                                    <th class="numeric">{{ $period->month->format('M-y') }}</th>
+                                    <th class="numeric" data-column-filter-field="month_{{ $period->id }}">{{ $period->month->format('M-y') }}</th>
                                 @endforeach
                             </tr>
                         </thead>
                         <tbody>
                             @foreach ($rows as $row)
                                 <tr>
+                                    <td class="table-row-number" data-row-number>{{ $rows->firstItem() + $loop->index }}</td>
                                     <td class="code fw-semibold">
                                         <a href="{{ route('bom-conversion.index', ['period' => request('period'), 'source' => $row['source'], 'q' => $row['part_no_erp']]) }}">
                                             {{ $row['part_no_erp'] }}
@@ -168,7 +171,7 @@
                         </tbody>
                     </x-table>
                 </x-table-column-filters>
-                <x-pagination :records="$rows" />
+                <x-pagination :records="$rows" detailed />
             @else
                 <x-empty-state
                     icon="collection"

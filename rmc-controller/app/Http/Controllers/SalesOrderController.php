@@ -122,6 +122,45 @@ class SalesOrderController extends Controller
         $periodIds = $selectedPeriods->pluck('id')->all();
         $soFields = ExcelHeaderMapper::SO;
         $query = $planning ? $orders->items($planning, $periodIds, $data['q'] ?? null) : null;
+        $columns = [];
+        foreach ($soFields as $field) {
+            $columns[$field] = fn ($row) => $row['order']->$field;
+        }
+        $columns['validasi_bom'] = fn ($row) => $row['validasi_bom'];
+        foreach ($selectedPeriods as $period) {
+            $columns['month_'.$period->id] = fn ($row) => $row['months'][$period->id] === null
+                ? null : number_format((float) $row['months'][$period->id], 2, '.', ',');
+        }
+        $allowedFields = $periods->map(fn ($period) => 'month_'.$period->id)->all();
+        $request->validate(['column_options' => 'nullable|in:'.implode(',', array_keys($columns))]);
+        ['columnFilters' => $columnFilters] = $this->filterTableColumns(
+            $request, [], $columns, fn () => null, $allowedFields,
+        );
+        if ($request->filled('column_options')) {
+            $field = $request->input('column_options');
+            $optionPeriodIds = str_starts_with($field, 'month_') ? [(int) substr($field, 6)] : [];
+            $options = $this->filterTableColumns(
+                $request, $query ? $orders->all(clone $query, $planning, $optionPeriodIds) : [],
+                [$field => $columns[$field]], fn () => null,
+                [...array_keys($columns), ...$allowedFields],
+            );
+
+            return response()->json(['options' => $options['columnOptions'][0]['options']]);
+        }
+        $columnOptions = array_map(fn ($field) => ['field' => $field, 'options' => null], array_keys($columns));
+        if ($query && $columnFilters) {
+            // Match across all identities before pagination, using the displayed monthly totals.
+            $filterPeriodIds = array_map(
+                fn ($field) => (int) substr($field, 6),
+                array_values(array_filter(array_keys($columnFilters), fn ($field) => str_starts_with($field, 'month_'))),
+            );
+            ['matchingKeys' => $matchingKeys] = $this->filterTableColumns(
+                $request, $orders->all(clone $query, $planning, $filterPeriodIds),
+                array_intersect_key($columns, $columnFilters), fn ($row) => $row['order']->id,
+                [...array_keys($columns), ...$allowedFields],
+            );
+            $query->whereIntegerInRaw('so.id', $matchingKeys);
+        }
         if ($request->boolean('export')) {
             abort_unless($query, 422, 'Belum ada periode. Tambahkan SO terlebih dahulu.');
             $headers = [
@@ -153,7 +192,7 @@ class SalesOrderController extends Controller
         }
 
         return view('sales-orders.index', compact(
-            'planning', 'periods', 'selectedPeriods', 'soFields', 'rows',
+            'planning', 'periods', 'selectedPeriods', 'soFields', 'rows', 'columnOptions', 'columnFilters',
         ));
     }
 }

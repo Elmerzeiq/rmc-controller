@@ -26,6 +26,7 @@ class MaterialAccumulationController extends Controller
             'export' => 'nullable|boolean',
             'page' => 'nullable|integer|min:1',
         ]);
+        $perPage = $this->tablePageSize($request);
         $planning = PlanningState::current();
         $periods = $planning->periods()->orderBy('month')->get();
         if ($request->filled('period')) {
@@ -89,9 +90,9 @@ class MaterialAccumulationController extends Controller
         ];
         $page = $request->integer('page', 1);
         $rows = new LengthAwarePaginator(
-            $allRows->forPage($page, 20)->values(),
+            $allRows->forPage($page, $perPage)->values(),
             $allRows->count(),
-            20,
+            $perPage,
             $page,
             ['path' => $request->url(), 'query' => $request->except('page')],
         );

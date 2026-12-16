@@ -69,6 +69,7 @@
                     placeholder="ERP FG, material, customer, supplier, model BOM"
                 />
             </div>
+            <x-pagination :records="$rows" controls />
             <button class="btn btn-primary" type="submit">Tampilkan</button>
             <a class="btn btn-light" href="{{ route('bom-conversion.index', []) }}">
                 Reset filter
@@ -124,13 +125,14 @@
                     <x-table data-bom-conversion-table>
                         <thead>
                             <tr>
+                                <th scope="col" data-column-filter-skip>No</th>
                                 @foreach ($bomFields as $label => $field)
-                                    <th @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)])>
+                                    <th data-column-filter-field="{{ $field }}" @class(['numeric' => in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)])>
                                         {{ $label }}
                                     </th>
                                 @endforeach
                                 @foreach ($selectedPeriods as $period)
-                                    <th class="numeric">{{ $period->month->format('M-y') }}</th>
+                                    <th class="numeric" data-column-filter-field="month_{{ $period->id }}">{{ $period->month->format('M-y') }}</th>
                                 @endforeach
                             </tr>
                         </thead>
@@ -138,6 +140,7 @@
                             @foreach ($rows as $row)
                                 @php $bom = $row['bom']; @endphp
                                 <tr>
+                                    <td class="table-row-number" data-row-number>{{ $rows->firstItem() + $loop->index }}</td>
                                     @foreach ($bomFields as $field)
                                         <td
                                             @class([
@@ -191,7 +194,7 @@
                         </tbody>
                     </x-table>
                 </x-table-column-filters>
-                <x-pagination :records="$rows" />
+                <x-pagination :records="$rows" detailed />
             @else
                 <x-empty-state
                     icon="diagram-3"
