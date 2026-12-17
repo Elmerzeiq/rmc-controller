@@ -95,7 +95,7 @@ class NotificationController extends Controller
         }
         if (str_starts_with($data['kind'], 'calculation.')) {
             return redirect()->route('calculation-import.index', [
-                'period' => PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all',
+                'period' => ! empty($data['month']) ? (PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all') : 'all',
                 'source' => $data['source'] ?? '', 'q' => $data['part_no_erp'],
             ]);
         }        if ($data['kind'] === 'a3.minimum') {

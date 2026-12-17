@@ -60,10 +60,12 @@ class WorkspaceNotification extends Notification
         return $change;
     }
 
-    public static function a3ChangeDetails(array $change): array
+    public static function a3ChangeDetails(array $change, bool $wholeNumbers = false): array
     {
         $difference = $change['difference'] ?? null;
         $quantityChange = $difference !== null;
+        $format = static fn (string $value, bool $signed = false): string => $wholeNumbers
+            ? self::formatUse($value, $signed) : self::formatQuantity($value, $signed);
 
         return [
             'part_no_erp' => $change['part_no_erp'] ?? null,
@@ -71,22 +73,22 @@ class WorkspaceNotification extends Notification
             'unit' => $change['unit'] ?? null,
             'date' => $change['date'] ?? null,
             'field' => $change['field'] ?? 'Data A3',
-            'before' => $quantityChange ? self::formatQuantity((string) $change['before']) : ($change['before'] ?? '—'),
-            'after' => $quantityChange ? self::formatQuantity((string) $change['after']) : ($change['after'] ?? '—'),
-            'difference' => $quantityChange ? self::formatQuantity((string) $difference, true) : null,
+            'before' => $quantityChange ? $format((string) $change['before']) : ($change['before'] ?? '—'),
+            'after' => $quantityChange ? $format((string) $change['after']) : ($change['after'] ?? '—'),
+            'difference' => $quantityChange ? $format((string) $difference, true) : null,
             'direction' => $quantityChange ? bccomp((string) $difference, '0', 6) : 0,
             'quantity_change' => $quantityChange,
         ];
     }
 
-    public static function formatUse(?string $value): string
+    public static function formatUse(?string $value, bool $signed = false): string
     {
         if ($value === null) {
             return 'Belum tersedia';
         }
         $rounded = bcadd(bcadd($value, str_starts_with($value, '-') ? '-0.5' : '0.5', 6), '0', 0);
 
-        return self::formatQuantity($rounded);
+        return self::formatQuantity($rounded, $signed);
     }
 
     public static function presentation(array $data): array
@@ -107,7 +109,7 @@ class WorkspaceNotification extends Notification
         }
         $cards = [];
         $quantity = static fn ($value, $unit = null) => $value === null
-            ? 'Belum diatur' : self::formatQuantity((string) $value).($unit ? ' '.$unit : '');
+            ? 'Belum diatur' : self::formatUse((string) $value).($unit ? ' '.$unit : '');
         $kind = $data['kind'];
         $recovered = $kind === 'a3.minimum' && ($data['alert_status'] ?? null) === 'recovered';
         $title = match ($kind) {
@@ -116,6 +118,9 @@ class WorkspaceNotification extends Notification
             'a3.plan_use.missing_out' => 'Actual Out tidak digunakan',
             default => 'Perubahan A3',
         };
+        if ($kind === 'a3.changed' && ! empty($data['import_summary'])) {
+            return array_replace($data, ['cards' => []]);
+        }
         if ($kind === 'a3.changed') {
             $labels = [
                 'Schedule Receipt' => 'Schedule Receipt', 'Schedule Receipt diubah' => 'Schedule Receipt',

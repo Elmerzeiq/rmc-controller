@@ -67,6 +67,10 @@
                     </summary>
                     <div class="inbox-detail">
                         @if ($data['message'])<p class="small text-secondary">{{ $data['message'] }}</p>@endif
+                        @if (in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) && count($cards))
+                            <details class="notification-so-changes mt-2">
+                                <summary class="small fw-semibold">Rincian perubahan {{ $data['kind'] === 'calculation.changed' ? 'Calculation Material' : 'A3' }} ({{ count($cards) }})</summary>
+                        @endif
                         @foreach ($cards as $card)
                             <div class="inbox-material">
                                 <strong>{{ $card['part'] }}</strong>
@@ -76,6 +80,34 @@
                                 @if ($card['context'])<small class="text-secondary">{{ $card['context'] }}</small>@endif
                             </div>
                         @endforeach
+                        @if (in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) && count($cards))
+                            </details>
+                        @endif
+                        @if (! empty($data['import_summary']))
+                            <details class="notification-so-changes mt-2">
+                                <summary class="small fw-semibold">Rincian perubahan A3 ({{ count($data['changes'] ?? []) }})</summary>
+                                <div class="table-responsive mt-2">
+                                    <table class="table table-sm small notification-so-table mb-0">
+                                        <thead><tr><th>Material / identitas</th><th>Status</th><th class="text-end">Qty sebelum</th><th class="text-end">Qty sesudah</th><th class="text-end">Selisih</th></tr></thead>
+                                        <tbody>
+                                            @foreach ($data['changes'] ?? [] as $change)
+                                                @php($detail = \App\Services\WorkspaceNotification::a3ChangeDetails($change, true))
+                                                <tr>
+                                                    <td><strong>{{ $detail['part_no_erp'] }}</strong><div class="text-secondary">{{ implode(' | ', array_filter([$detail['field'], $detail['source'], $detail['unit'], $detail['date'], $change['warehouse'] ?? null, $change['reference'] ?? null])) }}</div>
+                                                        @if (isset($change['stock_before']))<div class="text-secondary">On Hand sebelum: {{ \App\Services\WorkspaceNotification::formatUse((string) $change['stock_before']) }}</div>@endif
+                                                        @if (isset($change['stock_after']))<div class="text-secondary">On Hand sesudah: {{ \App\Services\WorkspaceNotification::formatUse((string) $change['stock_after']) }}</div>@endif
+                                                    </td>
+                                                    <td>{{ ['added' => 'Ditambah', 'updated' => 'Diubah', 'removed' => 'Dihapus'][$change['status'] ?? 'updated'] }}</td>
+                                                    <td class="text-end text-nowrap">{{ $detail['before'] }}</td>
+                                                    <td class="text-end text-nowrap">{{ $detail['after'] }}</td>
+                                                    <td @class(['text-end text-nowrap fw-semibold', 'text-danger' => $detail['direction'] < 0, 'text-success' => $detail['direction'] > 0])>{{ $detail['difference'] }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </details>
+                        @endif
                         @if (! str_starts_with($data['kind'], 'a3.'))<x-notification-so-changes :changes="$data['changes'] ?? []" />@endif
                         <form method="POST" action="{{ route('notifications.open', $notification->id) }}" class="mt-2">
                             @csrf

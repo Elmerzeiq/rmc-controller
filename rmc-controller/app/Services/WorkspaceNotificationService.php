@@ -12,9 +12,51 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class WorkspaceNotificationService
 {
+    private static ?array $importChanges = null;
+
+    public static function batchImportChanges(callable $callback): mixed
+    {
+        if (self::$importChanges !== null) {
+            return $callback();
+        }
+
+        return DB::transaction(function () use ($callback) {
+            self::$importChanges = [];
+            try {
+                $result = $callback();
+                $notifications = self::$importChanges;
+                self::$importChanges = null;
+                if ($notifications) {
+                    $first = $notifications[0];
+                    $changes = [];
+                    foreach ($notifications as $notification) {
+                        foreach ($notification['changes'] as $change) {
+                            $changes[] = $change;
+                        }
+                    }
+                    $changes = array_values($changes);
+                    $added = count(array_filter($changes, fn ($change) => ($change['status'] ?? '') === 'added'));
+                    $removed = count(array_filter($changes, fn ($change) => ($change['status'] ?? '') === 'removed'));
+                    $updated = count($changes) - $added - $removed;
+                    $actor = auth()->user()?->name ?? 'Sistem';
+                    app(self::class)->send(array_replace($first, [
+                        'import_summary' => true, 'changes' => $changes,
+                        'title' => 'Import '.implode(', ', array_unique(array_map(fn ($change) => str_replace(' diubah', '', $change['field']), $changes))).' selesai',
+                        'message' => $actor.' memperbarui data A3: '.$added.' ditambah, '.$updated.' diubah, '.$removed.' dihapus.',
+                    ]), 'a3.view');
+                }
+
+                return $result;
+            } finally {
+                self::$importChanges = null;
+            }
+        });
+    }
+
     // Compare effective data, not import batch IDs, so identical reimports stay quiet.
     public function soSnapshot(Collection $periods): array
     {
@@ -75,6 +117,14 @@ class WorkspaceNotificationService
             return;
         }
 
+        if (self::$importChanges !== null) {
+            self::$importChanges[] = [
+                'kind' => 'a3.changed', 'report_id' => $report->id,
+                'month' => $report->month->format('Y-m-d'), 'changes' => $changes,
+            ];
+
+            return;
+        }
         $month = $report->month->translatedFormat('F Y');
         $actor = auth()->user()?->name ?? 'Sistem';
         $this->send([
@@ -193,7 +243,7 @@ class WorkspaceNotificationService
                     $this->updateMinimumNotifications($line->material_key, $data);
                 } elseif ($low) {
                     // A new low-stock episode can occur again on the same date.
-                    $this->send($data + ['alert_key' => 'a3.minimum:'.$line->material_key.':'.\Illuminate\Support\Str::uuid()], 'a3.view');
+                    $this->send($data + ['alert_key' => 'a3.minimum:'.$line->material_key.':'.Str::uuid()], 'a3.view');
                 }
             }
         }, 3);
@@ -372,6 +422,7 @@ class WorkspaceNotificationService
 
     public function calculationChanged(array $before, array $after): void
     {
+        $events = [];
         $warningLevel = PlanningState::calculationWarningLevel();
         foreach ($after as $key => $row) {
             $old = $before[$key] ?? null;
@@ -402,15 +453,37 @@ class WorkspaceNotificationService
             if (! $cards) {
                 continue;
             }
-            $this->send([
+            $events[] = [
                 'kind' => 'calculation.changed',
                 'title' => $low ? 'Level Stock rendah (≤ '.WorkspaceNotification::formatQuantity($limit).')' : 'Calculation Material berubah',
                 'message' => '', 'severity' => $low ? 'danger' : 'info',
                 'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'],
                 'source' => $row['source'], 'month' => $row['month'], 'cards' => $cards,
                 'before' => $old, 'after' => $row, 'changes' => [],
-            ]);
+            ];
         }
+        if (! $events) {
+            return;
+        }
+        if (count($events) === 1) {
+            $this->send($events[0]);
+            return;
+        }
+        $parts = array_unique(array_column($events, 'material_key'));
+        $sources = array_unique(array_column($events, 'source'));
+        $months = array_unique(array_column($events, 'month'));
+        $low = in_array('danger', array_column($events, 'severity'), true);
+        $this->send([
+            'kind' => 'calculation.changed', 'grouped' => true,
+            'title' => 'Calculation Material berubah',
+            'message' => (auth()->user()?->name ?? 'Sistem').' memperbarui Calculation Material: '.count($parts).' material berubah.'.
+                ($low ? ' Terdapat Level Stock rendah dalam rincian.' : ''),
+            'severity' => $low ? 'danger' : 'info',
+            'source' => count($sources) === 1 ? reset($sources) : '',
+            'month' => count($months) === 1 ? reset($months) : null,
+            'part_no_erp' => '', 'material_count' => count($parts),
+            'cards' => array_merge(...array_column($events, 'cards')), 'changes' => [],
+        ]);
     }
 
     public function dismissNotifications($query): int

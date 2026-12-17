@@ -19,6 +19,7 @@ use App\Services\ImportService;
 use App\Services\PlanningLockService;
 use App\Services\SalesOrderManagementService;
 use App\Services\SalesOrderManualService;
+use App\Services\UnitManagementService;
 use App\Services\WorkspaceNotification;
 use App\Services\WorkspaceNotificationService;
 use Carbon\Carbon;
@@ -26,6 +27,7 @@ use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -109,7 +111,7 @@ try {
     $batch = ImportBatch::create(['user_id' => $admin->id, 'type' => 'BOM', 'mode' => 'manual', 'status' => 'committed',
         'filename' => 'notification-fixture', 'file_hash' => str_repeat('a', 64), 'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now()]);
     // Raw BOM fixtures bypass the normal BOM writer, so register their unit explicitly.
-    app(\App\Services\UnitManagementService::class)->register('KG');
+    app(UnitManagementService::class)->register('KG');
     foreach (['IMPORT', 'LOCAL'] as $source) {
         BomMaster::create(completeBomFixture(['import_batch_id' => $batch->id, 'part_no_fg_erp' => 'FG-1', 'part_no_erp' => 'MAT-1',
             'source' => $source, 'unit' => 'KG', 'use' => '1', 'snp' => '1', 'is_current' => true, 'is_active' => true]));
@@ -321,7 +323,8 @@ try {
         $check($thirdMinimum->id !== $nextMinimum->id && empty($thirdMinimum->data['dismissed_at']) &&
             $thirdMinimum->read_at === null && $countKind('a3.minimum') === $initialMinCount + 6,
             'A dismissed previous episode does not suppress a new low-stock episode.');
-        $legacy = $thirdMinimum->data; unset($legacy['alert_status'], $legacy['alert_key']);
+        $legacy = $thirdMinimum->data;
+        unset($legacy['alert_status'], $legacy['alert_key']);
         $thirdMinimum->forceFill(['data' => $legacy])->save();
         $daily($importLine, '2026-11-24', 'actual_out', '440');
         $check($thirdMinimum->fresh()->data['stock'] === '60.000000' &&
@@ -347,6 +350,7 @@ try {
     }
     if (in_array('--minimum-only', $argv ?? [], true)) {
         echo 'Passed '.$checks." isolated notification and MIN lifecycle checks.\n";
+
         return;
     }
     $daily($localLine, '2026-11-24', 'actual_out', '5');
@@ -498,6 +502,69 @@ try {
     $count = DB::table('notifications')->count();
     app(SalesOrderManagementService::class)->delete($row, PlanningState::current()->revision, $period->id);
     $check(DB::table('notifications')->count() === $count + 2, 'SO deletion sends one monthly notification to each recipient.');
+    DB::beginTransaction();
+    try {
+        $beforeImport = $admin->notifications()->count();
+        $sample = WorkspaceNotification::a3Change([
+            'part_no_erp' => 'BATCH-1', 'field' => 'Actual Receipt', 'status' => 'added',
+            'before' => '0', 'after' => '12', 'date' => '2026-11-24',
+        ]);
+        WorkspaceNotificationService::batchImportChanges(function () use ($report, $sample) {
+            app(WorkspaceNotificationService::class)->a3Changed($report, 'import receipt', [$sample]);
+            WorkspaceNotificationService::batchImportChanges(function () use ($report, $sample) {
+                $sample['part_no_erp'] = 'BATCH-2';
+                app(WorkspaceNotificationService::class)->a3Changed($report, 'import receipt', [$sample]);
+            });
+        });
+        $event = $admin->notifications()->get()->first(fn ($item) => ! empty($item->data['import_summary']) && count($item->data['changes']) === 2);
+        $check($admin->notifications()->count() === $beforeImport + 1 && $event !== null,
+            'Nested multi-row imports create exactly one notification per recipient.');
+        $presented = WorkspaceNotification::presentation($event->data);
+        $check(count($presented['changes']) === 2 && $presented['cards'] === [] && str_contains($presented['message'], '2 ditambah'),
+            'Import presentation keeps all table rows and the summary counts.');
+        $html = view('notifications.index', [
+            'notifications' => new LengthAwarePaginator([$event], 1, 20),
+            'categories' => ['all' => 'Semua', 'a3' => 'A3'], 'counts' => ['all' => 0, 'a3' => 0],
+            'category' => 'all', 'status' => 'all', 'search' => '', 'unreadCount' => 1, 'categoryTotal' => 1,
+        ])->render();
+        $check(str_contains($html, 'Rincian perubahan A3 (2)') && str_contains($html, 'BATCH-2') && str_contains($html, 'Qty sebelum'),
+            'Grouped import renders an expandable quantity comparison table.');
+        $beforeRollback = $admin->notifications()->count();
+        try {
+            WorkspaceNotificationService::batchImportChanges(function () use ($report, $sample) {
+                app(WorkspaceNotificationService::class)->a3Changed($report, 'import receipt', [$sample]);
+                throw new RuntimeException('batch rollback');
+            });
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'batch rollback') {
+                throw $exception;
+            }
+        }
+        $check($admin->notifications()->count() === $beforeRollback, 'Failed imports emit no partial summary.');
+        $calculationBefore = $admin->notifications()->count();
+        $snapshot = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $snapshot['LEVEL-'.$i] = [
+                'material_key' => 'LEVEL-'.$i, 'part_no_erp' => 'LEVEL-'.$i,
+                'source' => 'IMPORT', 'unit' => 'PCS', 'month' => '2026-11-01',
+                'forecast' => null, 'stock_level' => null, 'target_level' => '10',
+            ];
+        }
+        app(WorkspaceNotificationService::class)->calculationChanged([], $snapshot);
+        $group = $admin->notifications()->get()->first(fn ($item) => ! empty($item->data['grouped']));
+        $check($admin->notifications()->count() === $calculationBefore + 1 && $group !== null &&
+            $group->data['material_count'] === 10 && count($group->data['cards']) === 10,
+            'Ten imported calculation materials produce one notification with ten details.');
+        $check(count(WorkspaceNotification::presentation($group->data)['cards']) === 10,
+            'Grouped calculation presentation preserves every material detail.');
+        app(WorkspaceNotificationService::class)->calculationChanged($snapshot, $snapshot);
+        $check($admin->notifications()->count() === $calculationBefore + 1,
+            'Identical calculation reimports do not add notifications.');
+        echo "Grouped import checks passed (batching, table, rollback, ten calculation materials, identical reimport).\n";
+    } finally {
+        DB::rollBack();
+    }
+
     $count = DB::table('notifications')->count();
     $check(Artisan::call('rmc:check-stock-notifications') === 0 && DB::table('notifications')->count() === $count, 'Scheduled command shares idempotent alert checking.');
     DB::beginTransaction();

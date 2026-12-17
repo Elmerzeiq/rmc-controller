@@ -34,94 +34,94 @@ class A3ReportService
         $monthDate = $month->format('Y-m-d');
         [$report, $previousKeys, $reportChanged, $created, $notificationChanges, $previousLines] =
             DB::transaction(function () use ($sourceRows, $monthDate) {
-            $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
-            $before = $report?->toArray();
-            $changed = false;
-            if (! $report) {
-                $report = A3Report::create([
-                    'month' => $monthDate,
-                    'revision' => 0,
-                    'created_by' => auth()->id(),
-                ]);
-                $changed = true;
-            }
-
-            $existingLines = $report->lines()->get()->keyBy('material_key');
-            $notificationChanges = [];
-            $latestMonths = DB::table('a3_report_lines as history')
-                ->join('a3_reports as history_report', 'history_report.id', '=', 'history.a3_report_id')
-                ->whereIn('history.material_key', $sourceRows->pluck('material_key'))
-                ->where('history_report.month', '<', $monthDate)
-                ->selectRaw('history.material_key, MAX(history_report.month) as latest_month')
-                ->groupBy('history.material_key');
-            $previousLines = A3ReportLine::query()
-                ->join('a3_reports as history_report', 'history_report.id', '=', 'a3_report_lines.a3_report_id')
-                ->joinSub($latestMonths, 'latest', function ($join) {
-                    $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
-                        ->on('latest.latest_month', '=', 'history_report.month');
-                })
-                ->select('a3_report_lines.*')->with(['report', 'dailyValues', 'warehouseStocks.warehouse'])
-                ->get()->keyBy('material_key');
-
-            foreach ($sourceRows as $source) {
-                $line = $existingLines->get($source['material_key']);
-                $previousLine = $previousLines->get($source['material_key']);
-                if ($line && app(MaterialMonthClosingGuard::class)->isMaterialLocked($monthDate, $source['material_key'])) {
-                    continue;
+                $report = A3Report::whereDate('month', $monthDate)->lockForUpdate()->first();
+                $before = $report?->toArray();
+                $changed = false;
+                if (! $report) {
+                    $report = A3Report::create([
+                        'month' => $monthDate,
+                        'revision' => 0,
+                        'created_by' => auth()->id(),
+                    ]);
+                    $changed = true;
                 }
-                $isNew = ! $line;
-                $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
-                $beforeLine = $line->getAttributes();
-                $line->a3_report_id = $report->id;
-                $line->fill($this->sourceAttributes($source));
-                if ($isNew) {
 
-                    if ($previousLine) {
-                        $line->address = $previousLine->address;
-                        // MIN is entered manually for each month; never inherit it.
-                        $line->maximum_stock = $previousLine->maximum_stock;
+                $existingLines = $report->lines()->get()->keyBy('material_key');
+                $notificationChanges = [];
+                $latestMonths = DB::table('a3_report_lines as history')
+                    ->join('a3_reports as history_report', 'history_report.id', '=', 'history.a3_report_id')
+                    ->whereIn('history.material_key', $sourceRows->pluck('material_key'))
+                    ->where('history_report.month', '<', $monthDate)
+                    ->selectRaw('history.material_key, MAX(history_report.month) as latest_month')
+                    ->groupBy('history.material_key');
+                $previousLines = A3ReportLine::query()
+                    ->join('a3_reports as history_report', 'history_report.id', '=', 'a3_report_lines.a3_report_id')
+                    ->joinSub($latestMonths, 'latest', function ($join) {
+                        $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
+                            ->on('latest.latest_month', '=', 'history_report.month');
+                    })
+                    ->select('a3_report_lines.*')->with(['report', 'dailyValues', 'warehouseStocks.warehouse'])
+                    ->get()->keyBy('material_key');
+
+                foreach ($sourceRows as $source) {
+                    $line = $existingLines->get($source['material_key']);
+                    $previousLine = $previousLines->get($source['material_key']);
+                    if ($line && app(MaterialMonthClosingGuard::class)->isMaterialLocked($monthDate, $source['material_key'])) {
+                        continue;
                     }
-                    $line->beginning_stock = $previousLine ? $this->stockAtEnd($previousLine) : null;
-                } elseif ($previousLine) {
-                    $line->beginning_stock = $this->stockAtEnd($previousLine);
-                }
-                if ($isNew || $line->isDirty()) {
-                    $dirtyFields = array_keys($line->getDirty());
-                    foreach ([
-                        'forecast_usage' => 'Forecast USE',
-                        'beginning_stock' => 'Stok awal',
-                        'plan_production' => 'Jumlah FG',
-                        'snp' => 'SNP',
-                    ] as $field => $label) {
-                        if (in_array($field, $dirtyFields, true)) {
-                            $notificationChanges[] = WorkspaceNotification::a3Change([
-                                'part_no_erp' => $line->part_no_erp,
-                                'source' => $source['source'],
-                                'unit' => $line->unit,
-                                'date' => $monthDate,
-                                'field' => $label,
-                                'before' => $beforeLine[$field] ?? null,
-                                'after' => $line->{$field},
-                            ]);
+                    $isNew = ! $line;
+                    $line ??= new A3ReportLine(['material_key' => $source['material_key']]);
+                    $beforeLine = $line->getAttributes();
+                    $line->a3_report_id = $report->id;
+                    $line->fill($this->sourceAttributes($source));
+                    if ($isNew) {
+
+                        if ($previousLine) {
+                            $line->address = $previousLine->address;
+                            // MIN is entered manually for each month; never inherit it.
+                            $line->maximum_stock = $previousLine->maximum_stock;
                         }
+                        $line->beginning_stock = $previousLine ? $this->stockAtEnd($previousLine) : null;
+                    } elseif ($previousLine) {
+                        $line->beginning_stock = $this->stockAtEnd($previousLine);
                     }
-                    $line->save();
-                    $changed = true;
+                    if ($isNew || $line->isDirty()) {
+                        $dirtyFields = array_keys($line->getDirty());
+                        foreach ([
+                            'forecast_usage' => 'Forecast USE',
+                            'beginning_stock' => 'Stok awal',
+                            'plan_production' => 'Jumlah FG',
+                            'snp' => 'SNP',
+                        ] as $field => $label) {
+                            if (in_array($field, $dirtyFields, true)) {
+                                $notificationChanges[] = WorkspaceNotification::a3Change([
+                                    'part_no_erp' => $line->part_no_erp,
+                                    'source' => $source['source'],
+                                    'unit' => $line->unit,
+                                    'date' => $monthDate,
+                                    'field' => $label,
+                                    'before' => $beforeLine[$field] ?? null,
+                                    'after' => $line->{$field},
+                                ]);
+                            }
+                        }
+                        $line->save();
+                        $changed = true;
+                    }
+                    if ($this->syncWarehouseStocks($line, $previousLine)) {
+                        $changed = true;
+                    }
                 }
-                if ($this->syncWarehouseStocks($line, $previousLine)) {
-                    $changed = true;
-                }
-            }
 
-            if ($changed) {
-                if ($before !== null) {
-                    $report->revision++;
-                    $report->save();
-                    $this->audit->record('a3.report.refresh', $report, $before, $report->fresh()->toArray());
-                } else {
-                    $this->audit->record('a3.report.create', $report, null, $report->toArray());
+                if ($changed) {
+                    if ($before !== null) {
+                        $report->revision++;
+                        $report->save();
+                        $this->audit->record('a3.report.refresh', $report, $before, $report->fresh()->toArray());
+                    } else {
+                        $this->audit->record('a3.report.create', $report, null, $report->toArray());
+                    }
                 }
-            }
 
                 return [$report->fresh(), array_fill_keys($previousLines->keys()->all(), true), $changed,
                     $before === null, $notificationChanges, $previousLines];
@@ -139,7 +139,7 @@ class A3ReportService
             ->whereIn('material_key', $sourceRows->pluck('material_key'))->get()->keyBy('material_key');
         $holidays = A3Holiday::whereBetween('date', [$month->format('Y-m-d'), $month->endOfMonth()->format('Y-m-d')])
             ->orderBy('date')->get();
-        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar, $previousKeys, $warehouseId, $previousLines) {
+        $rows = $sourceRows->map(function (array $source) use ($lines, $calendar, $warehouseId, $previousLines) {
             $line = $lines->get($source['material_key']);
             $previousLine = $previousLines->get($source['material_key']);
             $hasPreviousWarehouseStock = $warehouseId !== null &&
@@ -677,6 +677,7 @@ class A3ReportService
                     'unit' => $line->unit,
                     'date' => $date->format('Y-m-d'),
                     'field' => $action,
+                    'status' => $before === null ? 'added' : 'updated',
                     'before' => $before['quantity'] ?? '0.000000',
                     'after' => $value->quantity,
                     'warehouse' => $warehouse->code,
@@ -734,7 +735,7 @@ class A3ReportService
             throw ValidationException::withMessages(['file' => 'File tidak memuat baris transfer.']);
         }
 
-        app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($report, $data, $entries) {
+        app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($report, $data, $entries) {
             $report = $this->lockReport($report, $data);
             $from = $this->assertWarehouseAccess((int) $data['from_warehouse_id']);
             $to = Warehouse::where('is_active', true)->findOrFail((int) $data['to_warehouse_id']);
@@ -777,7 +778,7 @@ class A3ReportService
 
             $report->increment('revision');
             app(WorkspaceNotificationService::class)->syncLowStock(array_values(array_unique($materialKeys)));
-        }, 3));
+        }, 3)));
     }
 
     private function recordTransfer(
@@ -813,13 +814,14 @@ class A3ReportService
         foreach ([[$from, $fromStock, $fromBefore, 'Transfer Out'], [$to, $toStock, $toBefore, 'Transfer In']] as [$warehouse, $stock, $beforeStock, $field]) {
             $changes[] = WorkspaceNotification::a3Change([
                 'part_no_erp' => $line->part_no_erp, 'unit' => $line->unit,
-                'date' => $date->format('Y-m-d'), 'field' => $field,
+                'date' => $date->format('Y-m-d'), 'field' => $field, 'status' => 'added',
                 'before' => '0.000000', 'after' => $quantity,
                 'warehouse' => $warehouse->code,
                 'stock_before' => $beforeStock, 'stock_after' => $stock->actualStockAt($date->format('Y-m-d')),
             ]);
         }
         app(WorkspaceNotificationService::class)->a3Changed($line->report, 'transfer antar-gudang', $changes);
+
         return $transfer;
     }
 

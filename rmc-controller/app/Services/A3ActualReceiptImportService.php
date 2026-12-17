@@ -281,7 +281,7 @@ class A3ActualReceiptImportService
     {
         $this->check($batch);
 
-        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($batch) {
+        return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch);
@@ -338,6 +338,6 @@ class A3ActualReceiptImportService
             ]);
 
             return $batch->fresh();
-        }));
+        })));
     }
 }

@@ -283,7 +283,7 @@ class A3ScheduleReceiptImportService
     {
         $this->check($batch);
 
-        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($batch) {
+        return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch);
@@ -362,13 +362,14 @@ class A3ScheduleReceiptImportService
                         'unit' => $line->unit,
                         'date' => $date,
                         'field' => 'Schedule Receipt',
+                        'warehouse' => Warehouse::findOrFail($warehouseId)->code,
+                        'reference' => $entry['reference'],
+                        'status' => $before === null ? 'added' : 'updated',
                         'before' => $before['quantity'] ?? '0.000000',
                         'after' => $entry['quantity'],
                     ]);
                     $notificationChanges[$line->a3_report_id][] = $change;
-                    if ($beforeReportId !== null && $beforeReportId !== $line->a3_report_id) {
-                        $notificationChanges[$beforeReportId][] = $change;
-                    }
+
                     $this->audit->record('a3.daily.schedule_receipt', $value, $before, $value->fresh()->toArray());
                 }
             }
@@ -388,6 +389,6 @@ class A3ScheduleReceiptImportService
             }
 
             return $batch->fresh();
-        }));
+        })));
     }
 }

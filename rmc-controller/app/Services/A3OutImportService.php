@@ -421,7 +421,7 @@ class A3OutImportService
     {
         $this->check($batch);
 
-        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($batch) {
+        return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch);
@@ -482,6 +482,7 @@ class A3OutImportService
                         'warehouse' => Warehouse::findOrFail($warehouseId)->code,
                         'stock_after' => $line->warehouseStocks()->where('warehouse_id', $warehouseId)->firstOrFail()->actualStockAt($date),
                         'field' => 'Actual Out',
+                        'status' => $before === null ? 'added' : 'updated',
                         'before' => $before['quantity'] ?? '0.000000',
                         'after' => $entry['quantity'],
                     ]);
@@ -530,6 +531,6 @@ class A3OutImportService
             }
 
             return $batch->fresh();
-        }));
+        })));
     }
 }
