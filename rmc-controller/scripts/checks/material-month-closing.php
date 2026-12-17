@@ -300,6 +300,20 @@ try {
     $page = $http('GET', '/calculation-import/month-closing', ['period' => $nov->id, 'source' => 'IMPORT']);
     $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Buka kembali bulan')
         && str_contains($page->getContent(), 'Riwayat penutupan'), 'Managers can inspect closed snapshots and reopening controls.');
+    DB::beginTransaction();
+    try {
+        $closing->lines()->where('material_key', $key)->update(['actual_stock' => '700.4']);
+        $fractionalPage = $http('GET', '/calculation-import/month-closing', ['period' => $nov->id, 'source' => 'IMPORT']);
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$fractionalPage->getContent());
+        $onHandCells = (new DOMXPath($dom))->query('//table//tr[td[1]="CLOSE-00" and td[2]="PCS"]/td[4]');
+        $check($onHandCells->length === 2
+            && trim($onHandCells->item(0)->textContent) === '700'
+            && trim($onHandCells->item(1)->textContent) === '700',
+            'Month-closing preview and history display fractional On Hand as whole numbers.');
+    } finally {
+        DB::rollBack();
+    }
     $table = $http('GET', '/calculation-import', ['period' => $dec->id, 'q' => 'CLOSE-00']);
     $check($table->getStatusCode() === 200 && str_contains($table->getContent(), 'Awal dari tutup bulan A3'),
         'Calculation Material identifies opening stock from closing.');

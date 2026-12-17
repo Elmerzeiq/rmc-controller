@@ -3,7 +3,7 @@
 @section('title', 'Tutup Bulan Calculation Material')
 @section('content')
     @php
-        $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $formatInteger = [\App\Services\ImportCalculationFormula::class, 'formatInteger'];
         $level = [\App\Services\ImportCalculationFormula::class, 'formatTwoDecimals'];
         $isClosed = $preview && $preview['closing'] !== null;
     @endphp
@@ -102,7 +102,7 @@
                             </td>
 
                             <td class="numeric">
-                                {{ $format($row['actual_stock']) }}
+                                {{ $formatInteger($row['actual_stock']) }}
                             </td>
 
                             {{-- Selisih: pembulatan bilangan bulat --}}
@@ -242,7 +242,7 @@
                                             </td>
 
                                             <td class="numeric">
-                                                {{ $format($line->actual_stock) }}
+                                                {{ $formatInteger($line->actual_stock) }}
                                             </td>
 
                                             {{-- Selisih riwayat: pembulatan bilangan bulat --}}
