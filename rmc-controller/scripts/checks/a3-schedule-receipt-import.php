@@ -124,9 +124,9 @@ if (in_array('--a3-receipts', $argv, true)) {
             $dashboard = app(A3DashboardService::class)->rows($data['rows'])->first();
             $check($dashboard['on_hand'] === '130.000000',
                 'Dashboard On Hand includes Actual Receipt recorded on Saturday.');
-            $sunday = collect($dashboard['projection'])->firstWhere('date', '2038-12-19');
-            $check($sunday !== null && ! $sunday['working'] && bccomp($sunday['plan'], '0', 6) === 0,
-                'Dashboard generates zero weekend usage from its real calendar.');
+            // December 2038 has 23 weekdays; monthly usage is 230 PCS.
+            $check($dashboard['day_life'] === '13.000000',
+                'Weekend receipts increase On Hand; Day Life is 130 / (230 / 23) = 13 working days.');
         } finally {
             CarbonImmutable::setTestNow($previousTestNow);
         }

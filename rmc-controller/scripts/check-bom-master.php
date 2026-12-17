@@ -490,15 +490,22 @@ try {
         };
         foreach (['/bom-conversion' => 46, '/material-accumulation' => 45] as $uri => $total) {
             $data = $reportPage($uri);
-            $check($data['rows']->total() === $total && $data['rows']->count() === 20, 'Report retains 20-row pagination: '.$uri);
+            $check($data['rows']->total() === $total && $data['rows']->perPage() === 10 && $data['rows']->count() === 10,
+                'Report defaults to 10 rows per page: '.$uri);
+            foreach ([10, 25, 50, 100] as $pageSize) {
+                $sized = $reportPage($uri, [], ['per_page' => $pageSize]);
+                $check($sized['rows']->total() === $total && $sized['rows']->perPage() === $pageSize &&
+                    $sized['rows']->count() === min($pageSize, $total),
+                    'Report respects selected page size '.$pageSize.': '.$uri);
+            }
             $choices = $uri === '/bom-conversion'
                 ? $http('GET', $uri, ['q' => 'REPORT-MAT-', 'column_options' => 'part_no_erp'])->getData(true)['options']
                 : collect($data['columnOptions'])->firstWhere('field', 'part_no_erp')['options'];
-            $check(in_array('REPORT-MAT-45', array_column($choices, 'value'), true), 'Filter choices cover page three: '.$uri);
+            $check(in_array('REPORT-MAT-45', array_column($choices, 'value'), true), 'Filter choices include materials beyond the current page: '.$uri);
             $data = $reportPage($uri, ['part_no_erp' => ['REPORT-MAT-45']]);
-            $check($data['rows']->total() === ($uri === '/bom-conversion' ? 2 : 1), 'Global material filter reaches page three: '.$uri);
+            $check($data['rows']->total() === ($uri === '/bom-conversion' ? 2 : 1), 'Global material filter reaches materials beyond the current page: '.$uri);
             $data = $reportPage($uri, ['source' => ['LOCAL']], ['page' => 2]);
-            $check($data['rows']->total() === 44 && $data['rows']->count() === 20 &&
+            $check($data['rows']->total() === 44 && $data['rows']->count() === 10 &&
                 str_contains($data['rows']->nextPageUrl(), 'filters='), 'Report pagination retains column filters: '.$uri);
             $data = $reportPage($uri, ['unit' => ['']], ['source' => 'LOCAL', 'period' => $dec->id]);
             $check($data['rows']->total() === 1, 'Blank filter combines with source and forecast period: '.$uri);

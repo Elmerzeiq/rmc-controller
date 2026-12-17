@@ -220,14 +220,22 @@ try {
         'type' => 'actual_receipt',
         'quantity' => '1',
     ]), 'Daily transactions on a custom holiday must be rejected.');
-    $reject(fn () => $service->saveDailyValue($report->fresh(), [
-        'revision' => $report->fresh()->revision,
-        'planning_revision' => $planningRevision,
-        'line_id' => $row['line']->id,
-        'date' => '2027-01-02',
-        'type' => 'actual_receipt',
-        'quantity' => '1',
-    ]), 'Daily transactions on weekends must be rejected.');
+    DB::beginTransaction();
+    try {
+        foreach (['2027-01-02', '2027-01-03'] as $receiptDate) {
+            $service->saveDailyValue($report->fresh(), [
+                'revision' => $report->fresh()->revision,
+                'planning_revision' => $planningRevision,
+                'line_id' => $row['line']->id,
+                'date' => $receiptDate, 'type' => 'actual_receipt', 'quantity' => '1',
+            ]);
+            $check($row['line']->dailyValues()->whereDate('date', $receiptDate)
+                ->where('type', 'actual_receipt')->value('quantity') === '1.000000',
+                'Actual Receipt is saved on both Saturday and Sunday.');
+        }
+    } finally {
+        DB::rollBack();
+    }
     $planTotal = '0.000000';
     foreach ($updated['rows']->first()['daily'] as $day) {
         $planTotal = bcadd($planTotal, $day['plan_use'], 6);
@@ -395,8 +403,9 @@ try {
     $check($fullCalendarXpath->query('//th[contains(@class,"a3-day-heading")]')->length === 31 &&
         $fullCalendarXpath->query('//th[contains(@class,"a3-day-heading") and contains(@class,"a3-day-working")]')->length === 20 &&
         $fullCalendarXpath->query('//th[contains(@class,"a3-day-heading") and contains(@class,"a3-day-holiday")]')->length === 11 &&
-        $fullCalendarXpath->query('//button[@data-date="2027-01-02"]')->length === 0,
-        'The full calendar colors workdays blue, weekends/custom holidays red, and disables weekend input.');
+        $fullCalendarXpath->query('//button[@data-date="2027-01-02" and @data-type="actual_receipt"]')->length === 1 &&
+        $fullCalendarXpath->query('//button[@data-date="2027-01-02" and @data-type="actual_out"]')->length === 0,
+        'The calendar marks weekends red, allows Actual Receipt, and keeps Actual Out read-only.');
     $check($http('GET', '/a3-report?period='.$jan->id.'&date_from=2027-01-08&date_to=2027-01-04')->getStatusCode() === 422 &&
         $http('GET', '/a3-report?date_from=2027-03-01&date_to=2027-03-02')->getStatusCode() === 422,
         'Date filters reject reversed ranges and months without an A3 report.');
@@ -847,40 +856,25 @@ try {
     }
 
     $dashboard = app(A3DashboardService::class);
-    $day = fn ($date, $receipt, $plan, $min = '10', $working = true) => ['date' => $date, 'receipt' => $receipt, 'plan' => $plan, 'minimum' => $min, 'working' => $working];
-    $projection = $dashboard->project(['20', '30'], '10', [
-        $day('2027-01-29', '1000', '20'),
-        $day('2027-01-30', '0', '0', null, false),
-        $day('2027-02-01', '2000', '30', null),
-    ]);
-    $check($projection['on_hand'] === '50.000000' &&
-        $projection['projection'][0]['stock'] === '30.000000' &&
-        $projection['day_life'] === 2 && $projection['reached_on'] === '2027-02-01',
-        'Day Life sums warehouses and subtracts only Plan Use across months, excluding weekends and receipts.');
-    $check($dashboard->project(['4', '6'], '10', [$day('2027-01-29', '0', '5')])['day_life'] === null,
-        'Reaching MIN alone does not exhaust stock or set Day Life to zero.');
-    $belowMin = $dashboard->project(['4', '5'], '10', [$day('2027-01-29', '0', '10')]);
-    $check($belowMin['status'] === 'Sudah mencapai MIN' && $belowMin['day_life'] === 1,
-        'MIN status remains separate from Day Life, including depletion below zero.');
-    $check($dashboard->project(['0', '0'], null, [])['day_life'] === 0,
-        'Zero total On Hand has Day Life zero even without MIN or Plan Use.');
-    $check($dashboard->project(['100', null], '10', [])['on_hand'] === null &&
-        $dashboard->project([], '10', [])['day_life'] === null,
-        'Incomplete warehouse beginnings never produce a global stock or Day Life.');
-    $missingMin = $dashboard->project(['100'], null, [
-        $day('2027-02-01', '0', '10', null), $day('2027-03-01', '0', '90', null),
-    ]);
-    $check($missingMin['status'] === 'MIN belum diatur' && $missingMin['day_life'] === 2,
-        'Missing current and future MIN do not block Day Life.');
-    $check($dashboard->project(['100'], '10', [$day('2027-01-29', '0', null)])['day_life'] === null &&
-        str_contains($dashboard->project(['100'], '10', [])['limitation'], 'Tidak ada proyeksi'),
-        'Missing Plan Use and absent projections do not imply unlimited Day Life.');
-    $check($dashboard->project(['100'], '10', [$day('2027-01-29', '0', '0')])['day_life'] === null &&
-        str_contains($dashboard->project(['100'], '10', [$day('2027-01-29', '0', '1')])['limitation'], 'Stok belum habis'),
-        'Zero use and a finite horizon are reported without inventing Day Life.');
-    $check($dashboard->project(['10'], null, [
-        $day('2027-01-29', '999', '10'), $day('2027-02-01', '0', null),
-    ])['day_life'] === 1, 'Missing use after depletion does not invalidate an already determined Day Life.');
+    $coverage = $dashboard->dayLife(['40', '60'], '10', '200', 20);
+    $check($coverage['on_hand'] === '100.000000' && $coverage['day_life'] === '10.000000',
+        'Day Life is total On Hand divided by monthly usage per working day: 100 / (200 / 20) = 10.');
+    $check($dashboard->dayLife(['100'], '10', '200', 15)['day_life'] === '7.500000',
+        'Day Life uses the actual working-day count and preserves fractional coverage.');
+    $check($dashboard->dayLife(['4', '5'], '10', '200', 20)['day_life'] === '0.900000',
+        'Stock below MIN still has positive Day Life.');
+    $check($dashboard->dayLife(['100'], null, '200', 20)['day_life'] === '10.000000',
+        'Missing MIN does not block Day Life.');
+    $check($dashboard->dayLife(['0'], null, null, 0)['day_life'] === 0,
+        'Zero On Hand has zero Day Life even without usage data.');
+    $check($dashboard->dayLife(['100', null], '10', '200', 20)['on_hand'] === null &&
+        $dashboard->dayLife([], '10', '200', 20)['day_life'] === null,
+        'Incomplete warehouse stocks never produce a global Day Life.');
+    foreach ([[null, 20], ['0', 20], ['200', 0]] as [$forecast, $workingDays]) {
+        $unavailable = $dashboard->dayLife(['100'], '10', $forecast, $workingDays);
+        $check($unavailable['day_life'] === null && $unavailable['limitation'] !== null,
+            'Missing usage, zero usage, or zero working days has an explicit limitation.');
+    }
 
     auth()->guard('web')->setUser($user->fresh());
     $report = $report->fresh();
