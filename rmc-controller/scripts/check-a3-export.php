@@ -1,19 +1,15 @@
 <?php
 
 use App\Models\A3Report;
-use App\Models\A3ReportLine;
 use App\Models\PlanningPeriod;
-use App\Models\PlanningState;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
-use App\Services\A3DashboardService;
+use App\Services\A3ReportExportService;
 use App\Services\A3ReportService;
 use App\Services\AuditLogService;
 use App\Services\ImportCalculationService;
 use App\Services\PlanningLockService;
-use App\Services\WorkspaceNotification;
-use App\Services\WorkspaceNotificationService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
@@ -23,6 +19,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 require dirname(__DIR__).'/vendor/autoload.php';
 $app = require dirname(__DIR__).'/bootstrap/app.php';
@@ -63,7 +61,6 @@ $reject = function (callable $action, string $message) use ($check) {
     throw new RuntimeException($message);
 };
 
-
 try {
     Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]);
     app(RolePermissionSeeder::class)->run();
@@ -85,8 +82,10 @@ try {
         ]);
     }
     PlanningPeriod::create(['month' => '2027-01-01']);
-    $calculation = new class extends ImportCalculationService {
+    $calculation = new class extends ImportCalculationService
+    {
         public function __construct() {}
+
         public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
         {
             return collect([['material_key' => hash('sha256', 'DASHBOARD'), 'source' => 'IMPORT', 'metadata' => [], 'part_no_erp' => 'DASHBOARD', 'unit' => 'KG', 'snp' => '1', 'forecast' => '210', 'fg_count' => 1]]);
@@ -100,11 +99,14 @@ try {
     $kernel = $app->make(HttpKernel::class);
     $http = function (array $params = []) use ($kernel, $user) {
         auth()->guard('web')->setUser($user->fresh());
+
         return $kernel->handle(Request::create('/a3-report', 'GET', $params, [], [],
             ['HTTP_ACCEPT' => 'application/json']));
     };
-    $calculation = new class extends ImportCalculationService {
+    $calculation = new class extends ImportCalculationService
+    {
         public function __construct() {}
+
         public function rows(?PlanningPeriod $period, ?string $search = null, ?PlanningPeriod $through = null, ?string $source = 'IMPORT'): Collection
         {
             return collect(range(0, 20))->map(fn ($i) => [
@@ -124,34 +126,51 @@ try {
     $tempFile = sys_get_temp_dir().'/a3-export-check-'.bin2hex(random_bytes(8)).'.xlsx';
     $export = function (array $params = []) use ($kernel, $user, $warehouse) {
         auth()->guard('web')->setUser($user->fresh());
+
         return $kernel->handle(Request::create('/a3-report/export', 'GET', $params + [
             'date_from' => '2027-01-04', 'date_to' => '2027-01-05', 'warehouse' => $warehouse->id,
         ], [], [], ['HTTP_ACCEPT' => 'application/json']));
     };
     $load = function ($response) use ($tempFile, $check) {
-        $check($response->getStatusCode() === 200 && $response instanceof \Symfony\Component\HttpFoundation\StreamedResponse, 'Export responds with a streamed workbook.');
-        ob_start(); $response->sendContent(); $binary = ob_get_clean();
+        $check($response->getStatusCode() === 200 && $response instanceof StreamedResponse, 'Export responds with a streamed workbook.');
+        ob_start();
+        $response->sendContent();
+        $binary = ob_get_clean();
         $check(str_starts_with($binary, 'PK'), 'Export contains an XLSX archive.');
         file_put_contents($tempFile, $binary);
-        return \PhpOffice\PhpSpreadsheet\IOFactory::load($tempFile);
+
+        return IOFactory::load($tempFile);
     };
     try {
         $response = $export(['per_page' => 10, 'page' => 2]);
         $check(str_contains($response->headers->get('Content-Disposition'), '.xlsx'), 'Download has an Excel filename.');
-        $book = $load($response); $sheet = $book->getSheet(0);
+        $book = $load($response);
+        $sheet = $book->getSheet(0);
         $check($sheet->getHighestDataRow() === 185, 'Export includes all 20 IMPORT materials across pages, with nine controls each.');
         $check($sheet->getCell('O5')->getValue() === '2027-01-04' && $sheet->getCell('P5')->getValue() === '2027-01-05' &&
             $sheet->getHighestDataColumn() === 'P', 'Only selected date columns are exported.');
         $check($sheet->getCell('C6')->getValue() === 'DASHBOARD' && $sheet->getCell('D6')->getValue() === '000-OLD' &&
             $sheet->getCell('D6')->getDataType() === 's', 'Material identity and leading zeros remain text.');
         $check((float) $sheet->getCell('K6')->getValue() === 40.0 && $sheet->getCell('P14')->getValue() === 42.75 &&
-            $sheet->getCell('P14')->getDataType() === 'n', 'Selected warehouse stock and actual movements are numeric.');
+            $sheet->getCell('P14')->getDataType() === 'n' &&
+            $sheet->getStyle('P14')->getNumberFormat()->getFormatCode() === '#,##0',
+            'Selected warehouse stock and actual movements retain precision and display as whole numbers.');
         $check($sheet->getFreezePane() === 'N6' && in_array('C6:C14', $sheet->getMergeCells(), true), 'Headers and material identity remain readable in Excel.');
         $book->disconnectWorksheets();
+        $page = $http(['date_from' => '2027-01-04', 'date_to' => '2027-01-05', 'warehouse' => $warehouse->id]);
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$page->getContent());
+        $xpath = new DOMXPath($dom);
+        $check(trim($xpath->evaluate('string(//button[@data-type="actual_receipt" and @data-date="2027-01-05"])')) === '5' &&
+            trim($xpath->evaluate('string(//button[@data-type="actual_out" and @data-date="2027-01-05"])')) === '3',
+            'A3 Report rounds all displayed daily quantities to whole numbers.');
         $params = ['filters' => json_encode(['part_no_erp' => ['DASHBOARD'], 'control' => ['actual_out']])];
-        $book = $load($export($params)); $sheet = $book->getSheet(0);
+        $book = $load($export($params));
+        $sheet = $book->getSheet(0);
         $check($sheet->getHighestDataRow() === 6 && $sheet->getCell('M6')->getValue() === 'Actual Out' &&
-            $sheet->getCell('P6')->getValue() === 2.5, 'Part No ERP and Control filters are applied to export.');
+            $sheet->getCell('P6')->getValue() === 2.5 &&
+            $sheet->getStyle('P6')->getNumberFormat()->getFormatCode() === '#,##0',
+            'Part No ERP and Control filters are applied to export with whole-number formatting.');
         $book->disconnectWorksheets();
         $book = $load($export(['filters' => json_encode(['control' => ['plan_use', 'simulated_stock']])]));
         $check($book->getSheet(0)->getStyle('P6')->getNumberFormat()->getFormatCode() === '#,##0', 'Plan Use displays whole numbers.');
@@ -175,12 +194,13 @@ try {
         $book = $load($export(['source' => '']));
         $check($book->getSheet(0)->getHighestDataRow() === 194, 'All SOURCE values include LOCAL and IMPORT.');
         $book->disconnectWorksheets();
-        $emptyResponse = app(\App\Services\A3ReportExportService::class)->download(collect(), [], null, 'Semua gudang', null, null, null);
+        $emptyResponse = app(A3ReportExportService::class)->download(collect(), [], null, 'Semua gudang', null, null, null);
         $book = $load($emptyResponse);
         $check($book->getSheetCount() === 1 && $book->getSheet(0)->getCell('A1')->getValue() === 'Tidak ada laporan A3 pada rentang terpilih.', 'No periods still produces a readable workbook.');
         $book->disconnectWorksheets();
         $page = $http(['filters' => json_encode(['part_no_erp' => ['DASHBOARD'], 'control' => ['actual_out']]), 'warehouse' => $warehouse->id]);
-        $dom = new DOMDocument; @$dom->loadHTML($page->getContent());
+        $dom = new DOMDocument;
+        @$dom->loadHTML($page->getContent());
         $node = (new DOMXPath($dom))->query('//a[@data-a3-export]')->item(0);
         parse_str(parse_url($node->getAttribute('href'), PHP_URL_QUERY), $linkQuery);
         $check(json_decode($linkQuery['filters'], true)['control'] === ['actual_out'] && (int) $linkQuery['warehouse'] === $warehouse->id &&
@@ -195,7 +215,9 @@ try {
         $check($export()->getStatusCode() === 403, 'Export requires A3 view permission.');
         echo 'Passed '.$checks." isolated A3 Excel export checks.\n";
     } finally {
-        if (is_file($tempFile)) unlink($tempFile);
+        if (is_file($tempFile)) {
+            unlink($tempFile);
+        }
     }
 } finally {
     CarbonImmutable::setTestNow();

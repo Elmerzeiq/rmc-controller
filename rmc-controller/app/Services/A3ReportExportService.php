@@ -16,6 +16,7 @@ class A3ReportExportService
         ?string $dateFrom, ?string $dateTo, ?string $source)
     {
         $name = 'a3-report-'.($dateFrom ?? 'kosong').'-'.($dateTo ?? 'kosong').'.xlsx';
+
         return response()->streamDownload(function () use ($reports, $controls, $warehouseId, $warehouse, $dateFrom, $dateTo, $source) {
             $book = new Spreadsheet;
             try {
@@ -73,16 +74,17 @@ class A3ReportExportService
                         $row['status'] === 'empty' ? 'Belum diatur' : ucfirst($row['status']),
                     ];
                     foreach ($identity as $column => $value) {
-                        $this->cell($sheet, $column + 1, $rowNumber, $value, in_array($column, [0, 1, 7, 8, 9, 10], true));
+                        $this->cell($sheet, $column + 1, $rowNumber, $value,
+                            in_array($column, [0, 1, 7, 8, 9, 10], true),
+                            in_array($column, [7, 8, 9, 10], true));
                     }
                     $sheet->getStyle([2, $rowNumber])->getNumberFormat()->setFormatCode('0.##"%"');
                 }
                 $this->cell($sheet, 13, $rowNumber, $label);
-                $round = in_array($type, ['plan_use', 'simulated_stock'], true);
-                $this->cell($sheet, 14, $rowNumber, $row['totals'][$type] ?? null, true, $round);
+                $this->cell($sheet, 14, $rowNumber, $row['totals'][$type] ?? null, true, true);
                 foreach ($monthly['dates'] as $dateIndex => $date) {
                     $value = $row['daily'][$date->format('Y-m-d')][$type] ?? null;
-                    $this->cell($sheet, $dateIndex + 15, $rowNumber, $value, true, $round);
+                    $this->cell($sheet, $dateIndex + 15, $rowNumber, $value, true, true);
                 }
                 $rowNumber++;
             }

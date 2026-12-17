@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests;
 
+use App\Models\A3ReportLine;
+
 class A3MaterialSettingsRequest extends A3RevisionRequest
 {
     public function authorize(): bool
@@ -17,7 +19,34 @@ class A3MaterialSettingsRequest extends A3RevisionRequest
             'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
             'address' => ['nullable', 'string', 'regex:/^\d{1,6}([.]\d{1,2})?$/D', 'numeric', 'max:100000'],
             'minimum_stock' => ['missing'],
-            'maximum_stock' => ['nullable', 'string', 'regex:/^\d{1,14}([.,]\d{1,6})?$/D'],
+            'maximum_stock' => ['nullable', 'string', function ($attribute, $value, $fail) {
+                if (! is_string($value)) {
+                    $fail('MAX harus berupa bilangan bulat.');
+
+                    return;
+                }
+
+                $maximum = str_replace(',', '.', $value);
+                if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $maximum)) {
+                    $fail('MAX harus angka tidak negatif, maksimal 14 digit dan 6 desimal.');
+
+                    return;
+                }
+
+                if (preg_match('/^\d{1,14}$/D', $maximum)) {
+                    return;
+                }
+
+                $lineId = $this->input('line_id');
+                if (is_scalar($lineId) && ctype_digit((string) $lineId)) {
+                    $existingMaximum = A3ReportLine::query()->whereKey($lineId)->value('maximum_stock');
+                    if ($existingMaximum !== null && bccomp($maximum, $existingMaximum, 6) === 0) {
+                        return;
+                    }
+                }
+
+                $fail('MAX harus berupa bilangan bulat.');
+            }],
             'beginning_stock' => ['missing'],
         ];
     }

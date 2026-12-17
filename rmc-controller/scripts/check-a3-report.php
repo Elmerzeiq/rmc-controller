@@ -881,6 +881,61 @@ try {
     $check($dashboard->project(['10'], null, [
         $day('2027-01-29', '999', '10'), $day('2027-02-01', '0', null),
     ])['day_life'] === 1, 'Missing use after depletion does not invalidate an already determined Day Life.');
+
+    auth()->guard('web')->setUser($user->fresh());
+    $report = $report->fresh();
+    $line = $line->fresh();
+    $actualOutPayload = fn (string $date, string $quantity) => [
+        'revision' => $report->fresh()->revision,
+        'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $line->id,
+        'warehouse_id' => $warehouse->id,
+        'date' => $date,
+        'type' => 'actual_out',
+        'quantity' => $quantity,
+    ];
+    $actualOutDate = '2027-01-11';
+    $integerOut = $http('POST', '/a3-report/'.$report->id.'/daily-values',
+        $actualOutPayload($actualOutDate, '1'));
+    $check($integerOut->getStatusCode() === 302 &&
+        $line->dailyValues()->whereDate('date', $actualOutDate)->where('type', 'actual_out')->value('quantity') === '1.000000',
+        'Manual Actual Out accepts whole-number quantities.');
+    $fractionalOut = $http('POST', '/a3-report/'.$report->id.'/daily-values',
+        $actualOutPayload($actualOutDate, '1.5'));
+    $check($fractionalOut->getStatusCode() === 422 &&
+        $line->dailyValues()->whereDate('date', $actualOutDate)->where('type', 'actual_out')->value('quantity') === '1.000000',
+        'Manual Actual Out rejects new fractional quantities.');
+    $legacyOutDate = '2027-01-12';
+    $service->saveDailyValue($report->fresh(), [
+        ...$actualOutPayload($legacyOutDate, '1.5'),
+        'revision' => $report->fresh()->revision,
+    ]);
+    $unchangedFractionalOut = $http('POST', '/a3-report/'.$report->id.'/daily-values',
+        $actualOutPayload($legacyOutDate, '1.500000'));
+    $check($unchangedFractionalOut->getStatusCode() === 302 &&
+        $line->dailyValues()->whereDate('date', $legacyOutDate)->where('type', 'actual_out')->value('quantity') === '1.500000',
+        'Existing fractional Actual Out values can be preserved without allowing fractional edits.');
+    foreach (['schedule_receipt', 'actual_receipt'] as $type) {
+        $fractionalDaily = $http('POST', '/a3-report/'.$report->id.'/daily-values',
+            [...$actualOutPayload('2027-01-13', '1.5'), 'type' => $type]);
+        $check($fractionalDaily->getStatusCode() === 422,
+            ucfirst(str_replace('_', ' ', $type)).' manual input rejects fractional quantities.');
+    }
+    $transferWarehouse = Warehouse::create([
+        'code' => 'A3-FRACTIONAL-TRANSFER', 'name' => 'Fractional transfer check', 'is_active' => true,
+    ]);
+    $fractionalTransfer = $http('POST', '/a3-report/'.$report->id.'/warehouse-transfers', [
+        'revision' => $report->fresh()->revision,
+        'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $line->id,
+        'date' => '2027-01-13',
+        'from_warehouse_id' => $warehouse->id,
+        'to_warehouse_id' => $transferWarehouse->id,
+        'quantity' => '1.5',
+    ]);
+    $check($fractionalTransfer->getStatusCode() === 422,
+        'Manual transfers reject fractional quantities.');
+
     echo 'Passed '.$checks." isolated A3 report checks.\n";
 } finally {
     auth()->guard('web')->forgetUser();

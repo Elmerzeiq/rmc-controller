@@ -261,7 +261,7 @@
                                                     @php $monthRow = $rangeRow['months'][$monthData['period']->month->format('Y-m')] ?? null; @endphp
                                                     <div class="mb-1" data-a3-setting-month="{{ $monthData['period']->month->format('Y-m') }}" data-a3-setting-field="{{ $field }}">
                                                         @if ($reports->count() > 1)<small class="d-block text-secondary">{{ $monthData['period']->month->format('M-Y') }}</small>@endif
-                                                        {{ $format($monthRow ? ($field === 'beginning_stock' && $warehouseId !== null ? $monthRow['warehouse_stock']?->beginning_stock : $monthRow['line']->$field) : null) }}
+                                                        {{ $formatInteger($monthRow ? ($field === 'beginning_stock' && $warehouseId !== null ? $monthRow['warehouse_stock']?->beginning_stock : $monthRow['line']->$field) : null) }}
                                                     </div>
                                                 @endforeach
                                             </td>
@@ -303,7 +303,7 @@
                                             $total = $row['totals'][$type] ?? null;
                                         @endphp
                                         <td class="numeric fw-semibold" @if ($loop->first) data-a3-freeze="11" @endif data-a3-total-month="{{ $monthKey }}">
-                                            {{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($total) : $format($total) }}
+                                            {{ $formatInteger($total) }}
                                         </td>
                                         @foreach ($monthData['dates'] as $date)
                                         
@@ -402,9 +402,9 @@
                                                     <button type="button" class="a3-value-button" data-bs-toggle="modal" data-bs-target="#a3TransferModal"
                                                         data-action="{{ route('a3-report.warehouse-transfers', [$monthData['report'], 'date_from' => $dateFrom, 'date_to' => $dateTo, 'warehouse' => $warehouseId, 'controls' => $selectedControls, 'filters' => $columnFilters ? json_encode($columnFilters) : null, 'page' => $rangeRows->currentPage(), 'per_page' => $rangeRows->perPage()]) }}"
                                                         data-revision="{{ $monthData['revision'] }}" data-planning-revision="{{ $monthData['planning_revision'] }}"
-                                                        data-line-id="{{ $line->id }}" data-date="{{ $dateKey }}">{{ $format($value) }}</button>
+                                                        data-line-id="{{ $line->id }}" data-date="{{ $dateKey }}">{{ $formatInteger($value) }}</button>
                                                 @else
-                                                    {{ $format($value) }}
+                                                    {{ $formatInteger($value) }}
                                                 @endcan
                                             @elseif ($isEditable)
                                                 @can('a3.manage')
@@ -414,13 +414,13 @@
                                                         data-line-id="{{ $line->id }}" data-date="{{ $dateKey }}" data-type="{{ $type }}"
                                                         data-label="{{ $control['label'] }}" data-quantity="{{ $entry?->quantity ?? '0' }}"
                                                         data-reference="{{ $entry?->reference }}" data-notes="{{ $entry?->notes }}">
-                                                        {{ $format($value) }}
+                                                        {{ $formatInteger($value) }}
                                                     </button>
                                                 @else
-                                                    {{ $format($value) }}
+                                                    {{ $formatInteger($value) }}
                                                 @endcan
                                             @else
-                                                {{ in_array($type, ['plan_use', 'simulated_stock'], true) ? $formatInteger($value) : $format($value) }}
+                                                {{ $formatInteger($value) }}
                                             @endif
                                         </td>
                                         @endforeach
@@ -462,11 +462,11 @@
                         </div>
                         <div class="modal-body">
                             <p class="text-secondary" data-a3-daily-context></p>
-                            <x-form.input name="quantity" label="Jumlah" inputmode="decimal" maxlength="21" required />
+                            <x-form.input name="quantity" label="Jumlah" inputmode="numeric" pattern="[0-9,]*" maxlength="21" required />
                             <x-form.input name="reference" label="Referensi" maxlength="100" />
                             <label class="form-label mt-3" for="a3-notes">Keterangan</label>
                             <textarea class="form-control" name="notes" id="a3-notes" rows="2" maxlength="2000"></textarea>
-                            <div class="form-text">Schedule Receipt dan Actual Receipt dapat diisi pada Sabtu/Minggu; hari tersebut tetap libur tanpa Plan Use. Actual Out hanya pada hari kerja. Jumlah nol dapat digunakan untuk mengosongkan nilai harian. Actual Receipt/Out divalidasi agar stok aktual tidak negatif.</div>
+                            <div class="form-text">Semua input jumlah A3 harus berupa bilangan bulat. Nilai tersimpan dan hasil perhitungan tetap presisi, sedangkan angka di laporan dibulatkan ke bilangan terdekat. Schedule Receipt dan Actual Receipt dapat diisi pada Sabtu/Minggu; Actual Out hanya pada hari kerja. Jumlah nol dapat digunakan untuk mengosongkan nilai harian.</div>
                         </div>
                         <div class="modal-footer">
                             <button class="btn btn-light" type="button" data-bs-dismiss="modal">Batal</button>
@@ -496,7 +496,7 @@
                             <x-form.select name="to_warehouse_id" label="Gudang tujuan"
                                 :options="$warehouses->where('id', '!=', $warehouseId)->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
                                 required />
-                            <x-form.input name="quantity" label="Jumlah transfer" inputmode="decimal" maxlength="21" required />
+                            <x-form.input name="quantity" type="number" step="1" min="1" label="Jumlah transfer" inputmode="numeric" required />
                             <x-form.input name="reference" label="Referensi" maxlength="100" />
                             <label class="form-label mt-3" for="a3-transfer-notes">Keterangan</label>
                             <textarea class="form-control" name="notes" id="a3-transfer-notes" rows="2" maxlength="2000"></textarea>
@@ -535,7 +535,7 @@
                                     <p class="form-text">Hanya Admin yang dapat mengubah batas overuse.</p>
                                 </div>
                             @endcan
-                            <x-form.input name="maximum_stock" label="Maximum stock (MAX)" inputmode="decimal" maxlength="21" />
+                            <x-form.input name="maximum_stock" type="number" step="1" min="0" label="Maximum stock (MAX)" inputmode="numeric" />
                             <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
                         </div>
                         <div class="modal-footer">
@@ -585,24 +585,28 @@
                     };
                     holidayForm?.elements.date.addEventListener('change', syncHolidayReport);
                     holidayModal?.addEventListener('show.bs.modal', syncHolidayReport);
-                    const parseQuantity = (value) => {
-                        const cleaned = value.replace(/[^\d.,]/g, '');
-                        const decimalIndex = cleaned.lastIndexOf('.');
-                        const integer = (decimalIndex === -1 ? cleaned : cleaned.slice(0, decimalIndex))
-                            .replace(/\D/g, '')
-                            .replace(/^0+(?=\d)/, '')
-                            .slice(0, 14);
-                        const fraction = decimalIndex === -1
-                            ? ''
-                            : cleaned.slice(decimalIndex + 1).replace(/\D/g, '').slice(0, 2);
+                    const integerQuantity = (value) => {
+                        const [whole, fraction = ''] = String(value ?? '').split('.');
+                        let integer = whole.replace(/\D/g, '').replace(/^0+(?=\d)/, '') || '0';
+                        if ((fraction[0] ?? '0') >= '5') {
+                            const digits = integer.split('').map(Number);
+                            let index = digits.length - 1;
+                            while (index >= 0 && digits[index] === 9) {
+                                digits[index] = 0;
+                                index--;
+                            }
+                            if (index < 0) {
+                                digits.unshift(1);
+                            } else {
+                                digits[index]++;
+                            }
+                            integer = digits.join('');
+                        }
 
-                        return { integer: integer || '0', fraction, hasDecimal: decimalIndex !== -1 };
+                        return integer;
                     };
-                    const formatQuantity = (value) => {
-                        const { integer, fraction, hasDecimal } = parseQuantity(value);
-                        const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-
-                        return grouped + (hasDecimal ? `.${fraction}` : '');
+                    const formatIntegerQuantity = (value) => {
+                        return integerQuantity(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
                     };
                     document.getElementById('a3DailyModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;
@@ -612,11 +616,11 @@
                         form.elements.date.value = button.dataset.date;
                         form.elements.type.value = button.dataset.type;
                         const quantity = form.elements.quantity;
+                        quantity.setAttribute('inputmode', 'numeric');
+                        quantity.setAttribute('pattern', '[0-9,]*');
+                        quantity.setCustomValidity('');
                         const originalQuantity = button.dataset.quantity ?? '0';
-                        const [integer, fraction = ''] = originalQuantity.split('.');
-                        const displayFraction = fraction.slice(0, 2).replace(/0+$/, '');
-                        quantity.value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-                            + (displayFraction ? `.${displayFraction}` : '');
+                        quantity.value = formatIntegerQuantity(originalQuantity);
                         quantity.dataset.original = originalQuantity;
                         quantity.dataset.initialDisplay = quantity.value;
                         quantity.dataset.edited = '0';
@@ -627,26 +631,30 @@
                     });
                     const quantity = document.querySelector('#a3DailyModal [name="quantity"]');
                     quantity?.addEventListener('keydown', (event) => {
-                        if (event.key !== ',') {
-                            return;
+                        if (event.key === ',' || event.key === '.') {
+                            event.preventDefault();
                         }
-                        event.preventDefault();
-                        quantity.setRangeText('.', quantity.selectionStart, quantity.selectionEnd, 'end');
-                        quantity.dispatchEvent(new Event('input', { bubbles: true }));
                     });
                     quantity?.addEventListener('paste', (event) => {
                         event.preventDefault();
                         const pasted = event.clipboardData.getData('text').trim();
-                        const normalized = pasted.replace(/,/g, '');
-                        quantity.setRangeText(normalized, quantity.selectionStart, quantity.selectionEnd, 'end');
+                        if (!/^(?:\d{1,14}|\d{1,3}(?:,\d{3})+)$/.test(pasted)) {
+                            return;
+                        }
+                        quantity.setRangeText(pasted.replace(/,/g, ''), quantity.selectionStart, quantity.selectionEnd, 'end');
                         quantity.dispatchEvent(new Event('input', { bubbles: true }));
                     });
                     quantity?.addEventListener('input', () => {
                         quantity.dataset.edited = '1';
                         const caret = quantity.selectionStart ?? quantity.value.length;
+                        if (quantity.value.includes('.')) {
+                            quantity.setCustomValidity('Jumlah harus berupa bilangan bulat.');
+                            return;
+                        }
+                        quantity.setCustomValidity('');
                         const digitsBeforeCaret = quantity.value.slice(0, caret).replace(/\D/g, '').length;
-                        const decimalBeforeCaret = quantity.value.slice(0, caret).includes('.');
-                        quantity.value = formatQuantity(quantity.value);
+                        const integer = quantity.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 14) || '0';
+                        quantity.value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
                         let nextCaret = 0;
                         let digitsSeen = 0;
@@ -656,9 +664,6 @@
                             }
                             nextCaret++;
                         }
-                        if (decimalBeforeCaret && quantity.value[nextCaret] === '.') {
-                            nextCaret++;
-                        }
                         quantity.setSelectionRange(nextCaret, nextCaret);
                     });
                     quantity?.form.addEventListener('submit', () => {
@@ -666,8 +671,7 @@
                             quantity.value = quantity.dataset.original;
                             return;
                         }
-                        const { integer, fraction } = parseQuantity(quantity.value);
-                        quantity.value = integer + (fraction ? `.${fraction}` : '');
+                        quantity.value = quantity.value.replace(/\D/g, '');
                     });
                     document.getElementById('a3TransferModal')?.addEventListener('show.bs.modal', (event) => {
                         const button = event.relatedTarget;
@@ -686,13 +690,25 @@
                         const form = event.target.querySelector('form');
                         setReportContext(form, button.dataset);
                         form.elements.line_id.value = button.dataset.lineId;
+                        const maximum = form.elements.maximum_stock;
+                        maximum.value = button.dataset.maximum === '' ? '' : integerQuantity(button.dataset.maximum ?? '');
+                        maximum.dataset.original = button.dataset.maximum ?? '';
+                        maximum.dataset.edited = '0';
                         if (form.elements.address) form.elements.address.value = button.dataset.address ?? '';
                         const overuseValue = event.target.querySelector('[data-a3-overuse-value]');
                         if (overuseValue) {
                             overuseValue.textContent = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
                                 .format(Number(button.dataset.address ?? 0)) + '%';
                         }
-                        form.elements.maximum_stock.value = button.dataset.maximum ?? '';
+                    });
+                    const maximum = document.querySelector('#a3MaterialModal [name="maximum_stock"]');
+                    maximum?.addEventListener('input', () => {
+                        maximum.dataset.edited = '1';
+                    });
+                    maximum?.form.addEventListener('submit', () => {
+                        if (maximum.dataset.edited !== '1') {
+                            maximum.value = maximum.dataset.original;
+                        }
                     });
                 });
             </script>

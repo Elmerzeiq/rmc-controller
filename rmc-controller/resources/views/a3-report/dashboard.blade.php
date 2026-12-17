@@ -2,6 +2,7 @@
 @section('title', 'Dashboard A3')
 @section('content')
 @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
+@php($formatInteger = [\App\Services\ImportCalculationFormula::class, 'formatInteger'])
 <div
     class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 sticky-top bg-body py-2"
     data-a3-dashboard-autoscroll
@@ -73,7 +74,7 @@
                         <td>{{ $categoryByMaterial->get($item['line']->material_key) ?: '-' }}</td>
                         <td>{{ $item['line']->unit ?? '—' }}</td>
                         <td>{{ $sourceByMaterial->get($item['line']->material_key) }}</td>
-                        <td class="text-end">{{ $format($item['on_hand']) }}</td>
+                        <td class="text-end">{{ $formatInteger($item['on_hand']) }}</td>
                         <td class="text-end">{{ $format($item['minimum']) }}</td>
                         <td>
                             {{ $item['status'] }}

@@ -12,7 +12,7 @@ class A3WarehouseTransferRequest extends A3RevisionRequest
             'date' => ['required', 'date_format:Y-m-d'],
             'from_warehouse_id' => ['required', 'integer', 'exists:warehouses,id', 'different:to_warehouse_id'],
             'to_warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
-            'quantity' => ['required', 'string', 'regex:/^\d{1,14}([.,]\d{1,6})?$/D'],
+            'quantity' => ['required', 'string', 'regex:/^\d{1,14}$/D'],
             'reference' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
@@ -25,5 +25,11 @@ class A3WarehouseTransferRequest extends A3RevisionRequest
                 $this->merge([$field => trim((string) $this->input($field))]);
             }
         }
+    }
+
+    public function messages(): array
+    {
+        return [...parent::messages(),
+            'quantity.regex' => 'Jumlah transfer harus berupa bilangan bulat tidak negatif, maksimal 14 digit.'];
     }
 }

@@ -70,7 +70,7 @@
                 <div class="card-body">
                     <p>Download template, isi kolom {{ strtoupper($definition['label']) }} {{ $period->month->format('Y-m') }}, lalu upload untuk memeriksa perubahan.</p>
                     <x-form.input name="file" :label="'File Excel '.$definition['label']" type="file" accept=".xlsx,.xls" required
-                        help="Isi SOURCE (LOCAL atau IMPORT) langsung di Excel. Satu baris per SOURCE, PART NO ERP, dan UNIT. Sel kosong dilewati; 0 sah. Maksimal 14 digit dan 6 desimal tanpa pemisah ribuan." />
+                        help="Isi SOURCE (LOCAL atau IMPORT) langsung di Excel. Satu baris per SOURCE, PART NO ERP, dan UNIT. Sel kosong dilewati; 0 sah. Jumlah harus bilangan bulat maksimal 14 digit tanpa pemisah ribuan." />
                     @if ($kind === 'beginning')
                         <p class="form-text mb-0 mt-3">Isi stok aktual sebelum transaksi bulan ini. Beginning yang mengikuti saldo bulan sebelumnya tidak dapat diimpor. Koreksi saldo awal dilakukan pada bulan sumbernya; saldo bulan berikutnya mengikuti otomatis. MIN, MAX, dan transaksi tetap tersimpan.</p>
                     @else

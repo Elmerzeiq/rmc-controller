@@ -47,6 +47,7 @@ class A3StockSettingsImportService
     {
         abort_if(auth()->user()?->isWarehouseUser() &&
             (int) auth()->user()->warehouseScopeId() !== $id, 403);
+
         return Warehouse::where('is_active', true)->findOrFail($id);
     }
 
@@ -101,6 +102,10 @@ class A3StockSettingsImportService
                 ? $line->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock
                 : $line->minimum_stock;
 
+            $value = $value === null
+                ? null
+                : str_replace(',', '', ImportCalculationFormula::formatInteger($value));
+
             return [$material['source'], $material['part_no_erp'], $material['unit'], $value];
         })->values();
         if ($rows->count() > config('rmc.max_rows')) {
@@ -118,8 +123,9 @@ class A3StockSettingsImportService
             $value = (float) $decimal === $value ? $decimal : null;
         }
         $value = is_string($value) || is_int($value) ? str_replace(',', '.', trim((string) $value)) : '';
-        if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
-            $errors[] = 'Gunakan angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
+        if (! preg_match('/^\d{1,14}(?:\.0{1,6})?$/D', $value)) {
+            $errors[] = 'Gunakan bilangan bulat tidak negatif, maksimal 14 digit, tanpa pemisah ribuan.';
+
             return null;
         }
 
@@ -129,6 +135,7 @@ class A3StockSettingsImportService
     private function before(array $context, string $kind, string $key): ?string
     {
         $line = $context['lines']->get($key);
+
         return $kind === 'beginning'
             ? $line?->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock
             : $line?->minimum_stock;
@@ -145,6 +152,7 @@ class A3StockSettingsImportService
         }
         if (! $context['materials']->has($key) || ! $line) {
             $errors[] = 'PART NO ERP, UNIT, dan SOURCE tidak ditemukan pada material aktif A3. Buka A3 untuk SOURCE ini terlebih dahulu.';
+
             return $errors;
         }
         if ($entry['value'] === null) {
@@ -293,6 +301,7 @@ class A3StockSettingsImportService
                         $batch->rows()->create($row);
                     }
                     $this->audit->record('a3.stock_import.preview', $batch, null, ['kind' => $kind, 'valid' => $valid, 'failed' => $failed]);
+
                     return $batch;
                 });
             } catch (\Throwable $e) {
@@ -305,6 +314,7 @@ class A3StockSettingsImportService
     public function commit(string $kind, ImportBatch $batch): ImportBatch
     {
         $this->check($batch, $kind);
+
         return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($kind, $batch) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
@@ -343,6 +353,7 @@ class A3StockSettingsImportService
             }
             $batch->update(['status' => 'committed', 'committed_at' => now(), 'summary' => [...$batch->summary, 'changed_rows' => $changed]]);
             $this->audit->record('a3.stock_import.commit', $batch, null, ['kind' => $kind, 'changed_rows' => $changed]);
+
             return $batch->fresh();
         }, 3));
     }

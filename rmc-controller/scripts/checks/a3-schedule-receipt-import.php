@@ -1,32 +1,39 @@
 <?php
 
 use App\Models\A3DailyValue;
+use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\ImportBatch;
+use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
+use App\Services\A3ActualReceiptImportService;
+use App\Services\A3DashboardService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
+use App\Services\BomManagementService;
+use App\Services\BomMasterService;
+use App\Services\SalesOrderManualService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
-
 if (in_array('--a3-receipts', $argv, true)) {
     DB::beginTransaction();
     try {
-        $master = app(\App\Services\BomMasterService::class);
-        app(\App\Services\BomManagementService::class)->save(completeBomFixture([
+        $master = app(BomMasterService::class);
+        app(BomManagementService::class)->save(completeBomFixture([
             'part_no_fg_erp' => 'WEEKEND-FG', 'part_no_erp' => 'WEEKEND-MAT',
             'part_no_old' => 'WEEKEND-OLD', 'source' => 'IMPORT',
         ]), $master->revision());
-        app(\App\Services\SalesOrderManualService::class)->save(completeSoFixture([
+        app(SalesOrderManualService::class)->save(completeSoFixture([
             'erp_no' => 'WEEKEND-FG', 'mode' => 'upsert', 'revision' => PlanningState::current()->revision,
             'base_month' => '2038-12', 'end_month' => '2038-12',
             'quantities' => ['2038-12-01' => 230],
         ]), $master->revision());
-        $period = \App\Models\PlanningPeriod::whereDate('month', '2038-12-01')->firstOrFail();
-        $warehouse = \App\Models\Warehouse::firstOrCreate(['code' => 'UTAMA'], ['name' => 'Utama', 'is_active' => true]);
+        $period = PlanningPeriod::whereDate('month', '2038-12-01')->firstOrFail();
+        $warehouse = Warehouse::firstOrCreate(['code' => 'UTAMA'], ['name' => 'Utama', 'is_active' => true]);
         $a3 = app(A3ReportService::class);
         $report = $a3->report($period, 'IMPORT', $warehouse->id)['report'];
         $line = $report->lines()->firstOrFail();
@@ -61,10 +68,10 @@ if (in_array('--a3-receipts', $argv, true)) {
         }
         $totalUse = array_reduce($row['daily'], fn ($sum, $day) => bcadd($sum, $day['plan_use'], 6), '0.000000');
         $check($totalUse === '230.000000', 'Monthly Plan Use is preserved after opening weekend receipt input.');
-        foreach ([A3ScheduleReceiptImportService::class, \App\Services\A3ActualReceiptImportService::class] as $class) {
+        foreach ([A3ScheduleReceiptImportService::class, A3ActualReceiptImportService::class] as $class) {
             $service = app($class);
             foreach (['2038-12-04', '2038-12-05'] as $date) {
-                $actual = $class === \App\Services\A3ActualReceiptImportService::class;
+                $actual = $class === A3ActualReceiptImportService::class;
                 $file = $workbook(array_keys($class::HEADERS), [
                     ['IMPORT', 'WEEKEND-MAT', 'PCS', $actual ? 11 : 7, ($actual ? 'AR-' : 'SR-').$date, null],
                 ]);
@@ -74,6 +81,14 @@ if (in_array('--a3-receipts', $argv, true)) {
                 $check($batch->fresh()->status === 'committed', 'Weekend receipt imports commit successfully.');
             }
         }
+        $fractionalActualReceipt = app(A3ActualReceiptImportService::class)->preview(
+            $workbook(array_keys(A3ActualReceiptImportService::HEADERS), [
+                ['IMPORT', 'WEEKEND-MAT', 'PCS', '1.5', 'AR-FRACTION', null],
+            ]),
+            ['date' => '2038-12-18', 'warehouse_id' => $warehouse->id],
+        );
+        $check($fractionalActualReceipt->status === 'invalid',
+            'Actual Receipt imports reject fractional quantities.');
         $data = $a3->report($period, 'IMPORT', $warehouse->id);
         $row = $data['rows']->first();
         $check($row['totals']['actual_stock'] === '135.000000', 'Imported weekend Actual Receipt contributes to On Hand.');
@@ -96,7 +111,7 @@ if (in_array('--a3-receipts', $argv, true)) {
         $previousTestNow = CarbonImmutable::getTestNow();
         try {
             CarbonImmutable::setTestNow('2038-12-18 12:00:00');
-            $dashboard = app(\App\Services\A3DashboardService::class)->rows($data['rows'])->first();
+            $dashboard = app(A3DashboardService::class)->rows($data['rows'])->first();
             $check($dashboard['on_hand'] === '130.000000',
                 'Dashboard On Hand includes Actual Receipt recorded on Saturday.');
             $sunday = collect($dashboard['projection'])->firstWhere('date', '2038-12-19');
@@ -106,19 +121,19 @@ if (in_array('--a3-receipts', $argv, true)) {
             CarbonImmutable::setTestNow($previousTestNow);
         }
 
-        $holiday = \App\Models\A3Holiday::create(['date' => '2038-12-21', 'name' => 'Test holiday', 'created_by' => $user->id]);
+        $holiday = A3Holiday::create(['date' => '2038-12-21', 'name' => 'Test holiday', 'created_by' => $user->id]);
         foreach (['schedule_receipt', 'actual_receipt'] as $type) {
             $reject(fn () => $a3->saveDailyValue($report->fresh(), $payload($type, '2038-12-21', '1')),
                 'Additional A3 holidays retain their existing receipt restriction.');
             $reject(fn () => $a3->saveDailyValue($report->fresh(), $payload($type, '2039-01-01', '1')),
                 'Receipt input still rejects dates outside the report month.');
         }
-        foreach ([A3ScheduleReceiptImportService::class, \App\Services\A3ActualReceiptImportService::class] as $class) {
+        foreach ([A3ScheduleReceiptImportService::class, A3ActualReceiptImportService::class] as $class) {
             $file = $workbook(array_keys($class::HEADERS), [['IMPORT', 'WEEKEND-MAT', 'PCS', 1, 'HOLIDAY-TEST', null]]);
             $reject(fn () => app($class)->preview($file, ['date' => '2038-12-21', 'warehouse_id' => $warehouse->id]),
                 'Receipt imports still reject explicitly configured A3 holidays.');
         }
-        $projection = app(\App\Services\A3DashboardService::class)->project(['20'], '0', [
+        $projection = app(A3DashboardService::class)->project(['20'], '0', [
             ['date' => '2038-12-25', 'working' => false, 'plan' => '0'],
             ['date' => '2038-12-26', 'working' => false, 'plan' => '0'],
             ['date' => '2038-12-27', 'working' => true, 'plan' => '10'],
@@ -178,8 +193,13 @@ try {
 
     $file = $workbook($headers, [
         [null, 'CI-UNUSED', 'PCS', 20, 'INV-001', null],
-        ['LOCAL', '000-CI-MAT', 'PCS', '4,5', 'LOCAL-PO', 'Second source'],
+        ['LOCAL', '000-CI-MAT', 'PCS', 4, 'LOCAL-PO', 'Second source'],
     ]);
+    $fractionalSchedule = $service->preview($workbook($headers, [
+        ['LOCAL', '000-CI-MAT', 'PCS', '4,5', 'LOCAL-PO', 'Fractional value'],
+    ]), ['date' => $scheduleDate]);
+    $check($fractionalSchedule->status === 'invalid',
+        'Schedule Receipt imports reject fractional quantities.');
     $before = [A3DailyValue::orderBy('id')->get()->toJson(), A3Report::orderBy('id')->get()->toJson()];
     $response = $upload($file, ['date' => $scheduleDate]);
     $batch = ImportBatch::where('type', A3ScheduleReceiptImportService::TYPE)->latest('id')->firstOrFail();
@@ -196,7 +216,7 @@ try {
     $committed = $http('POST', '/a3-report/import-schedule-receipt/'.$batch->id.'/commit', ['confirmed' => '1']);
     $check($committed->getStatusCode() === 302 && $batch->fresh()->status === 'committed' &&
         $getQty($uniqueKey, $scheduleDate) === '20.000000' &&
-        $getQty($ci->key('000-CI-MAT', 'PCS', 'LOCAL'), $scheduleDate) === '4.500000',
+        $getQty($ci->key('000-CI-MAT', 'PCS', 'LOCAL'), $scheduleDate) === '4.000000',
         'Confirmation replaces multiple material rows for the selected date without mixing SOURCE identities.');
     $check(A3DailyValue::whereHas('line', fn ($query) => $query->where('material_key', $uniqueKey))
         ->whereDate('date', $scheduleDate)->where('type', 'schedule_receipt')->value('notes') === 'Existing schedule',

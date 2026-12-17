@@ -55,7 +55,7 @@ try {
     $file = $workbook($headers, [
         ['IMPORT', '000-CI-MAT', 'PCS', 20],
         ['LOCAL', '000-CI-MAT', 'PCS', 30],
-        ['IMPORT', '000-CI-MAT', 'KG', '4,5'],
+        ['IMPORT', '000-CI-MAT', 'KG', 4],
         ['IMPORT', '000123', 'PCS', 9],
     ]);
     $uploadOut = function ($path, $payload, $filename = 'out.xlsx') use ($httpKernel, &$cookies) {
@@ -107,7 +107,7 @@ try {
     $commit = $http('POST', '/a3-report/import-out/'.$batch->id.'/commit', ['confirmed' => '1']);
     $check($commit->getStatusCode() === 302 && $batch->fresh()->status === 'committed' &&
         $quantityOut($ciKey, $date) === '20.000000' && $quantityOut($localKey, $date) === '30.000000' &&
-        $quantityOut($kgCiKey, $date) === '4.500000' && $quantityOut($numericKey, $date) === '9.000000',
+        $quantityOut($kgCiKey, $date) === '4.000000' && $quantityOut($numericKey, $date) === '9.000000',
         'Confirmation atomically replaces daily totals for multiple materials without mixing SOURCE or UNIT.');
     $check($quantityOut($ciKey, $otherDate) === '2.000000' && $quantityOut($untouchedKey, $date) === '6.000000' &&
         $lines[$ciKey]->dailyValues()->whereDate('date', $date)->where('type', 'actual_receipt')->value('quantity') === '10.000000',
@@ -129,6 +129,7 @@ try {
         [['IMPORT', 'NO-MATERIAL', 'PCS', 1]],
         [['IMPORT', '000-CI-MAT', 'WRONG', 1]],
         [['IMPORT', '000-CI-MAT', 'PCS', -1]],
+        [['IMPORT', '000-CI-MAT', 'KG', '4,5']],
         [['IMPORT', '000-CI-MAT', 'PCS', null]],
         [['IMPORT', '000-CI-MAT', 'PCS', 1], ['IMPORT', '000-CI-MAT', 'PCS', 2]],
         [['IMPORT', '000-CI-MAT', 'PCS', 999], ['LOCAL', '000-CI-MAT', 'PCS', 1]],
@@ -253,6 +254,20 @@ try {
         $futureLine->warehouseStocks()->where('warehouse_id', $destination->id)->value('beginning_stock') === '15.000000',
         'Transfer import rolls the source and destination warehouse balances into the next month.',
     );
+    $fractionalTransfer = $importsOut->preview(
+        $workbook(array_keys(A3OutImportService::TRANSFER_HEADERS), [
+            ['IMPORT', '000-CI-MAT', 'PCS', '1.5'],
+        ]),
+        [
+            'date' => $date,
+            'source' => 'IMPORT',
+            'warehouse_id' => $sourceWarehouseId,
+            'transaction_type' => 'transfer',
+            'to_warehouse_id' => $destination->id,
+        ],
+    );
+    $check($fractionalTransfer->status === 'invalid',
+        'Transfer imports reject fractional quantities.');
 
     auth()->guard('web')->setUser($viewer);
     $check($http('GET', '/a3-report/import-out')->getStatusCode() === 403 &&

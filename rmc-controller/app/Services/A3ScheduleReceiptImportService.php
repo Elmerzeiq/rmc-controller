@@ -54,8 +54,8 @@ class A3ScheduleReceiptImportService
             $value = (float) $decimal === $value ? $decimal : null;
         }
         $value = is_scalar($value) ? str_replace(',', '.', trim((string) $value)) : '';
-        if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
-            $errors[] = 'QTY SCHEDULE RECEIPT wajib berupa angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
+        if (! preg_match('/^\d{1,14}(?:\.0{1,6})?$/D', $value)) {
+            $errors[] = 'QTY SCHEDULE RECEIPT wajib berupa bilangan bulat tidak negatif, maksimal 14 digit, tanpa pemisah ribuan.';
 
             return null;
         }

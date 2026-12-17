@@ -6,10 +6,10 @@ use App\Models\A3DailyValue;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
-use App\Models\Warehouse;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -89,8 +89,8 @@ class A3OutImportService
             $value = (float) $decimal === $value ? $decimal : null;
         }
         $value = is_scalar($value) ? str_replace(',', '.', trim((string) $value)) : '';
-        if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
-            $errors[] = $header.' wajib berupa angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
+        if (! preg_match('/^\d{1,14}(?:\.0{1,6})?$/D', $value)) {
+            $errors[] = $header.' wajib berupa bilangan bulat tidak negatif, maksimal 14 digit, tanpa pemisah ribuan.';
 
             return null;
         }
@@ -295,8 +295,7 @@ class A3OutImportService
         ?string $date = null,
         ?string $quantity = null,
         ?array $addedTransfer = null,
-    ): array
-    {
+    ): array {
         $days = [];
         foreach ($line->dailyValues as $value) {
             if ((int) $value->warehouse_id !== $warehouseId ||
@@ -360,8 +359,7 @@ class A3OutImportService
         string $date,
         string $transactionType = 'actual_out',
         ?int $toWarehouseId = null,
-    ): array
-    {
+    ): array {
         $warehouseId = (int) $context['warehouse']->id;
         $keys = array_column($entries, 'material_key');
         $future = $keys ? A3ReportLine::whereIn('material_key', $keys)
