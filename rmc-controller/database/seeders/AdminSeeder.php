@@ -15,8 +15,8 @@ class AdminSeeder extends Seeder
     // Initial credentials are configured here, not in .env.
     public const INITIAL_ADMIN = [
         'name' => 'Administrator',
-        'email' => 'admin@rmc.local',
-        'password' => 'RmcA7!bb1c776caec5b40fd257d35c',
+        'email' => 'anasmarzaq40@gmail.com',
+        'password' => 'Sanoh!nd0Nesia',
     ];
 
     protected function credentials(): array
