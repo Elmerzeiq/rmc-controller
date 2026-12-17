@@ -72,33 +72,21 @@ Buka http://127.0.0.1:8000. Jalankan MySQL dari Laragon terlebih dahulu. `npm ru
 
 Untuk Laragon/Apache, DocumentRoot harus menunjuk **folder aplikasi ini/public**. Jangan menjadikan workspace induk, folder aplikasi, atau storage sebagai document root.
 
-ZIP baru yang dibuat dengan `php scripts/package.php` menjalankan build Vite terlebih dahulu dan menyertakan `public/build`, sehingga pemasangan Composer bisa dilewati bila versi PHP dan semua ekstensi cocok. `composer install` tetap tersedia untuk memulihkan dependency dari lockfile. ZIP tidak berisi .env, password, APP_KEY, database, session, hasil upload pengguna, ataupun log.
+ZIP baru yang dibuat dengan `php scripts/package.php` menjalankan build Vite terlebih dahulu dan menyertakan `public/build`, sehingga pemasangan Composer bisa dilewati bila versi PHP dan semua ekstensi cocok. `composer install` tetap tersedia untuk memulihkan dependency dari lockfile. ZIP tidak berisi .env, APP_KEY, database, session, hasil upload pengguna, ataupun log. Kredensial bootstrap berada dalam AdminSeeder yang ikut pada source; sesuaikan sebelum deployment.
 
 ## Akun awal dan seeder
 
-Seeder membuat role **Admin**, **Warehouse**, **Viewer**, permission modul, dan unit dasar. AdminSeeder membuat **satu akun Admin awal** dari konfigurasi `.env`; tidak memerlukan `php artisan rmc:admin`.
+Seeder membuat role **Admin**, **Warehouse**, **Viewer**, permission modul, dan satu akun Admin awal. Nama, email, dan password awal diatur langsung pada konstanta `INITIAL_ADMIN` di `database/seeders/AdminSeeder.php`, bukan di `.env`.
 
-Sebelum pemasangan database baru, isi konfigurasi berikut pada `.env` server:
-
-```dotenv
-RMC_ADMIN_NAME=Administrator
-RMC_ADMIN_EMAIL=admin@rmc.local
-RMC_ADMIN_PASSWORD="<password-pribadi-Anda>"
-```
-
-Ganti placeholder password dengan password pilihan sendiri, minimal 12 karakter dengan huruf besar, huruf kecil, dan angka. Lalu jalankan dari direktori yang berisi `artisan`:
+Sesuaikan kredensial di seeder sebelum instalasi. Password minimal 12 karakter dengan huruf besar, huruf kecil, dan angka. Jalankan dari direktori yang berisi artisan:
 
 ```powershell
 php artisan migrate --seed --force
 ```
 
-Jika migration sudah dijalankan, cukup `php artisan db:seed --force`. Login memakai `RMC_ADMIN_EMAIL` dan `RMC_ADMIN_PASSWORD` yang diatur sebelum seed pertama. Pada server dengan konfigurasi cache, perbarui konfigurasi cache sesuai proses deployment setelah mengubah environment.
+Jika migration sudah dijalankan, cukup `php artisan db:seed --force`. Login menggunakan email dan password pada AdminSeeder. Password tersimpan sebagai hash dan tidak ditampilkan oleh seeder.
 
-Seeder hanya menyiapkan Admin pertama. Seed ulang tidak menambah Admin lain, mengganti password, mengaktifkan kembali akun nonaktif, atau menghapus pengguna lain, walaupun konfigurasi admin awal berubah. Jika belum ada Admin dan konfigurasi tidak valid, proses seed gagal dengan pesan konfigurasi yang harus diperbaiki. Email akun non-admin yang sudah ada tidak dipromosikan otomatis.
-
-Jika database operasional diimpor dari instalasi lama, akun dan password dalam database tersebut tetap dipakai. Kredensial bootstrap di `.env` hanya berlaku ketika Admin pertama dibuat, bukan untuk reset akun lama. Sesudah login, kelola akun dan password melalui menu **Pengguna**. Perintah `rmc:admin` tetap tersedia sebagai alat pemulihan opsional.
-
-Password awal untuk database baru disiapkan pada `RMC_ADMIN_PASSWORD` di `.env` lokal jika sebelumnya kosong. Salin konfigurasi admin ini secara pribadi ke environment server bila ingin memakainya pada instalasi baru. Password tidak dimasukkan ke source, `.env.example`, atau ZIP. Helper `php scripts/configure-local.php` hanya untuk development lokal.
+Seed ulang tidak menambah Admin lain, mengganti password, mengaktifkan akun nonaktif, atau menghapus pengguna lain. Email akun non-admin yang sudah ada tidak dipromosikan otomatis. Akun instalasi lama tetap menggunakan kredensial database; perubahan seeder bukan reset password. Kelola akun melalui menu **Pengguna**. Perintah `rmc:admin` tetap tersedia untuk pemulihan opsional. Helper `php scripts/configure-local.php` hanya untuk development lokal dan tidak membuat kredensial admin di environment.
 
 Pemeriksaan terisolasi: `php scripts/check-admin-seeder.php` (SQLite di memori, termasuk seed pertama, seed ulang, validasi, login, dan pemeliharaan akun yang sudah ada).
 

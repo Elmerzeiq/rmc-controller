@@ -14,13 +14,20 @@ use Illuminate\Support\Facades\Hash;
 require dirname(__DIR__).'/vendor/autoload.php';
 $app = require dirname(__DIR__).'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-$password = 'Seed'.bin2hex(random_bytes(12)).'7!';
-$initial = ['name' => 'Initial Administrator', 'email' => 'initial-admin@example.invalid', 'password' => $password];
+$initial = AdminSeeder::INITIAL_ADMIN;
+$password = $initial['password'];
 config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:',
     'database.connections.sqlite.url' => null, 'session.driver' => 'array', 'cache.default' => 'array', 'logging.default' => 'null',
-    'hashing.bcrypt.rounds' => 4, 'rmc.admin_name' => $initial['name'], 'rmc.admin_email' => $initial['email'], 'rmc.admin_password' => $password]);
+    'hashing.bcrypt.rounds' => 4]);
 DB::purge('sqlite');
 $app->instance('env', 'testing');
+$app->instance(\App\Services\PlanningLockService::class, new class extends \App\Services\PlanningLockService
+{
+    public function masters(callable $callback): mixed
+    {
+        return $callback();
+    }
+});
 $checks = 0;
 $check = function (bool $condition, string $message) use (&$checks) {
     if (! $condition) {
@@ -34,7 +41,7 @@ try {
     $output = Artisan::output();
     $admin = User::with('roles')->sole();
     $check($admin->email === $initial['email'] && $admin->name === $initial['name'] && $admin->is_active && $admin->hasRole('Admin'),
-        'Exactly one active initial admin is created from environment configuration.');
+        'Exactly one active initial admin is created from AdminSeeder credentials without environment configuration.');
     $check($admin->password !== $password && Hash::check($password, $admin->password), 'Initial password is stored as a valid hash.');
     $check($admin->hasPermission('dashboard.view') && $admin->hasPermission('import.manage'), 'Initial admin has application permissions.');
     $check(! str_contains($output, $password), 'Seeding never prints the password.');
@@ -74,7 +81,15 @@ try {
         try {
             $admin->roles()->detach();
             $candidate = [...$initial, ...$invalid];
-            config(['rmc.admin_name' => $candidate['name'], 'rmc.admin_email' => $candidate['email'], 'rmc.admin_password' => $candidate['password']]);
+            $app->instance(AdminSeeder::class, new class($candidate) extends AdminSeeder
+            {
+                public function __construct(private array $candidate) {}
+
+                protected function credentials(): array
+                {
+                    return $this->candidate;
+                }
+            });
             $before = User::orderBy('id')->get()->map->getAttributes()->all();
             $rejected = false;
             try {
@@ -89,6 +104,7 @@ try {
         } finally {
             DB::rollBack();
             config(['rmc' => $configBefore]);
+            $app->forgetInstance(AdminSeeder::class);
         }
     }
     $check($admin->fresh()->hasRole('Admin') && Hash::check($replacement, $admin->fresh()->password), 'Validation checks leave the existing admin credentials unchanged.');

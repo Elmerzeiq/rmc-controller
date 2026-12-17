@@ -20,7 +20,6 @@ $values = [
     'CACHE_STORE' => 'file',
     'QUEUE_CONNECTION' => 'sync',
     'PHP_CLI_SERVER_WORKERS' => '1',
-    'RMC_ADMIN_EMAIL' => 'admin@rmc.local',
 ];
 foreach (
     ['DB_HOST' => '127.0.0.1', 'DB_PORT' => '3306', 'DB_USERNAME' => 'root', 'DB_PASSWORD' => ''] as $key => $value
@@ -28,9 +27,6 @@ foreach (
     if (! preg_match('/^'.preg_quote($key, '/').'=/m', $text)) {
         $values[$key] = $value;
     }
-}
-if (! preg_match('/^RMC_ADMIN_PASSWORD=.+$/m', $text)) {
-    $values['RMC_ADMIN_PASSWORD'] = bin2hex(random_bytes(16)).'aA';
 }
 foreach ($values as $key => $value) {
     $line = $key.'='.$value;
@@ -41,4 +37,4 @@ foreach ($values as $key => $value) {
     }
 }
 file_put_contents($path, $text."\n");
-echo "Konfigurasi lokal tersimpan. Kredensial admin hanya berada di .env.\n";
+echo "Konfigurasi lokal tersimpan. Kredensial admin awal diatur di AdminSeeder.\n";
