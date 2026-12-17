@@ -81,14 +81,24 @@ if (in_array('--a3-receipts', $argv, true)) {
                 $check($batch->fresh()->status === 'committed', 'Weekend receipt imports commit successfully.');
             }
         }
+        $fractionalScheduleReceipt = app(A3ScheduleReceiptImportService::class)->preview(
+            $workbook(array_keys(A3ScheduleReceiptImportService::HEADERS), [
+                ['IMPORT', 'WEEKEND-MAT', 'PCS', '1.5', 'SR-FRACTION', null],
+            ]),
+            ['date' => '2038-12-17', 'warehouse_id' => $warehouse->id],
+        );
+        $check($fractionalScheduleReceipt->status === 'preview' &&
+            $fractionalScheduleReceipt->rows()->firstOrFail()->normalized_values['quantity'] === '2.000000',
+            'Schedule Receipt import rounds fractional quantities to the nearest integer.');
         $fractionalActualReceipt = app(A3ActualReceiptImportService::class)->preview(
             $workbook(array_keys(A3ActualReceiptImportService::HEADERS), [
                 ['IMPORT', 'WEEKEND-MAT', 'PCS', '1.5', 'AR-FRACTION', null],
             ]),
-            ['date' => '2038-12-18', 'warehouse_id' => $warehouse->id],
+            ['date' => '2038-12-17', 'warehouse_id' => $warehouse->id],
         );
-        $check($fractionalActualReceipt->status === 'invalid',
-            'Actual Receipt imports reject fractional quantities.');
+        $check($fractionalActualReceipt->status === 'preview' &&
+            $fractionalActualReceipt->rows()->firstOrFail()->normalized_values['quantity'] === '2.000000',
+            'Actual Receipt import rounds fractional quantities to the nearest integer.');
         $data = $a3->report($period, 'IMPORT', $warehouse->id);
         $row = $data['rows']->first();
         $check($row['totals']['actual_stock'] === '135.000000', 'Imported weekend Actual Receipt contributes to On Hand.');
@@ -198,8 +208,9 @@ try {
     $fractionalSchedule = $service->preview($workbook($headers, [
         ['LOCAL', '000-CI-MAT', 'PCS', '4,5', 'LOCAL-PO', 'Fractional value'],
     ]), ['date' => $scheduleDate]);
-    $check($fractionalSchedule->status === 'invalid',
-        'Schedule Receipt imports reject fractional quantities.');
+    $check($fractionalSchedule->status === 'preview' &&
+        $fractionalSchedule->rows()->firstOrFail()->normalized_values['quantity'] === '5.000000',
+        'Schedule Receipt accepts decimal Excel values and rounds them before previewing.');
     $before = [A3DailyValue::orderBy('id')->get()->toJson(), A3Report::orderBy('id')->get()->toJson()];
     $response = $upload($file, ['date' => $scheduleDate]);
     $batch = ImportBatch::where('type', A3ScheduleReceiptImportService::TYPE)->latest('id')->firstOrFail();

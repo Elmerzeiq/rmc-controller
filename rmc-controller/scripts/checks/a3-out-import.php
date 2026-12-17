@@ -129,7 +129,6 @@ try {
         [['IMPORT', 'NO-MATERIAL', 'PCS', 1]],
         [['IMPORT', '000-CI-MAT', 'WRONG', 1]],
         [['IMPORT', '000-CI-MAT', 'PCS', -1]],
-        [['IMPORT', '000-CI-MAT', 'KG', '4,5']],
         [['IMPORT', '000-CI-MAT', 'PCS', null]],
         [['IMPORT', '000-CI-MAT', 'PCS', 1], ['IMPORT', '000-CI-MAT', 'PCS', 2]],
         [['IMPORT', '000-CI-MAT', 'PCS', 999], ['LOCAL', '000-CI-MAT', 'PCS', 1]],
@@ -139,6 +138,13 @@ try {
         $reject(fn () => $importsOut->commit($bad), 'An invalid batch cannot save a valid subset.');
         $check($operational() === $saved, 'Rejected import leaves every operational value unchanged.');
     }
+    $fractionalOut = $importsOut->preview($workbook($headers, [
+        ['IMPORT', '000-CI-MAT', 'KG', '4,5'],
+    ]), ['date' => $date, 'source' => null]);
+    $check($fractionalOut->status === 'preview' &&
+        $fractionalOut->rows()->firstOrFail()->normalized_values['quantity'] === '5.000000' &&
+        $operational() === $saved,
+        'Actual Out import rounds fractional quantities without writing during preview.');
     $mixedSource = $importsOut->preview($file, ['date' => $date, 'source' => 'IMPORT']);
     $check($mixedSource->status === 'invalid', 'A source-specific import rejects rows from the other SOURCE.');
     $batchCount = ImportBatch::count();
@@ -266,8 +272,9 @@ try {
             'to_warehouse_id' => $destination->id,
         ],
     );
-    $check($fractionalTransfer->status === 'invalid',
-        'Transfer imports reject fractional quantities.');
+    $check($fractionalTransfer->status === 'preview' &&
+        $fractionalTransfer->rows()->firstOrFail()->normalized_values['quantity'] === '2.000000',
+        'Transfer import rounds fractional quantities to the nearest integer.');
 
     auth()->guard('web')->setUser($viewer);
     $check($http('GET', '/a3-report/import-out')->getStatusCode() === 403 &&

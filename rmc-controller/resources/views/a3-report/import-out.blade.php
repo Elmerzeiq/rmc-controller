@@ -52,7 +52,7 @@
                             :value="old('to_warehouse_id', $toWarehouseId)" :required="$formTransactionType === 'transfer'" />
                     </div>
                     <div class="col-md-8">
-                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required />
+                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Nilai desimal hingga 6 angka di belakang koma pada QTY KELUAR atau QTY TRANSFER dibulatkan ke bilangan terdekat saat import." />
                         <p
                             class="form-text"
                             data-a3-out-file-help

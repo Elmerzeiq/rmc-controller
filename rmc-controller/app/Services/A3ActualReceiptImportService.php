@@ -54,13 +54,20 @@ class A3ActualReceiptImportService
             $value = (float) $decimal === $value ? $decimal : null;
         }
         $value = is_scalar($value) ? str_replace(',', '.', trim((string) $value)) : '';
-        if (! preg_match('/^\d{1,14}(?:\.0{1,6})?$/D', $value)) {
-            $errors[] = 'QTY ACTUAL RECEIPT wajib berupa bilangan bulat tidak negatif, maksimal 14 digit, tanpa pemisah ribuan.';
+        if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
+            $errors[] = 'QTY ACTUAL RECEIPT harus angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
 
             return null;
         }
 
-        return bcadd($value, '0', 6);
+        $integer = ImportCalculationFormula::roundToInteger($value);
+        if (strlen(ltrim($integer, '0')) > 14) {
+            $errors[] = 'QTY ACTUAL RECEIPT setelah pembulatan maksimal 14 digit.';
+
+            return null;
+        }
+
+        return bcadd($integer, '0', 6);
     }
 
     public function preview(UploadedFile|string $file, array $data, ?string $filename = null): ImportBatch

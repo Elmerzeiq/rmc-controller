@@ -171,8 +171,9 @@ try {
     $fractionalBeginning = $stockImports->preview('beginning', $workbook($headers('beginning'), [
         ['IMPORT', '000-CI-MAT', 'PCS', '100,5'],
     ]), $base);
-    $check($fractionalBeginning->status === 'invalid',
-        'Beginning imports reject fractional quantities.');
+    $check($fractionalBeginning->status === 'preview' &&
+        $fractionalBeginning->rows()->firstOrFail()->normalized_values['value'] === '101.000000',
+        'Beginning import rounds fractional quantities to the nearest integer.');
     $before = $snapshot();
     $stockImports->commit('beginning', $batch->fresh());
     $check($snapshot() === $before, 'Repeated commit is idempotent.');
@@ -195,6 +196,12 @@ try {
     $response = $http('POST', $path.'minimum/'.$minimum->id.'/commit', ['confirmed' => 1]);
     $check($response->getStatusCode() === 302 && $pcs->fresh()->minimum_stock === '50.000000' &&
         $lines[$kgCiKey]->fresh()->minimum_stock === '0.000000' && $lines[$localKey]->fresh()->minimum_stock === '40.000000', 'MIN confirmation updates values per material, UNIT and SOURCE.');
+    $fractionalMinimum = $stockImports->preview('minimum', $workbook($headers('minimum'), [
+        ['IMPORT', '000-CI-MAT', 'PCS', '50.5'],
+    ]), ['period' => $ciDec->id, 'source' => 'IMPORT']);
+    $check($fractionalMinimum->status === 'preview' &&
+        $fractionalMinimum->rows()->firstOrFail()->normalized_values['value'] === '51.000000',
+        'MIN import rounds fractional quantities to the nearest integer.');
     $check($stock($ciKey)->beginning_stock === '100.000000' && $pcs->fresh()->address === '7.5' &&
         $pcs->fresh()->maximum_stock === '500.000000', 'MIN import preserves Beginning, overuse percentage and MAX.');
     $main = $http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => '', 'warehouse' => $primary->id]);
@@ -249,7 +256,6 @@ try {
     $check($nextLine->fresh()->minimum_stock === null, 'Changing MIN does not rewrite existing later-month settings.');
     foreach ([
         [['IMPORT', '000-CI-MAT', 'PCS', -1]],
-        [['IMPORT', '000-CI-MAT', 'PCS', '1.5']],
         [['IMPORT', '000-CI-MAT', 'PCS', '1.2345678']],
         [['IMPORT', '000-CI-MAT', 'PCS', '1.000,50']],
         [['IMPORT', '000-CI-MAT', 'PCS', '100000000000000']],

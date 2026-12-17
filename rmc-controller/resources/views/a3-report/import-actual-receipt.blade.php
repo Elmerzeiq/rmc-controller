@@ -26,7 +26,7 @@
                         @endif
                     </div>
                     <div class="col-md-6">
-                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header wajib: PART NO ERP, UNIT, QTY ACTUAL RECEIPT, NO INVOICE. SOURCE dan KETERANGAN opsional." />
+                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header wajib: PART NO ERP, UNIT, QTY ACTUAL RECEIPT, NO INVOICE. SOURCE dan KETERANGAN opsional. Nilai desimal hingga 6 angka di belakang koma dibulatkan ke bilangan terdekat saat import." />
                     </div>
                 </div>
                 <p class="form-text mb-0">SOURCE dideteksi dari PART NO ERP dan UNIT; isi SOURCE jika terdapat lebih dari satu kecocokan. Import hanya membuat Actual Receipt baru. Material, tanggal, dan gudang yang sudah memiliki Actual Receipt ditolak. NO INVOICE dan material yang sudah tercatat juga ditolak. Gabungkan total harian setiap material menjadi satu baris.</p>

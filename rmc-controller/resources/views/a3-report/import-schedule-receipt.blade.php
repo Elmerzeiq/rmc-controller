@@ -26,7 +26,7 @@
                         @endif
                     </div>
                     <div class="col-md-6">
-                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header wajib: PART NO ERP, UNIT, QTY SCHEDULE RECEIPT, NO INVOICE. SOURCE dan KETERANGAN opsional." />
+                        <x-form.input name="file" label="File Excel" type="file" accept=".xlsx,.xls" required help="Header wajib: PART NO ERP, UNIT, QTY SCHEDULE RECEIPT, NO INVOICE. SOURCE dan KETERANGAN opsional. Nilai desimal hingga 6 angka di belakang koma dibulatkan ke bilangan terdekat saat import." />
                     </div>
                 </div>
                 <p class="form-text mb-0">SOURCE dideteksi otomatis dari PART NO ERP dan UNIT jika hanya ada satu yang cocok di BOM aktif. Jika kombinasinya ada di lebih dari satu SOURCE, isi kolom SOURCE pada baris tersebut. NO INVOICE wajib dan menjadi identitas jadwal bersama material: jika invoice/material yang sama diimpor ulang dengan tanggal atau qty baru, jadwal lama dipindahkan/diperbarui, termasuk lintas bulan. Tanggal tujuan yang sudah berisi invoice lain untuk material yang sama ditolak agar tidak menimpa jadwal lain.</p>

@@ -123,13 +123,20 @@ class A3StockSettingsImportService
             $value = (float) $decimal === $value ? $decimal : null;
         }
         $value = is_string($value) || is_int($value) ? str_replace(',', '.', trim((string) $value)) : '';
-        if (! preg_match('/^\d{1,14}(?:\.0{1,6})?$/D', $value)) {
-            $errors[] = 'Gunakan bilangan bulat tidak negatif, maksimal 14 digit, tanpa pemisah ribuan.';
+        if (! preg_match('/^\d{1,14}(?:\.\d{1,6})?$/D', $value)) {
+            $errors[] = 'Gunakan angka tidak negatif, maksimal 14 digit dan 6 desimal, tanpa pemisah ribuan.';
 
             return null;
         }
 
-        return bcadd($value, '0', 6);
+        $integer = ImportCalculationFormula::roundToInteger($value);
+        if (strlen(ltrim($integer, '0')) > 14) {
+            $errors[] = 'Nilai setelah pembulatan maksimal 14 digit.';
+
+            return null;
+        }
+
+        return bcadd($integer, '0', 6);
     }
 
     private function before(array $context, string $kind, string $key): ?string

@@ -22,6 +22,11 @@ class ImportCalculationFormula
             return self::format(null);
         }
 
+        return self::format(self::roundToInteger($value));
+    }
+
+    public static function roundToInteger(string $value): string
+    {
         [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
         if (($fraction[0] ?? '0') >= '5') {
             $whole = str_starts_with($whole, '-') ? bcsub($whole, '1', 0) : bcadd($whole, '1', 0);
@@ -30,7 +35,7 @@ class ImportCalculationFormula
             $whole = '0';
         }
 
-        return self::format($whole);
+        return $whole;
     }
 
     public static function formatTwoDecimals(?string $value): string
