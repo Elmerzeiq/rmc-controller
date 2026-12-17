@@ -7,7 +7,6 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\AuditLogService;
-use App\Services\UserPasswordService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -93,13 +92,7 @@ class UserController extends Controller
                 unset($attributes['password']);
             }
             $user ??= new User;
-            if ($before && ! empty($attributes['password'])) {
-                unset($attributes['password']);
-                $user->fill($attributes)->save();
-                app(UserPasswordService::class)->reset($user, $data['password']);
-            } else {
-                $user->fill($attributes)->save();
-            }
+            $user->fill($attributes)->save();
             $user->roles()->sync($data['roles']);
             $user->unsetRelation('roles');
             app(AuditLogService::class)->record(

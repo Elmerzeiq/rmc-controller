@@ -4,7 +4,7 @@
     <x-page-header
         :title="'Edit · ' . $user->name"
         section="Administrasi"
-        subtitle="Perbarui akun, password, status, atau role."
+        subtitle="Perbarui akun, status, atau role."
     />
     <form method="POST" action="{{ route('users.update', $user) }}">
         @csrf
@@ -14,25 +14,7 @@
                 <x-card title="Informasi akun">
                     <x-form.input name="name" label="Nama" :value="$user->name" required maxlength="255" />
                     <x-form.input name="email" type="email" label="Email" :value="$user->email" required maxlength="255" />
-                    <div class="row">
-                        <div class="col-md-6">
-                            <x-form.input
-                                name="password"
-                                label="Password"
-                                type="password"
-                                autocomplete="new-password"
-                                help="Kosongkan untuk mempertahankan password."
-                            />
-                        </div>
-                        <div class="col-md-6">
-                            <x-form.input
-                                name="password_confirmation"
-                                label="Ulangi password"
-                                type="password"
-                                autocomplete="new-password"
-                            />
-                        </div>
-                    </div>
+                    <p class="small text-secondary">Perubahan password dilakukan melalui OTP email. <a href="{{ route('users.show', $user) }}">Kirim OTP dari detail pengguna</a>.</p>
                     <x-form.select
                         name="is_active"
                         label="Status akun"

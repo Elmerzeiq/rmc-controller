@@ -2,9 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Role;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
-use App\Models\Role;
 
 class UserRequest extends BaseRequest
 {
@@ -20,7 +20,8 @@ class UserRequest extends BaseRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user?->id)],
-            'password' => [$user ? 'nullable' : 'required', 'confirmed', Password::min(12)->mixedCase()->numbers()],
+            'password' => $user ? ['missing'] : ['required', 'confirmed', Password::min(12)->mixedCase()->numbers()],
+            'password_confirmation' => $user ? ['missing'] : ['required', 'string'],
             'is_active' => ['required', 'boolean'],
             'roles' => ['required', 'array', 'size:1'],
             'roles.*' => ['required', 'integer', 'distinct', 'exists:roles,id'],
@@ -31,11 +32,14 @@ class UserRequest extends BaseRequest
     public function messages(): array
     {
         return [
+            'password.missing' => 'Gunakan OTP email untuk mengubah password.',
+            'password_confirmation.missing' => 'Gunakan OTP email untuk mengubah password.',
             'roles.required' => 'Pilih satu role untuk akun ini.',
             'roles.array' => 'Pilihan role tidak valid.',
             'roles.size' => 'Setiap akun wajib memiliki tepat satu role.',
         ];
     }
+
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {

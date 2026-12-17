@@ -15,7 +15,7 @@ class AdminSeeder extends Seeder
     // Initial credentials are configured here, not in .env.
     public const INITIAL_ADMIN = [
         'name' => 'Administrator',
-        'email' => 'anasmarzaq40@gmail.com',
+        'email' => 'anasmarzaq20@gmail.com',
         'password' => 'Sanoh!nd0Nesia',
     ];
 

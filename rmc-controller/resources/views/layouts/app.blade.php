@@ -163,6 +163,7 @@
                         {{ auth()->user()->roles->pluck('name')->join(', ') }}
                     </div>
                 </div>
+                <a href="{{ route('account.password') }}" class="btn btn-outline-secondary btn-sm">Ganti password</a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
                     <button class="btn btn-light btn-sm" title="Keluar" aria-label="Keluar">

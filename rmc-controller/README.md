@@ -90,6 +90,10 @@ Seed ulang tidak menambah Admin lain, mengganti password, mengaktifkan akun nona
 
 Pemeriksaan terisolasi: `php scripts/check-admin-seeder.php` (SQLite di memori, termasuk seed pertama, seed ulang, validasi, login, dan pemeliharaan akun yang sudah ada).
 
+Halaman detail pengguna menyediakan **Kirim OTP reset password** untuk Admin. Tidak ada perubahan password langsung melalui detail atau edit pengguna; password awal hanya ditetapkan saat membuat akun baru. Pengguna menetapkan password penggantinya setelah verifikasi OTP. Pemulihan password tersedia melalui **Lupa password?** pada halaman login. Pengguna yang sudah login memakai tombol **Ganti password**, tanpa perlu mengisi password saat ini; verifikasi dilakukan dengan OTP email. Kedua alur berjalan dalam tiga tahap: kirim OTP, verifikasi OTP, lalu isi password baru. Kolom password baru hanya muncul setelah kode valid. Bukti verifikasi terikat sesi, berlaku lima menit, dan sekali pakai. Kedua alur mengirim OTP enam digit ke email akun yang tersimpan, bukan email pada seeder. OTP berlaku 10 menit, sekali pakai, maksimal lima percobaan, dan pengiriman ulang menunggu 60 detik. Reset password membatalkan OTP dan sesi database akun tersebut; pengguna diminta login kembali.
+
+Untuk email nyata, isi `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD`, dan `MAIL_FROM_ADDRESS` di environment server sesuai penyedia SMTP. Contoh tersedia di `.env.example`; jangan menggunakan `MAIL_MAILER=log` untuk OTP operasional. Setelah mengubah konfigurasi mail, jalankan `php artisan config:clear` atau bangun ulang config cache mengikuti proses deployment. Akun harus memiliki alamat email aktif yang bisa menerima pesan. Pengujian: `php scripts/check-admin-password-reset.php` memakai SQLite dan transport email array, tanpa mengirim email nyata.
+
 Profil akses bawaan:
 
 - **Admin**: akses seluruh modul, termasuk pengelolaan pengguna dan role.
