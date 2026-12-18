@@ -118,6 +118,18 @@ class WorkspaceNotification extends Notification
             'a3.plan_use.missing_out' => 'Actual Out tidak digunakan',
             default => 'Perubahan A3',
         };
+        if ($kind === 'a3.plan_use.missing_out' && ! empty($data['daily_summary'])) {
+            return array_replace($data, [
+                'cards' => array_map(static fn ($material) => [
+                    'part' => $material['part_no_erp'],
+                    'label' => 'Actual Out',
+                    'value' => $quantity($material['actual_out'], $material['unit']),
+                    'context' => $data['date'],
+                    'metrics' => [['label' => 'Plan Use', 'value' => $quantity($material['plan_use'], $material['unit'])]],
+                ], $data['missing_materials'] ?? []),
+                'changes' => [],
+            ]);
+        }
         if ($kind === 'a3.changed' && ! empty($data['import_summary'])) {
             return array_replace($data, ['cards' => []]);
         }

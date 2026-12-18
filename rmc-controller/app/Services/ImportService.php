@@ -270,6 +270,11 @@ class ImportService
 
     public function commit(ImportBatch $batch): ImportBatch
     {
+        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+    }
+
+    private function commitActivity(ImportBatch $batch): ImportBatch
+    {
         if ($batch->type === 'BOM') {
             return app(BomMasterImportService::class)->commit($batch);
         }

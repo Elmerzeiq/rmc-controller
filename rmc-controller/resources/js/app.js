@@ -481,6 +481,11 @@ if (notificationBell) {
                 if (remaining > 0) button.append(node('span', 'd-block small text-primary mt-2', `+${remaining} perubahan lainnya di Lihat semua notifikasi`));
                 button.append(node('span', 'd-block text-secondary small mt-1', item.time));
                 form.append(token, button);
+                if (item.details_url) {
+                    const detailsLink = node('a', 'd-block small text-primary px-3 pb-2', 'Rincian material per hari');
+                    detailsLink.href = item.details_url;
+                    form.append(detailsLink);
+                }
                 const remove = node('button', 'btn btn-sm btn-outline-danger notification-delete');
                 remove.type = 'button';
                 remove.dataset.notificationDelete = item.delete_url;

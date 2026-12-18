@@ -320,6 +320,11 @@ class A3StockSettingsImportService
 
     public function commit(string $kind, ImportBatch $batch): ImportBatch
     {
+        return AuditLogService::batch(fn () => $this->commitActivity($kind, $batch));
+    }
+
+    private function commitActivity(string $kind, ImportBatch $batch): ImportBatch
+    {
         $this->check($batch, $kind);
 
         return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($kind, $batch) {

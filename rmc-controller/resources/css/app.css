@@ -143,14 +143,15 @@ body {
 }
 .topbar-brand-mark {
     display: grid;
-    flex: 0 0 42px;
+    flex: 0 0 100px;
     height: 42px;
     place-items: center;
-    border-radius: 12px;
-    background: linear-gradient(145deg, #2365b5, var(--rmc-navy));
-    box-shadow: 0 3px 8px rgba(var(--rmc-primary-rgb), 0.24), inset 0 1px 0 #ffffff40;
-    color: #fff;
-    font-size: 1.2rem;
+}
+.topbar-brand-mark img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 .topbar-brand-name,
 .topbar-brand-caption {
@@ -1222,7 +1223,7 @@ fieldset:disabled .upload-zone {
         gap: 7px;
     }
     .topbar-brand-mark {
-        flex-basis: 32px;
+        flex-basis: 72px;
         height: 32px;
         border-radius: 9px;
         font-size: 0.95rem;

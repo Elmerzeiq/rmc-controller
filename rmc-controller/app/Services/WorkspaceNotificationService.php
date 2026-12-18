@@ -307,6 +307,7 @@ class WorkspaceNotificationService
         }
 
         $reports = app(A3ReportService::class);
+        $missingOut = [];
         foreach ($report->lines as $line) {
             if ($materialKeys !== null && ! in_array($line->material_key, $materialKeys, true)) {
                 continue;
@@ -356,14 +357,27 @@ class WorkspaceNotificationService
             }
 
             if (! $checkOveruse && bccomp($planUse, '0', 6) > 0 && bccomp($actualOut, '0', 6) === 0) {
-                $this->sendPlanUseAlert($line, $dateKey, 'a3.plan_use.missing_out', [
-                    'title' => $line->part_no_erp.' belum ada Actual Out',
-                    'message' => 'Plan Use '.$this->number($planUse).' '.($line->unit ?? '').
-                        ' tetapi belum ada Actual Out pada '.$dateKey.'.',
+                $missingOut[] = [
+                    'material_key' => $line->material_key,
+                    'part_no_erp' => $line->part_no_erp,
+                    'unit' => $line->unit,
                     'plan_use' => $planUse,
                     'actual_out' => $actualOut,
-                ]);
+                ];
             }
+        }
+        if (! $checkOveruse && $missingOut) {
+            $this->send([
+                'kind' => 'a3.plan_use.missing_out',
+                'daily_summary' => true,
+                'alert_key' => 'a3.plan_use.missing_out:daily:'.$dateKey,
+                'material_key' => '__daily__',
+                'date' => $dateKey,
+                'month' => $report->month->format('Y-m-d'),
+                'title' => 'Belum ada barang keluar - '.$dateKey,
+                'message' => count($missingOut).' material memiliki Plan Use tetapi belum ada Actual Out pada '.$dateKey.'.',
+                'missing_materials' => $missingOut,
+            ], 'a3.view');
         }
     }
 
@@ -641,10 +655,15 @@ class WorkspaceNotificationService
                     ->whereNotNull('data->dismissed_at')->where('data->dismissal_hash', $hash)->exists()) {
                     continue;
                 }
-                if (isset($data['alert_key']) && $user->notifications()
-                    ->where('type', WorkspaceNotification::DATABASE_TYPE)
-                    ->where('data->alert_key', $data['alert_key'])->exists()) {
-                    continue;
+                if (isset($data['alert_key'])) {
+                    $existing = $user->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
+                        ->where('data->alert_key', $data['alert_key'])->first();
+                    if ($existing) {
+                        if (! empty($data['daily_summary']) && empty($existing->data['dismissed_at']) && $existing->data !== $data) {
+                            $existing->forceFill(['data' => $data])->save();
+                        }
+                        continue;
+                    }
                 }
                 $user->notify(new WorkspaceNotification($data));
             }

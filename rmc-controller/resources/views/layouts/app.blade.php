@@ -140,7 +140,7 @@
                 </button>
 
                 <div class="topbar-brand">
-                    <span class="topbar-brand-mark" aria-hidden="true"><i class="bi bi-box-seam"></i></span>
+                    <span class="topbar-brand-mark"><img src="{{ asset('assets/pt-sanoh.png') }}" alt="Logo PT Sanoh" width="1720" height="619" /></span>
                     <div class="topbar-brand-copy">
                         <span class="topbar-brand-name">{{ config('app.name') }}</span>
                         <span class="topbar-brand-caption">Web Purchasing Inventory System</span>

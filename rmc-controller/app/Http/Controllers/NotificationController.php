@@ -68,7 +68,8 @@ class NotificationController extends Controller
             'unread_count' => $this->notifications($request)->whereNull('read_at')->count(),
             'items' => $items->map(fn ($notification) => [
                 'title' => $notification->data['title'], 'message' => $notification->data['message'],
-                'cards' => $notification->data['cards'] ?? [],
+                'cards' => ! empty($notification->data['daily_summary']) ? [] : ($notification->data['cards'] ?? []),
+                'details_url' => ! empty($notification->data['daily_summary']) ? route('notifications.index', ['category' => 'a3', 'q' => $notification->data['date']]) : null,
                 'severity' => $notification->data['severity'] ?? 'info',
                 'kind' => $notification->data['kind'], 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at->format('d/m/Y H:i'),
@@ -109,6 +110,12 @@ class NotificationController extends Controller
                 'date_from' => $data['month'],
                 'date_to' => CarbonImmutable::parse($data['month'])->endOfMonth()->format('Y-m-d'),
                 'source' => '',
+            ]);
+        }
+        if ($data['kind'] === 'a3.plan_use.missing_out' && ! empty($data['daily_summary'])) {
+            return redirect()->route('a3-report.index', [
+                'date_from' => $data['month'], 'date_to' => $data['date'], 'source' => '',
+                'filters' => json_encode(['part_no_erp' => array_values(array_unique(array_column($data['missing_materials'], 'part_no_erp')))]),
             ]);
         }
         if (in_array($data['kind'], ['a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {

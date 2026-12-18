@@ -67,9 +67,9 @@
                     </summary>
                     <div class="inbox-detail">
                         @if ($data['message'])<p class="small text-secondary">{{ $data['message'] }}</p>@endif
-                        @if (in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) && count($cards))
+                        @if ((in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) || ! empty($data['daily_summary'])) && count($cards))
                             <details class="notification-so-changes mt-2">
-                                <summary class="small fw-semibold">Rincian perubahan {{ $data['kind'] === 'calculation.changed' ? 'Calculation Material' : 'A3' }} ({{ count($cards) }})</summary>
+                                <summary class="small fw-semibold">{{ ! empty($data['daily_summary']) ? 'Rincian material tanpa barang keluar - '.$data['date'] : 'Rincian perubahan '.($data['kind'] === 'calculation.changed' ? 'Calculation Material' : 'A3') }} ({{ count($cards) }})</summary>
                         @endif
                         @foreach ($cards as $card)
                             <div class="inbox-material">
@@ -80,7 +80,7 @@
                                 @if ($card['context'])<small class="text-secondary">{{ $card['context'] }}</small>@endif
                             </div>
                         @endforeach
-                        @if (in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) && count($cards))
+                        @if ((in_array($data['kind'], ['a3.changed', 'calculation.changed'], true) || ! empty($data['daily_summary'])) && count($cards))
                             </details>
                         @endif
                         @if (! empty($data['import_summary']))

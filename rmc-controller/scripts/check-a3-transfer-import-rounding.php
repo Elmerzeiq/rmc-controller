@@ -154,6 +154,111 @@ try {
     $imports->commit($batch->fresh());
     $check(App\Models\A3WarehouseTransfer::count() === $beforeCount + 1, 'Repeated commit must not duplicate transfers');
     echo 'Mixed 0.4 + 2.5 -> zero skipped, one transfer of 3, repeated commit safe'.PHP_EOL;
+    DB::beginTransaction();
+    App\Models\AuditLog::query()->delete();
+    $audit = app(App\Services\AuditLogService::class);
+    App\Services\AuditLogService::batch(function () use ($audit) {
+        for ($i = 0; $i < 35; $i++) {
+            $audit->record('a3.warehouse.transfer', 'TestTransfer', null, ['quantity' => $i + 1, 'password' => 'hidden']);
+        }
+        $audit->record('a3.transfer_import.commit', 'TestImport', null, ['rows' => 35]);
+    });
+    $first = App\Models\AuditLog::firstOrFail();
+    $check(App\Models\AuditLog::where('after->_audit_activity_id', $first->activity_id)->count() === 36, 'One batch retains all individual audit details');
+    $check(!array_key_exists('password', $first->after), 'Sensitive fields remain excluded');
+    $second = $audit->record('user.update', 'TestUser');
+    $check($second->audit_after === null, 'Null after remains null in displayed audit details');
+    $check(!array_key_exists('_audit_activity_id', $first->audit_after), 'Internal grouping metadata stays hidden from details');
+    $check($first->activity_id !== $second->activity_id, 'Separate actions must not merge');
+    $legacy = App\Models\AuditLog::create(['action' => 'legacy.one', 'entity_type' => 'Old']);
+    App\Models\AuditLog::create(['action' => 'legacy.two', 'entity_type' => 'Old']);
+    $controller = app(App\Http\Controllers\AuditLogController::class);
+    $view = $controller->index(Request::create('/audit-logs'));
+    $logs = $view->getData()['logs'];
+    $check($logs->total() === 4, 'Main list paginates activities, retaining separate legacy entries');
+    $check($logs->firstWhere('activity_id', $first->activity_id)->activity_count === 36, 'Summary counts all details');
+    $filtered = $controller->index(Request::create('/audit-logs', 'GET', ['q' => 'warehouse.transfer']))->getData()['logs'];
+    $check($filtered->total() === 1 && $filtered->first()->activity_count === 36, 'Search matches details and retains full activity count');
+    $details = $controller->index(Request::create('/audit-logs', 'GET', ['details' => $filtered->first()->id]))->getData()['details'];
+    $check($details->total() === 36 && $details->count() === 30, 'Details paginate large activities without truncating total');
+    $check($controller->index(Request::create('/audit-logs', 'GET', ['details' => $legacy->id]))->getData()['details']->total() === 1, 'Legacy details remain isolated');
+    $before = App\Models\AuditLog::count();
+    try {
+        App\Services\AuditLogService::batch(fn () => DB::transaction(function () use ($audit) {
+            $audit->record('failed.import', 'Test');
+            throw new RuntimeException('Expected rollback');
+        }));
+    } catch (RuntimeException $error) {
+        $check($error->getMessage() === 'Expected rollback', 'Expected batch failure');
+    }
+    $check(App\Models\AuditLog::count() === $before, 'Failed transaction leaves no committed audit');
+    $next = $audit->record('next.action', 'Test');
+    $check($next->activity_id !== $first->activity_id, 'Batch state resets after failure');
+    App\Services\AuditLogService::batch(function () use ($audit, $check) {
+        $outer = $audit->record('outer', 'Test');
+        $inner = App\Services\AuditLogService::batch(fn () => $audit->record('inner', 'Test'));
+        $check($outer->activity_id === $inner->activity_id, 'Nested batching preserves one activity');
+    });
+    view()->share('errors', new Illuminate\Support\ViewErrorBag);
+    $html = $view->render();
+    $check(str_contains($html, 'Rincian (36 catatan)'), 'Main view renders grouped details link');
+    $detailHtml = $controller->index(Request::create('/audit-logs', 'GET', ['details' => $first->id]))->render();
+    $check(str_contains($detailHtml, 'Rincian kegiatan (36 catatan)') && str_contains($detailHtml, 'Sebelum / sesudah'), 'Detail view renders full count and before/after');
+    $route = app('router')->getRoutes()->getByName('audit.index');
+    $check(in_array('auth', $route->gatherMiddleware(), true) && in_array('can:audit.view', $route->gatherMiddleware(), true), 'Details protected by authentication and audit permission');
+    DB::rollBack();
+    DB::beginTransaction();
+    $previousClock = CarbonImmutable::getTestNow();
+    try {
+        DB::table('notifications')->delete();
+        PlanningPeriod::firstOrCreate(['month' => '2027-02-01']);
+        $dailyReport = A3Report::create(['month' => '2027-02-01', 'revision' => 0, 'created_by' => $user->id]);
+        $testLines = [];
+        foreach (['MISSING-A', 'MISSING-B', 'HAS-OUT', 'ZERO-PLAN'] as $code) {
+            $testLines[$code] = $dailyReport->lines()->create([
+                'material_key' => hash('sha256', $code), 'part_no_erp' => $code, 'unit' => 'PCS',
+                'snp' => '1', 'plan_production' => 1, 'forecast_usage' => $code === 'ZERO-PLAN' ? '0' : '2000',
+            ]);
+        }
+        $actual = App\Models\A3DailyValue::create([
+            'a3_report_line_id' => $testLines['HAS-OUT']->id, 'warehouse_id' => $from->id,
+            'date' => '2027-02-01', 'type' => 'actual_out', 'quantity' => '1', 'created_by' => $user->id,
+        ]);
+        $notifications = app(App\Services\WorkspaceNotificationService::class);
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-02-02 12:00:00', 'Asia/Jakarta'));
+        $notifications->syncPlanUseAlerts();
+        $dailyQuery = fn () => $user->notifications()->where('data->kind', 'a3.plan_use.missing_out')->where('data->date', '2027-02-01');
+        $check($dailyQuery()->count() === 1, 'Multiple missing materials produce one notification per day per recipient');
+        $dailyNotice = $dailyQuery()->firstOrFail();
+        $check(array_column($dailyNotice->data['missing_materials'], 'part_no_erp') === ['MISSING-A', 'MISSING-B'], 'Daily details exclude materials with Actual Out or no Plan Use');
+        $presented = App\Services\WorkspaceNotification::presentation($dailyNotice->data);
+        $check(count($presented['cards']) === 2 && str_contains($presented['title'], '2027-02-01'), 'Daily presentation contains date and complete material details');
+        $check($user->notifications()->where('data->kind', 'a3.plan_use.missing_out')->where('data->date', '2027-02-02')->count() === 0, 'Current day is not treated as finished');
+        $dailyNotice->markAsRead();
+        $notifications->syncPlanUseAlerts();
+        $check($dailyQuery()->count() === 1 && $dailyNotice->fresh()->read_at !== null, 'Repeated checks preserve one notification and read state');
+        $actual->delete();
+        $notifications->syncPlanUseAlerts();
+        $check($dailyQuery()->count() === 1 && count($dailyNotice->fresh()->data['missing_materials']) === 3 && $dailyNotice->fresh()->read_at !== null, 'Changed material list updates existing summary without resetting read state');
+        $req = Request::create('/notifications', 'GET', ['category' => 'a3']);
+        $req->setUserResolver(fn () => $user);
+        $html = app(App\Http\Controllers\NotificationController::class)->index($req)->render();
+        $check(str_contains($html, 'Rincian material tanpa barang keluar - 2027-02-01') && str_contains($html, 'MISSING-A') && str_contains($html, 'MISSING-B'), 'Notification history renders dated collapsible details');
+        $response = app(App\Http\Controllers\NotificationController::class)->open($req, $dailyNotice->id);
+        $location = $response->headers->get('Location');
+        parse_str(parse_url($location, PHP_URL_QUERY), $query);
+        $check(count(json_decode($query['filters'], true)['part_no_erp']) === 3 && $query['date_to'] === '2027-02-01', 'Open report filters all materials from the daily summary');
+        $notifications->dismissNotifications($dailyQuery());
+        $notifications->syncPlanUseAlerts();
+        $check($dailyQuery()->count() === 1 && !empty($dailyNotice->fresh()->data['dismissed_at']), 'Dismissed daily notification does not reappear');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-02-03 12:00:00', 'Asia/Jakarta'));
+        $notifications->syncPlanUseAlerts();
+        $check($user->notifications()->where('data->kind', 'a3.plan_use.missing_out')->where('data->date', '2027-02-02')->count() === 1, 'Next day receives its own summary despite previous dismissal');
+        echo 'Daily missing-out summaries: grouping, details, repeat checks, read state, dismissal, and separate dates verified.'.PHP_EOL;
+    } finally {
+        CarbonImmutable::setTestNow($previousClock);
+        DB::rollBack();
+    }
     echo $checks.' checks passed; SQLite in-memory only.'.PHP_EOL;
 } catch (Throwable $error) {
     fwrite(STDERR, (string) $error.PHP_EOL);

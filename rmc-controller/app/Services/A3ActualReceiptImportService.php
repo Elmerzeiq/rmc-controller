@@ -279,6 +279,11 @@ class A3ActualReceiptImportService
 
     public function commit(ImportBatch $batch): ImportBatch
     {
+        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+    }
+
+    private function commitActivity(ImportBatch $batch): ImportBatch
+    {
         $this->check($batch);
 
         return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch) {
