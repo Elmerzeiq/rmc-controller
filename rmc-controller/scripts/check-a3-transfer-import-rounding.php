@@ -71,6 +71,17 @@ try {
     if (Artisan::call('migrate', ['--database' => 'sqlite', '--force' => true]) !== 0) {
         throw new RuntimeException('Migration failed');
     }
+    foreach ([
+        'a3_report_lines' => ['snp', 'forecast_usage', 'minimum_stock', 'maximum_stock', 'beginning_stock'],
+        'a3_daily_values' => ['quantity'],
+        'a3_warehouse_stocks' => ['beginning_stock'],
+        'a3_warehouse_transfers' => ['quantity'],
+    ] as $table => $columns) {
+        foreach ($columns as $column) {
+            $check(in_array(\Illuminate\Support\Facades\Schema::getColumnType($table, $column), ['bigint', 'integer'], true),
+                'A3 amount column uses integer storage: '.$table.'.'.$column);
+        }
+    }
     app(RolePermissionSeeder::class)->run();
     $user = User::create(['name' => 'Transfer test', 'email' => 'transfer@example.invalid', 'password' => bin2hex(random_bytes(20)), 'is_active' => true]);
     $user->roles()->attach(Role::where('name', 'Admin')->firstOrFail());

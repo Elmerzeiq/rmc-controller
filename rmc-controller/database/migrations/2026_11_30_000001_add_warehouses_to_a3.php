@@ -43,7 +43,7 @@ return new class extends Migration
                 $table->id();
                 $table->foreignId('a3_report_line_id')->constrained()->cascadeOnDelete();
                 $table->foreignId('warehouse_id')->constrained()->restrictOnDelete();
-                $table->decimal('beginning_stock', 20, 6)->nullable();
+                $table->bigInteger('beginning_stock')->nullable();
                 $table->timestamps();
                 $table->unique(['a3_report_line_id', 'warehouse_id'], 'a3_line_warehouse_unique');
             });
@@ -79,7 +79,7 @@ return new class extends Migration
                 $table->date('date');
                 $table->foreignId('from_warehouse_id')->constrained('warehouses')->restrictOnDelete();
                 $table->foreignId('to_warehouse_id')->constrained('warehouses')->restrictOnDelete();
-                $table->decimal('quantity', 20, 6);
+                $table->bigInteger('quantity');
                 $table->string('reference', 100)->nullable();
                 $table->text('notes')->nullable();
                 $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();

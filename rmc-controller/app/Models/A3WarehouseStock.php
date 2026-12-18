@@ -9,6 +9,12 @@ class A3WarehouseStock extends DomainModel
     protected static function booted(): void
     {
         $guard = function (self $stock) {
+            foreach (['beginning_stock'] as $field) {
+                if ($stock->isDirty($field) && $stock->{$field} !== null) {
+                    $stock->{$field} = \App\Services\ImportCalculationFormula::roundToInteger((string) $stock->{$field});
+                }
+            }
+
             $ids = array_unique(array_filter([$stock->a3_report_line_id, $stock->getOriginal('a3_report_line_id')]));
             foreach ($ids as $id) {
                 $line = A3ReportLine::with('report')->findOrFail($id);

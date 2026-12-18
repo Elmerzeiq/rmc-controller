@@ -120,8 +120,8 @@ try {
     $app->instance(ImportCalculationService::class, $calculation);
     $app->instance(A3ReportService::class, new A3ReportService($calculation, app(AuditLogService::class)));
     DB::table('a3_daily_values')->insert([
-        ['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'type' => 'actual_receipt', 'date' => '2027-01-05', 'quantity' => '5.25'],
-        ['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'type' => 'actual_out', 'date' => '2027-01-05', 'quantity' => '2.5'],
+        ['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'type' => 'actual_receipt', 'date' => '2027-01-05', 'quantity' => '5'],
+        ['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouse->id, 'type' => 'actual_out', 'date' => '2027-01-05', 'quantity' => '3'],
     ]);
     $tempFile = sys_get_temp_dir().'/a3-export-check-'.bin2hex(random_bytes(8)).'.xlsx';
     $export = function (array $params = []) use ($kernel, $user, $warehouse) {
@@ -151,10 +151,10 @@ try {
             $sheet->getHighestDataColumn() === 'P', 'Only selected date columns are exported.');
         $check($sheet->getCell('C6')->getValue() === 'DASHBOARD' && $sheet->getCell('D6')->getValue() === '000-OLD' &&
             $sheet->getCell('D6')->getDataType() === 's', 'Material identity and leading zeros remain text.');
-        $check((float) $sheet->getCell('K6')->getValue() === 40.0 && $sheet->getCell('P14')->getValue() === 42.75 &&
+        $check((float) $sheet->getCell('K6')->getValue() === 40.0 && $sheet->getCell('P14')->getValue() === 42.0 &&
             $sheet->getCell('P14')->getDataType() === 'n' &&
             $sheet->getStyle('P14')->getNumberFormat()->getFormatCode() === '#,##0',
-            'Selected warehouse stock and actual movements retain precision and display as whole numbers.');
+            'Selected warehouse stock and actual movements are stored and exported as whole numbers.');
         $check($sheet->getFreezePane() === 'N6' && in_array('C6:C14', $sheet->getMergeCells(), true), 'Headers and material identity remain readable in Excel.');
         $book->disconnectWorksheets();
         $page = $http(['date_from' => '2027-01-04', 'date_to' => '2027-01-05', 'warehouse' => $warehouse->id]);
@@ -168,7 +168,7 @@ try {
         $book = $load($export($params));
         $sheet = $book->getSheet(0);
         $check($sheet->getHighestDataRow() === 6 && $sheet->getCell('M6')->getValue() === 'Actual Out' &&
-            $sheet->getCell('P6')->getValue() === 2.5 &&
+            $sheet->getCell('P6')->getValue() === 3.0 &&
             $sheet->getStyle('P6')->getNumberFormat()->getFormatCode() === '#,##0',
             'Part No ERP and Control filters are applied to export with whole-number formatting.');
         $book->disconnectWorksheets();

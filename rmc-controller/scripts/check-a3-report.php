@@ -341,7 +341,7 @@ try {
                 $check($stock($january, '2027-01-31') === '80.000000' &&
                     $stock($february, '2027-02-28') === '0.000000',
                     'Valid backdated changes roll forward and an exact zero balance remains allowed.');
-                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_out', '20.000001'),
+                $rejectChange(fn () => $daily($january, '2027-01-04', 'actual_out', '21'),
                     'quantity', '2027-02-01');
             });
         } finally {
@@ -907,9 +907,9 @@ try {
     ]);
     $unchangedFractionalOut = $http('POST', '/a3-report/'.$report->id.'/daily-values',
         $actualOutPayload($legacyOutDate, '1.500000'));
-    $check($unchangedFractionalOut->getStatusCode() === 302 &&
-        $line->dailyValues()->whereDate('date', $legacyOutDate)->where('type', 'actual_out')->value('quantity') === '1.500000',
-        'Existing fractional Actual Out values can be preserved without allowing fractional edits.');
+    $check($unchangedFractionalOut->getStatusCode() === 422 &&
+        $line->dailyValues()->whereDate('date', $legacyOutDate)->where('type', 'actual_out')->value('quantity') === '2.000000',
+        'Service writes round to integers and subsequent fractional manual edits remain rejected.');
     foreach (['schedule_receipt', 'actual_receipt'] as $type) {
         $fractionalDaily = $http('POST', '/a3-report/'.$report->id.'/daily-values',
             [...$actualOutPayload('2027-01-13', '1.5'), 'type' => $type]);

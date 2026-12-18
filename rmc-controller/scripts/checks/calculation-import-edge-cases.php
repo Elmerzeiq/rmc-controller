@@ -149,19 +149,19 @@ try {
         'An actual receipt increases available stock immediately.');
     $ciActualWrite('actual_out', '125.5');
     $actual = $ciRow($ciDec);
-    $check($actual['actual_stock'] === '94.500000' && $actual['actual_stock_level'] === '0.700000' &&
+    $check($actual['actual_stock'] === '94.000000' && $actual['actual_stock_level'] === '0.696296' &&
         $actual['actual_as_of'] === '2038-12-15',
-        'Actual issues reduce the live level to 0.70 using the following calendar month USE.');
+        'Actual issues round 125.5 to 126 and reduce the live level using the following calendar month USE.');
     $check($actual['plan'] === '275' && $actual['stock_end'] === '215.000000' &&
         $actual['stock_level'] === '1.592592' && $ciRow($ciJan)['opening_stock'] === '215.000000',
         'Actual transactions do not subtract demand twice or overwrite projected PO, end stock, level or carry-over.');
     $check($ciRow($ciDec, $kgCiKey)['actual_stock_level'] === null && $ciRow($ciDec, $kgCiKey)['stock_level'] === '0.000000',
         'Actual stock is isolated by ERP and UNIT even when material codes match.');
-    $check($ciActualLine->fresh()->actualStockAt('2038-12-15') === '94.500000' &&
-        $ciActualLine->fresh()->load(['report', 'dailyValues'])->actualStockAt('2038-12-15') === '94.500000',
+    $check($ciActualLine->fresh()->actualStockAt('2038-12-15') === '94.000000' &&
+        $ciActualLine->fresh()->load(['report', 'dailyValues'])->actualStockAt('2038-12-15') === '94.000000',
         'The shared A3 balance agrees for lazy and eagerly loaded transactions.');
     $ciActualWrite('actual_out', '10', $ciFutureDate);
-    $check($ciRow($ciDec)['actual_stock_level'] === '0.700000',
+    $check($ciRow($ciDec)['actual_stock_level'] === '0.696296',
         'Future-dated issues are excluded from the level available today.');
     $ciActualService->report($ciJan);
     $check($ciRow($ciJan)['actual_stock'] === null && $ciRow($ciJan)['actual_stock_level'] === null,
@@ -177,15 +177,15 @@ try {
     $actualPcs = $actualSheet->getCell('I2')->getValue() === 'PCS' ? 2 : 3;
     $check($actualSheet->getCell('O1')->getValue() === 'LEVEL AKTUAL Dec-2038' &&
         $actualSheet->getCell('O'.$actualPcs)->getDataType() === 'n' &&
-        $actualSheet->getCell('O'.$actualPcs)->getValue() == 0.7 &&
+        $actualSheet->getCell('O'.$actualPcs)->getValue() == 0.696296 &&
         $actualSheet->getCell('N'.$actualPcs)->getValue() == 1.592592,
         'Excel exports the actual 0.70 level separately from the unchanged projected level.');
     $actualBook->disconnectWorksheets();
     $check($ciReadState === [A3Report::count(), AuditLog::count(), $ci->revision()],
         'Calculation pages and exports only read A3 balances without creating reports or rewriting inputs.');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2039-01-15 12:00:00', 'Asia/Jakarta'));
-    $check($ciRow($ciDec)['actual_stock'] === '84.500000' && $ciRow($ciDec)['actual_as_of'] === '2038-12-31' &&
-        $ciRow($ciJan)['actual_stock'] === '84.500000',
+    $check($ciRow($ciDec)['actual_stock'] === '84.000000' && $ciRow($ciDec)['actual_as_of'] === '2038-12-31' &&
+        $ciRow($ciJan)['actual_stock'] === '84.000000',
         'A closed month uses its month-end balance and A3 rollover supplies the next month actual beginning.');
     CarbonImmutable::setTestNow(CarbonImmutable::parse('2038-12-15 12:00:00', 'Asia/Jakarta'));
     $ciActualWrite('actual_out', '112');

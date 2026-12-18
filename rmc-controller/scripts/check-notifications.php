@@ -634,14 +634,14 @@ try {
         $check($http('GET', '/notifications/'.$unread->id)->getStatusCode() === 405 &&
             $admin->notifications()->whereKey($unread->id)->exists(), 'A GET request cannot delete a notification.');
         $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 204 &&
-            ! $admin->notifications()->whereKey($unread->id)->exists(), 'A user can delete their own unread notification.');
+            $admin->notifications()->whereKey($unread->id)->whereNotNull('data->dismissed_at')->whereNotNull('read_at')->exists(), 'A user can dismiss their unread notification and retain its read dismissal record.');
         $check($admin->unreadNotifications()->count() === $unreadBefore - 1 && $viewer->notifications()->count() === $viewerCount,
             'Deleting unread updates only the owner unread count and leaves other recipients untouched.');
         $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 404, 'A repeated delete reports the item is already gone.');
         Request::enableHttpMethodParameterOverride();
         $htmlDelete = $kernel->handle(Request::create('/notifications/'.$read->id, 'POST', ['_method' => 'DELETE'], $cookies, [], ['HTTP_ACCEPT' => 'text/html']));
         $check($htmlDelete->getStatusCode() === 302 && str_ends_with($htmlDelete->headers->get('Location'), '/notifications') &&
-            ! $admin->notifications()->whereKey($read->id)->exists(), 'The history delete form redirects to notification history.');
+            $admin->notifications()->whereKey($read->id)->whereNotNull('data->dismissed_at')->exists(), 'The history delete form redirects and preserves the dismissal record.');
         $check($admin->unreadNotifications()->count() === $unreadBefore - 1, 'Deleting an already-read notification does not change the unread count.');
         $count = DB::table('notifications')->count();
         $json = json_decode($http('GET', '/notifications/feed')->getContent(), true);

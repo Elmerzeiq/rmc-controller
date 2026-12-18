@@ -261,3 +261,18 @@ Hasil yang benar-benar dijalankan tercatat terpisah di [docs/manual-checks.md](d
 ## Distribusi
 
 `php scripts/package.php` menjalankan `npm run build`, lalu membuat `RMC-Control-Laravel12.zip` di workspace induk. Script menyertakan source, dependency PHP, aset produksi, dokumentasi, dan workbook DUMMY SO/BOM; mengecualikan rahasia dan runtime. Diagram relasi, uraian migration/index/FK, daftar model/controller/request/service, daftar seluruh file, dan hasil pemeriksaan tersedia di folder docs.
+
+## Penyimpanan jumlah A3 sebagai bilangan bulat
+
+Kolom SNP, Forecast USE, MIN, MAX, Beginning, quantity transaksi, dan quantity transfer A3 memakai BIGINT. Pembulatan nilai pecahan menggunakan pembulatan biasa. Level Stock, persentase overuse, dan perhitungan Calculation Material tetap memakai presisi desimal. Cast desimal model A3 dipertahankan sebagai format string untuk kompatibilitas operasi BCMath; tipe kolom fisik database adalah BIGINT.
+
+Instalasi baru mengikuti migration yang sudah ada. Untuk database lama, perubahan file migration yang sudah dijalankan tidak otomatis mengubah struktur. Cadangkan database dan jalankan upgrade satu kali saat maintenance:
+
+```powershell
+php scripts/backup-database.php
+php artisan down
+php artisan rmc:upgrade-a3-integers
+php artisan up
+```
+
+Pastikan backup berhasil sebelum melanjutkan. Perintah upgrade memakai MySQL, membulatkan nilai lama sebelum mengubah tipe, mempertahankan NULL, dan dapat dijalankan ulang. Periksa hasil upgrade sebelum membuka maintenance bila perintah gagal. Snapshot riwayat penutupan dan nilai variance tetap mempertahankan tipe/presisi historisnya.

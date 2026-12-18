@@ -9,6 +9,12 @@ class A3WarehouseTransfer extends DomainModel
     protected static function booted(): void
     {
         $guard = function (self $transfer) {
+            foreach (['quantity'] as $field) {
+                if ($transfer->isDirty($field) && $transfer->{$field} !== null) {
+                    $transfer->{$field} = \App\Services\ImportCalculationFormula::roundToInteger((string) $transfer->{$field});
+                }
+            }
+
             $ids = array_unique(array_filter([$transfer->a3_report_line_id, $transfer->getOriginal('a3_report_line_id')]));
             foreach ($ids as $id) {
                 $line = A3ReportLine::with('report')->findOrFail($id);

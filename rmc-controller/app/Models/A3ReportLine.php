@@ -11,6 +11,12 @@ class A3ReportLine extends DomainModel
     protected static function booted(): void
     {
         $guard = function (self $line) {
+            foreach (['snp', 'forecast_usage', 'minimum_stock', 'maximum_stock', 'beginning_stock'] as $field) {
+                if ($line->isDirty($field) && $line->{$field} !== null) {
+                    $line->{$field} = \App\Services\ImportCalculationFormula::roundToInteger((string) $line->{$field});
+                }
+            }
+
             $month = A3Report::findOrFail($line->a3_report_id)->month->format('Y-m-d');
             $closingGuard = app(\App\Services\MaterialMonthClosingGuard::class);
             $closingGuard->assertMaterialWritable($month, $line->material_key,

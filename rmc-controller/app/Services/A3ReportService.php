@@ -717,7 +717,7 @@ class A3ReportService
             if ($date->format('Y-m') !== $report->month->format('Y-m') || ! $this->isWorkingDate($date)) {
                 throw ValidationException::withMessages(['date' => 'Pilih hari kerja dalam bulan laporan.']);
             }
-            $quantity = $this->decimal($data['quantity']);
+            $quantity = isset($data['quantity']) ? bcadd(str_replace(',', '.', (string) $data['quantity']), '0', self::SCALE) : null;
             if ($quantity === null || bccomp($quantity, '0', self::SCALE) <= 0) {
                 throw ValidationException::withMessages(['quantity' => 'Jumlah transfer harus lebih dari nol.']);
             }
@@ -757,7 +757,7 @@ class A3ReportService
             $materialKeys = [];
             foreach ($entries as $entry) {
                 $line = $this->assertActiveLine($report, (int) $entry['line_id'], $data['source'] ?? null);
-                $quantity = $this->decimal($entry['quantity']);
+                $quantity = isset($entry['quantity']) ? bcadd(str_replace(',', '.', (string) $entry['quantity']), '0', self::SCALE) : null;
                 if ($quantity === null || bccomp($quantity, '0', self::SCALE) <= 0) {
                     throw ValidationException::withMessages(['quantity' => 'Jumlah transfer harus lebih dari nol.']);
                 }
@@ -1079,6 +1079,7 @@ class A3ReportService
 
     private function decimal(mixed $value): ?string
     {
-        return $value === null || $value === '' ? null : bcadd(str_replace(',', '.', (string) $value), '0', self::SCALE);
+        return $value === null || $value === '' ? null
+            : bcadd(ImportCalculationFormula::roundToInteger(str_replace(',', '.', (string) $value)), '0', self::SCALE);
     }
 }

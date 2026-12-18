@@ -51,3 +51,54 @@ Artisan::command('rmc:check-stock-notifications', function (WorkspaceNotificatio
 })->purpose('Periksa notifikasi stok minimum dan penggunaan harian A3');
 
 Schedule::command('rmc:check-stock-notifications')->everyMinute()->withoutOverlapping();
+
+Artisan::command('rmc:upgrade-a3-integers', function () {
+    if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'mysql') {
+        $this->error('Upgrade database terpasang ini memerlukan MySQL. Backup database sebelum menjalankan.');
+
+        return 1;
+    }
+
+    // MySQL ALTER TABLE commits implicitly: use a named lock without a transaction wrapper.
+    $database = \Illuminate\Support\Facades\DB::connection();
+    $locked = (int) $database->selectOne("SELECT GET_LOCK('rmc_master_write', 15) AS acquired")->acquired === 1;
+    if (! $locked) {
+        $this->error('Data sedang diproses. Ulangi upgrade setelah proses selesai.');
+
+        return 1;
+    }
+    try {
+        $columns = [
+            'a3_report_lines' => ['snp', 'forecast_usage', 'minimum_stock', 'maximum_stock', 'beginning_stock'],
+            'a3_daily_values' => ['quantity'],
+            'a3_warehouse_stocks' => ['beginning_stock'],
+            'a3_warehouse_transfers' => ['quantity'],
+        ];
+        foreach ($columns as $table => $fields) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+            foreach ($fields as $field) {
+                if (Schema::getColumnType($table, $field) === 'bigint') {
+                    continue;
+                }
+                $nullable = $table === 'a3_report_lines' || $table === 'a3_warehouse_stocks';
+                \Illuminate\Support\Facades\DB::table($table)->whereNotNull($field)
+                    ->update([$field => \Illuminate\Support\Facades\DB::raw('ROUND(`'.$field.'`, 0)')]);
+                Schema::table($table, function (Blueprint $blueprint) use ($field, $nullable) {
+                    $column = $blueprint->bigInteger($field);
+                    if ($nullable) {
+                        $column->nullable();
+                    }
+                    $column->change();
+                });
+                $this->info($table.'.'.$field.' -> BIGINT');
+            }
+        }
+    } finally {
+        $database->selectOne("SELECT RELEASE_LOCK('rmc_master_write')");
+    }
+    $this->info('Kolom jumlah A3 sudah berupa bilangan bulat.');
+
+    return 0;
+})->purpose('Bulatkan biasa dan ubah kolom jumlah A3 menjadi BIGINT; backup database terlebih dahulu');

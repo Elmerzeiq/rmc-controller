@@ -79,7 +79,7 @@ try {
         'created_at' => now(), 'updated_at' => now(),
     ]);
     $line = $report->lines()->firstOrFail();
-    foreach ([$warehouse->id => '40.4', $second->id => '200'] as $id => $stock) {
+    foreach ([$warehouse->id => '40', $second->id => '200'] as $id => $stock) {
         DB::table('a3_warehouse_stocks')->insert([
             'a3_report_line_id' => $line->id, 'warehouse_id' => $id, 'beginning_stock' => $stock,
         ]);
@@ -95,8 +95,8 @@ try {
     $app->instance(ImportCalculationService::class, $calculation);
     $dashboard = app(A3DashboardService::class);
     $row = $dashboard->rows(collect([['line' => $line]]), $warehouse->id)->first();
-    $check($row['on_hand'] === '40.400000' && $row['status'] === 'Sudah mencapai MIN' &&
-        $row['day_life'] === '4.040000', 'Selected stock, MIN status, and Day Life use only the selected warehouse.');
+    $check($row['on_hand'] === '40.000000' && $row['status'] === 'Sudah mencapai MIN' &&
+        $row['day_life'] === '4.000000', 'Selected stock, MIN status, and Day Life use only the selected warehouse.');
     $check($dashboard->rows(collect([['line' => $line]]), $missing->id)->first()['on_hand'] === null,
         'Missing beginning stock is not reported as zero.');
     $check($dashboard->rows(collect([['line' => $line]]))->first()['on_hand'] === null,
@@ -104,7 +104,7 @@ try {
     DB::table('a3_warehouse_stocks')->insert([
         'a3_report_line_id' => $line->id, 'warehouse_id' => $missing->id, 'beginning_stock' => '0',
     ]);
-    $check($dashboard->rows(collect([['line' => $line]]))->first()['on_hand'] === '240.400000',
+    $check($dashboard->rows(collect([['line' => $line]]))->first()['on_hand'] === '240.000000',
         'All warehouses sums all stock.');
 
     $user = User::create(['name' => 'Dashboard', 'email' => 'dashboard@example.invalid',
@@ -122,11 +122,11 @@ try {
     $dom = new DOMDocument;
     @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$response->getContent());
     $xpath = new DOMXPath($dom);
-    $check($data['warehouseId'] === $warehouse->id && $data['dashboardRows']->first()['on_hand'] === '40.400000' &&
+    $check($data['warehouseId'] === $warehouse->id && $data['dashboardRows']->first()['on_hand'] === '40.000000' &&
         trim($xpath->evaluate("string(//tr[td[1]='DASHBOARD']/td[6])")) === '40' &&
         str_contains($data['materials']->url(2), 'warehouse='.$warehouse->id),
         'Dashboard displays On Hand as a whole number while retaining precise data.');
-    $check($http()->original->getData()['dashboardRows']->first()['on_hand'] === '240.400000',
+    $check($http()->original->getData()['dashboardRows']->first()['on_hand'] === '240.000000',
         'Admin defaults to all warehouses.');
     $check($http(['warehouse' => 999999])->getStatusCode() === 422, 'Unknown warehouse is rejected.');
     $second->update(['is_active' => false]);
@@ -135,7 +135,7 @@ try {
     $user->update(['warehouse_id' => $warehouse->id]);
     $response = $http();
     $check($response->getStatusCode() === 200 &&
-        $response->original->getData()['dashboardRows']->first()['on_hand'] === '40.400000' &&
+        $response->original->getData()['dashboardRows']->first()['on_hand'] === '40.000000' &&
         ! str_contains($response->getContent(), '<select id="dashboard-warehouse"'),
         'Warehouse user is automatically scoped and cannot select another warehouse.');
     $check($http(['warehouse' => $second->id])->getStatusCode() === 403, 'Warehouse URL tampering is denied.');
