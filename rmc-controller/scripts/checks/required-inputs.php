@@ -40,7 +40,7 @@ use Illuminate\Support\Facades\Storage;
             'part_no_fg_erp' => 'REQUIRED-FG', 'part_no_erp' => 'REQUIRED-MAT', 'part_no_old' => 'REQUIRED-OLD',
             'div' => 'REQUIRED DIV', 'customer' => 'REQUIRED CUSTOMER',
             'supplier_raw' => 'REQUIRED SUPPLIER', 'category' => 'REQUIRED CATEGORY',
-            'use' => 0, 'price' => 0, 'snp' => 0, 'rasio_ng' => 0,
+            'use' => 0, 'price' => 0, 'snp' => 1, 'rasio_ng' => 0,
         ]);
         $master = app(BomMasterService::class);
         $imports = app(ImportService::class);
@@ -75,8 +75,8 @@ use Illuminate\Support\Facades\Storage;
         $categoryCount = Category::count();
         foreach ($bomColumns as $label => $field) {
             if ($field === 'price') {
-                $dom = new DOMDocument; @$dom->loadHTML($create->getContent());
-                $check((new DOMXPath($dom))->query('//input[@name="price" and @required]')->length === 0, 'BOM price field is optional.');
+                $priceDom = new DOMDocument; @$priceDom->loadHTML($create->getContent());
+                $check((new DOMXPath($priceDom))->query('//input[@name="price" and @required]')->length === 0, 'BOM price field is optional.');
                 $missingPrice = $bom; unset($missingPrice['price']);
                 foreach ([$missingPrice, [...$bom, 'price' => null], [...$bom, 'price' => '   ']] as $optional) {
                     $response = $http('POST', route('bom.preview'), $optional);
@@ -131,15 +131,29 @@ use Illuminate\Support\Facades\Storage;
         }
         $check(BomMaster::count() === $bomCount && Category::count() === $categoryCount,
             'Incomplete BOM previews never create BOM versions or master categories.');
+        foreach (['0', '-1', '1.5', '0,5', 'abc'] as $invalidSnp) {
+            $invalid = [...$bom, 'snp' => $invalidSnp];
+            $response = $http('POST', route('bom.preview'), $invalid);
+            $check($response->getStatusCode() === 422 && isset(json_decode($response->getContent(), true)['errors']['snp']),
+                'BOM HTTP rejects invalid SNP: '.$invalidSnp);
+            $reject(fn () => $master->values($invalid), 'BOM service rejects invalid SNP: '.$invalidSnp);
+            $batch = $imports->preview('BOM', [], $workbook(array_keys($bomColumns), [$bomRow($invalid)]));
+            $check($batch->status === 'invalid' && $batch->failed_rows === 1, 'BOM Excel rejects invalid SNP: '.$invalidSnp);
+        }
+        foreach (['1', '25', '1.000000'] as $validSnp) {
+            $response = $http('POST', route('bom.preview'), [...$bom, 'snp' => $validSnp, 'price' => null]);
+            $check($response->getStatusCode() === 200 && $master->values([...$bom, 'snp' => $validSnp])['snp'] === bcadd($validSnp, '0', 6),
+                'Positive integer SNP accepts empty optional price: '.$validSnp);
+        }
         $valid = $http('POST', route('bom.preview'), $bom);
-        $check($valid->getStatusCode() === 200, 'A complete BOM accepts explicit zero in numeric fields.');
+        $check($valid->getStatusCode() === 200, 'A complete BOM accepts zero USE, price and ratio with positive integer SNP.');
         $saved = $http('POST', route('bom.commit'), ['token' => $token($valid), 'confirmed' => 1]);
         $item = BomMaster::currentMaster()->where('part_no_erp', 'REQUIRED-MAT')->firstOrFail();
         $check($saved->getStatusCode() === 302 && $item->use === '0.000000' && $item->price === '0.000000',
             'Saving complete BOM preserves zero values.');
         $edit = $http('GET', route('bom.edit', $item));
         foreach ($bomColumns as $label => $field) {
-            $required = $field === 'ukuran_material' ? 'not(@required)' : '@required';
+            $required = in_array($field, ['ukuran_material', 'price'], true) ? 'not(@required)' : '@required';
             $check($edit->getStatusCode() === 200 && $dom($edit)->query('//*[@name="'.$field.'" and '.$required.']')->length === 1,
                 'The BOM edit form uses the correct required rule for '.$label.'.');
         }

@@ -127,7 +127,7 @@ class BomMasterService
                 : ($field === 'use'
                     ? $validator->number($data[$field] ?? null, $label, $errors, false, true, 4)
                     : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                        ? $validator->number($data[$field] ?? null, $label, $errors, $field === 'price', true)
+                        ? ($field === 'snp' ? $validator->bomSnp($data[$field] ?? null, $label, $errors) : $validator->number($data[$field] ?? null, $label, $errors, $field === 'price', true))
                     : $validator->text(
                         $data[$field] ?? null,
                         $label,

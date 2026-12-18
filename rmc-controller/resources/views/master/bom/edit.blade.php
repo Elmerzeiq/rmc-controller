@@ -146,10 +146,7 @@
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input
-                        name="snp"
-                        label="SNP"
-                        inputmode="decimal"
-                        pattern="[0-9]+([.,][0-9]{1,6})?"
+                        name="snp" type="number" min="1" step="1" max="999999999999" label="SNP" inputmode="numeric"
                         :value="$bom->snp" required />
                 </div>
                 <div class="col-md-6 col-xl-3">

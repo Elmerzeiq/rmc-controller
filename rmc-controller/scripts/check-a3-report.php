@@ -482,9 +482,10 @@ try {
         $dom = new DOMDocument;
         @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$all->getContent());
         $xpath = new DOMXPath($dom);
-        $check($xpath->query('//table[contains(@class,"a3-table")]/thead/tr/th[not(@data-column-filter-skip)]')->length === 1 &&
-            $xpath->query('//th[@data-column-filter-field="part_no_erp"]')->length === 1,
-            'Only PART NO ERP offers a header filter.');
+        $check($xpath->query('//table[contains(@class,"a3-table")]/thead/tr/th[not(@data-column-filter-skip)]')->length === 2 &&
+            $xpath->query('//th[@data-column-filter-field="part_no_erp"]')->length === 1 &&
+            $xpath->query('//th[@data-column-filter-field="control"]')->length === 1,
+            'PART NO ERP and CONTROL offer header filters.');
 
         $selected = $a3Page(['part_no_erp' => ['A3-FILTER-25']]);
         $selectedData = $selected->original->getData();
@@ -817,9 +818,9 @@ try {
                 str_contains($dashboardPage->getContent(), '<h1 class="h4 mb-0">Dashboard A3</h1>'),
                 'Dashboard A3 has its own route and full view with current material filters.');
             $options = $dashboardPage->original->getData()['columnOptions'];
-            $check(count($options) === 8 &&
+            $check(count($options) === 9 && in_array('category', array_column($options, 'field'), true) &&
                 str_contains($dashboardPage->getContent(), 'data-column-server'),
-                'Dashboard exposes the shared server filters for all eight columns.');
+                'Dashboard exposes server filters for all nine columns including category.');
             foreach ($options as $column) {
                 $value = (string) $column['options'][0]['value'];
                 $filteredPage = $http('GET', '/dashboard-a3', [

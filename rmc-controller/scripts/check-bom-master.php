@@ -583,7 +583,12 @@ try {
         $book = IOFactory::load($path);
         $check($book->getActiveSheet()->getHighestRow() >= 2, 'Export contains data: '.$uri);
         if ($uri === '/sales-orders') {
-            $check($book->getActiveSheet()->getCell('A2')->getValue() === '001' && $book->getActiveSheet()->getCell('H2')->getDataType() === 'n', 'SO export preserves identifier text and numeric quantities.');
+            $sheet = $book->getActiveSheet();
+            $headers = $sheet->rangeToArray('A1:'.$sheet->getHighestColumn().'1')[0];
+            $quantityColumn = array_search($dec->month->format('M-y'), $headers, true);
+            $check($sheet->getCell('A2')->getValue() === '001' && $quantityColumn !== false &&
+                $sheet->getCell([$quantityColumn + 1, 2])->getDataType() === 'n',
+                'SO export preserves identifier text and numeric quantities.');
         }
         $book->disconnectWorksheets();
     }
@@ -1058,7 +1063,7 @@ try {
                 ['status' => 'OTHER STATUS'], ['category' => 'OTHER CATEGORY'],
                 ['part_name' => 'OTHER PART NAME'], ['specification' => 'OTHER SPECIFICATION'],
                 ['ukuran_material' => 2], ['price' => 99], ['part_no_old' => 'OTHER OLD PART'],
-                ['snp' => '2.5'], ['rasio_ng' => '1.5'], ['unit' => 'KG'],
+                ['snp' => '2'], ['rasio_ng' => '1.5'], ['unit' => 'KG'],
             ];
             $fullRowRows = [
                 $fullRowBase,
@@ -1112,7 +1117,7 @@ try {
             $check(! BomMaster::find($deletedBom->id) &&
                 AuditLog::where('action', 'bom.delete')->count() === $deleteAudits + 1 &&
                 $deleteAudit->before['part_no_erp'] === $deletedSnapshot['part_no_erp'] &&
-                $deleteAudit->after === null,
+                $deleteAudit->audit_after === null,
                 'Deletion removes the BOM row while preserving its prior data in the audit snapshot.');
         } finally {
             DB::rollBack();
@@ -1222,9 +1227,11 @@ try {
             file_put_contents($exportPath, ob_get_clean());
             $exportBook = IOFactory::load($exportPath);
             $exportSheet = $exportBook->getSheet(0);
-            $check($exportSheet->getHighestDataRow() === 3 &&
-                (float) $exportSheet->getCell('H2')->getValue() === 10.0 &&
-                (float) $exportSheet->getCell('H3')->getValue() === 7.0,
+            $exportHeaders = $exportSheet->rangeToArray('A1:'.$exportSheet->getHighestColumn().'1')[0];
+            $quantityColumn = array_search($jan->month->format('M-y'), $exportHeaders, true);
+            $check($exportSheet->getHighestDataRow() === 3 && $quantityColumn !== false &&
+                (float) $exportSheet->getCell([$quantityColumn + 1, 2])->getValue() === 10.0 &&
+                (float) $exportSheet->getCell([$quantityColumn + 1, 3])->getValue() === 7.0,
                 'Data SO export has two effective identities and the same quantities as Data SO and conversion.');
             $exportBook->disconnectWorksheets();
             $sourceExport = $http('GET', route('imports.so.export', $preview));

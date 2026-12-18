@@ -183,11 +183,12 @@ use Illuminate\Support\Facades\Route;
         $check($home->getStatusCode() === 302 && $home->headers->get('Location') === route('a3-report.index'),
             'Warehouse home redirects to A3 instead of a forbidden dashboard.');
         $page = $http('GET', '/a3-report', ['date_from' => '2088-01-01', 'date_to' => '2088-01-31']);
-        $check($page->getStatusCode() === 200 && $dom($page)->query('//a[contains(@class,"nav-link")]')->length === 1
+        $check($page->getStatusCode() === 200 && $dom($page)->query('//a[contains(@class,"nav-link")]')->length === 2
             && $dom($page)->query('//a[contains(@class,"nav-link") and normalize-space(.)="A3 Report"]')->length === 1
+            && $dom($page)->query('//a[contains(@class,"nav-link") and normalize-space(.)="Dashboard A3"]')->length === 1
             && $dom($page)->query($managementControls)->length === 3
             && $dom($page)->query('//*[@id="a3HolidayModal"]')->length === 1,
-            'Warehouse navigation exposes only A3 Report and all three A3 management controls remain available.');
+            'Warehouse navigation exposes Dashboard A3 and A3 Report with inventory management controls.');
         $scopedPage = $http('GET', '/a3-report', [
             'date_from' => '2088-01-01', 'date_to' => '2088-01-31', 'warehouse' => $secondaryWarehouse->id,
         ]);
@@ -260,9 +261,15 @@ use Illuminate\Support\Facades\Route;
         }
         $settings = $http('POST', route('a3-report.material-settings', $report), [
             'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
+            'line_id' => $row['line']->id, 'maximum_stock' => '100',
+        ]);
+        $check($settings->getStatusCode() === 302 && $row['line']->fresh()->maximum_stock === '100.000000',
+            'Warehouse can save the permitted maximum-stock setting.');
+        $overuseSettings = $http('POST', route('a3-report.material-settings', $report), [
+            'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
             'line_id' => $row['line']->id, 'address' => '5',
         ]);
-        $check($settings->getStatusCode() === 302, 'Warehouse can save A3 material settings.');
+        $check($overuseSettings->getStatusCode() === 403, 'Warehouse cannot change the Admin-only overuse tolerance.');
         $daily = $http('POST', route('a3-report.daily-values', $report), [
             'revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision,
             'line_id' => $row['line']->id, 'date' => CarbonImmutable::parse('2088-01-01')->nextWeekday()->format('Y-m-d'), 'type' => 'actual_receipt', 'quantity' => '2',
@@ -313,7 +320,7 @@ use Illuminate\Support\Facades\Route;
         }
         foreach (Route::getRoutes() as $route) {
             if (str_starts_with($route->uri(), 'a3-report')) {
-                $expected = $route->getName() === 'a3-report.index' ? 'can:a3.view' : 'can:a3.manage';
+                $expected = in_array($route->getName(), ['a3-report.index', 'a3-report.export'], true) ? 'can:a3.view' : 'can:a3.manage';
                 $check(in_array($expected, $route->gatherMiddleware(), true), 'Every A3 endpoint uses its dedicated permission: '.$route->getName());
             }
         }

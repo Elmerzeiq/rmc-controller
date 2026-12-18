@@ -27,7 +27,16 @@ class BomRequest extends BaseRequest
                     'min:'.$minimum,
                     'max:'.$maximum,
                 ];
-            } elseif (in_array($field, ['snp', 'use', 'rasio_ng', 'price'], true)) {
+            } elseif ($field === 'snp') {
+                $rules[$field] = [
+                    $presenceRule, 'numeric', 'min:1', 'max:999999999999',
+                    function ($attribute, $value, $fail) {
+                        if (! is_scalar($value) || ! preg_match('/^\d+(?:\.0+)?$/D', (string) $value)) {
+                            $fail('SNP harus berupa bilangan bulat lebih dari nol.');
+                        }
+                    },
+                ];
+            } elseif (in_array($field, ['use', 'rasio_ng', 'price'], true)) {
                 $maximumDecimals = $field === 'use' ? 4 : 6;
                 $rules[$field] = [
                     $presenceRule,

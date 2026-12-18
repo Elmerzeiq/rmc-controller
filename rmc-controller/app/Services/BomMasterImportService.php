@@ -59,7 +59,7 @@ class BomMasterImportService
                     : ($field === 'use'
                         ? $this->validator->bomUse($value, $map['header'], $errors, true)
                         : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                            ? $this->validator->number($value, $map['header'], $errors, $field === 'price', true)
+                            ? ($field === 'snp' ? $this->validator->bomSnp($value, $map['header'], $errors) : $this->validator->number($value, $map['header'], $errors, $field === 'price', true))
                         : $this->validator->text(
                             is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
                                 ? $row['formatted'][$i] ?? $value

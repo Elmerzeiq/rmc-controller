@@ -54,6 +54,17 @@ class ImportValidationService
         return bcadd($normalized, '0', 6);
     }
 
+    public function bomSnp(mixed $value, string $header, array &$errors): ?string
+    {
+        $snp = $this->number($value, $header, $errors, false, true, 0);
+        if ($snp !== null && bccomp($snp, '0', 6) <= 0) {
+            $errors[] = "$header harus berupa bilangan bulat lebih dari nol.";
+
+            return null;
+        }
+
+        return $snp;
+    }
     public function bomUse(mixed $value, string $header, array &$errors, bool $roundExcessDecimals = false): ?string
     {
         if (is_string($value)) {
