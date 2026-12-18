@@ -889,3 +889,22 @@ document.querySelectorAll('[data-so-sheets-url]').forEach((form) => {
     ['base_month', 'end_month', 'mode'].forEach((name) => form.querySelector('[name="' + name + '"]').addEventListener('change', inspect));
     form.addEventListener('submit', (event) => { if (inspecting) event.preventDefault(); });
 });
+
+// Reject fractional warehouse transfers without silently changing the quantity.
+document.querySelectorAll('input[data-transfer-integer]').forEach((input) => {
+    input.addEventListener('beforeinput', (event) => {
+        if (event.isComposing || event.data === null || !event.inputType.startsWith('insert')) return;
+        const next = input.value.slice(0, input.selectionStart) + event.data + input.value.slice(input.selectionEnd);
+        if (!/^\d{0,14}$/.test(next)) event.preventDefault();
+    });
+    input.addEventListener('paste', (event) => {
+        const pasted = event.clipboardData?.getData('text');
+        if (pasted === undefined) return;
+        const next = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd);
+        if (!/^\d{0,14}$/.test(next)) event.preventDefault();
+    });
+    input.addEventListener('input', () => {
+        input.setCustomValidity(/^\d{1,14}$/.test(input.value) && /[1-9]/.test(input.value)
+            ? '' : 'Jumlah transfer harus bilangan bulat lebih dari nol, maksimal 14 digit.');
+    });
+});

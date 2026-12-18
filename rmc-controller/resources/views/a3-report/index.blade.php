@@ -496,7 +496,7 @@
                             <x-form.select name="to_warehouse_id" label="Gudang tujuan"
                                 :options="$warehouses->where('id', '!=', $warehouseId)->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
                                 required />
-                            <x-form.input name="quantity" type="number" step="1" min="1" label="Jumlah transfer" inputmode="numeric" required />
+                            <x-form.input name="quantity" type="text" pattern="[0-9]{1,14}" maxlength="14" data-transfer-integer label="Jumlah transfer" inputmode="numeric" help="Isi bilangan bulat lebih dari nol, tanpa titik atau koma." required />
                             <x-form.input name="reference" label="Referensi" maxlength="100" />
                             <label class="form-label mt-3" for="a3-transfer-notes">Keterangan</label>
                             <textarea class="form-control" name="notes" id="a3-transfer-notes" rows="2" maxlength="2000"></textarea>

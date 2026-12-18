@@ -29,7 +29,12 @@ class A3ReportService
 
     public function report(PlanningPeriod $period, ?string $source = 'IMPORT', ?int $warehouseId = null): array
     {
-        $sourceRows = $this->calculations->rows($period, null, null, $source);
+        $sourceRows = $this->calculations->rows($period, null, null, $source)->map(function (array $row) {
+            $row['forecast'] = $row['forecast'] === null ? null
+                : bcadd(ImportCalculationFormula::roundToInteger($row['forecast']), '0', self::SCALE);
+
+            return $row;
+        });
         $month = CarbonImmutable::parse($period->month)->startOfMonth();
         $monthDate = $month->format('Y-m-d');
         [$report, $previousKeys, $reportChanged, $created, $notificationChanges, $previousLines] =
@@ -370,15 +375,16 @@ class A3ReportService
             return [];
         }
 
-        $perDay = bcdiv($forecast, (string) count($dates), self::SCALE);
-        $allocated = '0';
+        // Round once, then distribute whole units while preserving the monthly total.
+        $forecast = ImportCalculationFormula::roundToInteger($forecast);
+        $perDay = bcdiv($forecast, (string) count($dates), 0);
+        $remainder = bcsub($forecast, bcmul($perDay, (string) count($dates), 0), 0);
+
         $result = [];
         foreach ($dates as $index => $date) {
-            $quantity = $index === count($dates) - 1
-                ? bcsub($forecast, $allocated, self::SCALE)
-                : $perDay;
+            $quantity = bcadd($perDay, bccomp((string) $index, $remainder, 0) < 0 ? '1' : '0', self::SCALE);
             $result[$date->format('Y-m-d')] = $quantity;
-            $allocated = bcadd($allocated, $quantity, self::SCALE);
+
         }
 
         return $result;
@@ -790,6 +796,12 @@ class A3ReportService
         ?string $reference,
         ?string $notes,
     ): A3WarehouseTransfer {
+        if (bccomp($quantity, '0', self::SCALE) <= 0 ||
+            bccomp($quantity, bcadd($quantity, '0', 0), self::SCALE) !== 0) {
+            throw ValidationException::withMessages([
+                'quantity' => 'Jumlah transfer harus berupa bilangan bulat lebih dari nol.',
+            ]);
+        }
         $fromStock = $line->warehouseStocks()->where('warehouse_id', $from->id)->firstOrFail();
         $line->warehouseStocks()->firstOrCreate(['warehouse_id' => $to->id], ['beginning_stock' => null]);
         $toStock = $line->warehouseStocks()->where('warehouse_id', $to->id)->firstOrFail();

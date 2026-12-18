@@ -166,10 +166,7 @@ class A3OutImportService
                 if (! array_key_exists('quantity', $values)) {
                     $values['quantity'] = $this->quantity(null, $rowErrors, $quantityHeader);
                 }
-                if ($transactionType === 'transfer' && $values['quantity'] !== null &&
-                    bccomp($values['quantity'], '0', 6) <= 0) {
-                    $rowErrors[] = 'QTY TRANSFER harus lebih dari nol.';
-                }
+
                 $values['source'] = strtoupper($values['source'] ?? '');
                 $values['unit'] = isset($values['unit']) ? strtoupper($values['unit']) : null;
                 if (! in_array($values['source'], ['LOCAL', 'IMPORT'], true) ||
@@ -209,10 +206,13 @@ class A3OutImportService
                     $values['reference'] = $values['reference'] ?? $old?->reference;
                     $values['notes'] = $values['notes'] ?? $old?->notes;
                 }
-                $keys[$key] = ($keys[$key] ?? 0) + 1;
+                if ($transactionType !== 'transfer' || $values['quantity'] === null || bccomp($values['quantity'], '0', 6) !== 0) {
+                    $keys[$key] = ($keys[$key] ?? 0) + 1;
+                }
                 $rows[] = [
                     'line_number' => $row['line'], 'raw_values' => $row['raw'],
-                    'normalized_values' => $values, 'errors' => $rowErrors, 'warnings' => [],
+                    'normalized_values' => $values, 'errors' => $rowErrors, 'warnings' => $transactionType === 'transfer' && $values['quantity'] !== null && bccomp($values['quantity'], '0', 6) === 0
+                        ? ['Dilewati: jumlah transfer 0 setelah pembulatan; tidak ada perubahan stok.'] : [],
                     'differences' => [
                         'before' => $transactionType === 'transfer' ? ($oldTransferTotal ?? '0.000000') : ($old?->quantity ?? '0.000000'),
                         'after' => $transactionType === 'transfer'
@@ -225,7 +225,7 @@ class A3OutImportService
                 $errors[] = 'File tidak memuat baris data.';
             }
             foreach ($rows as &$row) {
-                if ($keys[$row['normalized_values']['material_key']] > 1) {
+                if (($keys[$row['normalized_values']['material_key']] ?? 0) > 1) {
                     $row['errors'][] = $transactionType === 'transfer'
                         ? 'Material, UNIT, dan SOURCE berulang. Gabungkan transfer material yang sama menjadi satu baris.'
                         : 'Material, UNIT, dan SOURCE berulang. Gabungkan total harian menjadi satu baris.';
@@ -375,6 +375,9 @@ class A3OutImportService
             ->sortBy(fn ($line) => $line->report->month->format('Y-m-d'))->groupBy('material_key') : collect();
         $errors = $stocks = $rollover = [];
         foreach ($entries as $entry) {
+            if ($transactionType === 'transfer' && $entry['quantity'] !== null && bccomp($entry['quantity'], '0', 6) === 0) {
+                continue;
+            }
             $key = $entry['material_key'];
             $line = $context['lines']->get($key);
             $stock = $line?->warehouseStocks->firstWhere('warehouse_id', $warehouseId);
@@ -445,6 +448,16 @@ class A3OutImportService
                 throw ValidationException::withMessages(['import' => array_values($simulation['errors']) ?: ['Baris preview tidak lengkap.']]);
             }
             if ($transactionType === 'transfer') {
+                $entries = array_values(array_filter($entries, fn ($entry) => bccomp($entry['quantity'], '0', 6) !== 0));
+                if ($entries === []) {
+                    $batch->update(['status' => 'committed', 'committed_at' => now()]);
+                    $this->audit->record('a3.transfer_import.commit', $batch, null, [
+                        'date' => $date, 'transaction_type' => $transactionType, 'rows' => 0,
+                        'skipped_rows' => (int) $batch->total_rows,
+                    ]);
+
+                    return $batch->fresh();
+                }
                 $report = A3Report::findOrFail($context['report']->id);
                 app(A3ReportService::class)->saveTransferBatch($report, [
                     'revision' => $report->revision,

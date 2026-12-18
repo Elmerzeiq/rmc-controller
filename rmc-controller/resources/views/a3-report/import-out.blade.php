@@ -134,7 +134,8 @@
                             <td class="numeric">{{ $format($row->differences['after'] ?? null) }}</td>
                             <td class="numeric">{{ $format($row->differences['stock_after'] ?? null) }}</td>
                             <td>
-                                @forelse ($row->errors as $message)<div class="text-danger">{{ $message }}</div>@empty<span class="text-success">Valid</span>@endforelse</td>
+                                @forelse ($row->errors as $message)<div class="text-danger">{{ $message }}</div>@empty @if (! $row->warnings)<span class="text-success">Valid</span>@endif @endforelse
+                                @foreach ($row->warnings ?? [] as $message)<div class="text-muted">{{ $message }}</div>@endforeach</td>
                         </tr>
                     @endforeach
                 </tbody>
