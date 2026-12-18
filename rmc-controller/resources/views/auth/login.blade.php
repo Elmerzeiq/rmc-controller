@@ -60,6 +60,12 @@
                         <button class="btn btn-primary w-100" type="submit">Simpan password baru</button>
                     </form>
                 @endif
+                @if (! $otpAuthenticated && $otpStep !== 'email')
+                    <form method="POST" action="{{ route('password.change-email') }}" class="mt-3">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-secondary w-100">Ubah email</button>
+                    </form>
+                @endif
                 <a class="d-inline-block mt-3" href="{{ $otpAuthenticated ? url('/') : route('login') }}">Kembali</a>
             @else
             <div class="eyebrow mb-2">Selamat datang kembali</div>

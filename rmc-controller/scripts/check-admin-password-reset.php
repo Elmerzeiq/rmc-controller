@@ -231,6 +231,26 @@ try {
     $rejectOtp(fn () => $otpService->resetVerified($otpUser->email, $grant, 'MustNotChange123!'));
     $check(Hash::check('RecoveredPassword123!', $otpUser->fresh()->password),
         'Wrong session grant and expired verification leave the password unchanged.');
+    Auth::forgetGuards();
+    foreach (['verify', 'password'] as $step) {
+        $state = ['email' => 'wrong@example.invalid', 'expires' => now()->addMinutes(10)->timestamp];
+        if ($step === 'password') {
+            $state['grant'] = 'old-session-grant';
+        }
+        app('session')->put('password_otp_guest', $state);
+        $form = $kernel->handle(Request::create('/forgot-password', 'GET'));
+        $check(str_contains($form->getContent(), 'Ubah email'), 'Guest can change email from '.$step.' step.');
+        $mailBeforeChange = $transport->messages()->count();
+        $response = $kernel->handle(Request::create('/forgot-password/change-email', 'POST', [], [], [], ['HTTP_ACCEPT' => 'application/json']));
+        $check($response->getStatusCode() === 302 && str_ends_with($response->headers->get('Location'), '/forgot-password'), 'Change email returns to recovery form.');
+        $check(!app('session')->has('password_otp_guest') && $transport->messages()->count() === $mailBeforeChange, 'Changing email clears OTP/grant session without sending email.');
+        $form = $kernel->handle(Request::create('/forgot-password', 'GET'));
+        $check(str_contains($form->getContent(), 'Langkah 1 dari 3') && str_contains($form->getContent(), 'name="email"') && !str_contains($form->getContent(), 'name="otp"'), 'Email can be corrected at the first step.');
+        $blocked = $kernel->handle(Request::create('/forgot-password/reset', 'POST', [
+            'password' => 'MustNotChange123!', 'password_confirmation' => 'MustNotChange123!',
+        ], [], [], ['HTTP_ACCEPT' => 'application/json']));
+        $check($blocked->getStatusCode() === 422, 'Previous verification cannot be used after changing email.');
+    }
     echo 'Passed '.$checks." isolated password reset and email OTP checks.\n";
 } catch (Throwable $exception) {
     fwrite(STDERR, $exception->getMessage()."\n".$exception->getTraceAsString()."\n");

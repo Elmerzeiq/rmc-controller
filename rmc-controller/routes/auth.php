@@ -7,6 +7,7 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
     Route::get('/forgot-password', [AuthenticatedSessionController::class, 'passwordForm'])->name('password.request');
+    Route::post('/forgot-password/change-email', [AuthenticatedSessionController::class, 'changePasswordEmail'])->name('password.change-email');
     Route::post('/forgot-password/otp', [AuthenticatedSessionController::class, 'sendPasswordOtp'])->middleware('throttle:3,1,password-otp-send:')->name('password.otp');
     Route::post('/forgot-password/verify', [AuthenticatedSessionController::class, 'verifyPasswordOtp'])->middleware('throttle:5,1,password-otp-verify:')->name('password.verify');
     Route::post('/forgot-password/reset', [AuthenticatedSessionController::class, 'resetPasswordOtp'])->middleware('throttle:5,1,password-otp-reset:')->name('password.reset');

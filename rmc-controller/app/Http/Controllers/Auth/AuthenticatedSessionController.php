@@ -45,6 +45,14 @@ class AuthenticatedSessionController extends Controller
         ]);
     }
 
+    public function changePasswordEmail(Request $request): RedirectResponse
+    {
+        $email = $request->session()->get('password_otp_guest.email');
+        $request->session()->forget(['password_otp_guest', 'status', 'errors', '_old_input']);
+        $request->session()->regenerate();
+
+        return redirect()->route('password.request')->withInput(['email' => $email]);
+    }
     public function sendPasswordOtp(Request $request, UserPasswordService $passwords): RedirectResponse
     {
         if ($request->user()) {
