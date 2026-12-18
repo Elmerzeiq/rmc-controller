@@ -21,6 +21,26 @@ class ImportValidationService
         return $value === null || $value === '' ? '0' : $value;
     }
 
+    public function soQuantity(mixed $value, string $header, array &$errors, bool $roundFractions = true): ?string
+    {
+        $quantity = $this->number($this->normalizeSoQuantity($value), $header, $errors, false, true);
+        if ($quantity === null) {
+            return null;
+        }
+        $integer = ImportCalculationFormula::roundToInteger($quantity);
+        if (! $roundFractions && bccomp($quantity, $integer, 6) !== 0) {
+            $errors[] = "$header harus berupa bilangan bulat tidak negatif.";
+
+            return null;
+        }
+        if (bccomp($integer, '999999999999', 0) > 0) {
+            $errors[] = "$header setelah pembulatan melebihi batas jumlah.";
+
+            return null;
+        }
+
+        return bcadd($integer, '0', 6);
+    }
     public function number(
         mixed $value,
         string $header,

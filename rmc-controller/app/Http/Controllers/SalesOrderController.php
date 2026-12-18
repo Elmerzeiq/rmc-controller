@@ -129,7 +129,7 @@ class SalesOrderController extends Controller
         $columns['validasi_bom'] = fn ($row) => $row['validasi_bom'];
         foreach ($selectedPeriods as $period) {
             $columns['month_'.$period->id] = fn ($row) => $row['months'][$period->id] === null
-                ? null : number_format((float) $row['months'][$period->id], 2, '.', ',');
+                ? null : number_format((float) $row['months'][$period->id], 0, '.', ',');
         }
         $allowedFields = $periods->map(fn ($period) => 'month_'.$period->id)->all();
         $request->validate(['column_options' => 'nullable|in:'.implode(',', array_keys($columns))]);
@@ -184,6 +184,7 @@ class SalesOrderController extends Controller
 
             return $exports->download('data-so', $headers, $values,
                 count($headers) > count($soFields) + 1 ? range(count($soFields) + 1, count($headers) - 1) : [],
+                count($headers) > count($soFields) + 1 ? array_fill_keys(range(count($soFields) + 1, count($headers) - 1), '#,##0') : [],
             );
         }
         $rows = $query ? $query->paginate($perPage)->withQueryString() : new LengthAwarePaginator([], 0, $perPage);

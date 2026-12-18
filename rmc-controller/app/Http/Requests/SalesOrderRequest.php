@@ -22,7 +22,7 @@ class SalesOrderRequest extends BaseRequest
             'base_month' => ['required', 'date_format:Y-m'],
             'end_month' => ['required', 'date_format:Y-m', 'after_or_equal:base_month'],
             'quantities' => ['present', 'array', 'max:120'],
-            'quantities.*' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,6'],
+            'quantities.*' => ['required', 'numeric', 'min:0', 'max:999999999999', 'regex:/^\d+(?:\.0+)?$/D'],
         ];
         foreach (ExcelHeaderMapper::SO as $field) {
             $rules[$field] = ['required', 'string', 'max:255'];
@@ -31,6 +31,10 @@ class SalesOrderRequest extends BaseRequest
         return $rules;
     }
 
+    public function messages(): array
+    {
+        return ['quantities.*.regex' => 'Qty bulanan harus berupa bilangan bulat tidak negatif.'];
+    }
     public function attributes(): array
     {
         return [...array_flip(ExcelHeaderMapper::SO), 'quantities' => 'Qty bulanan', 'quantities.*' => 'Qty bulanan'];

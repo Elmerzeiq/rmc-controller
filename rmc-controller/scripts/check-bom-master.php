@@ -587,7 +587,8 @@ try {
             $headers = $sheet->rangeToArray('A1:'.$sheet->getHighestColumn().'1')[0];
             $quantityColumn = array_search($dec->month->format('M-y'), $headers, true);
             $check($sheet->getCell('A2')->getValue() === '001' && $quantityColumn !== false &&
-                $sheet->getCell([$quantityColumn + 1, 2])->getDataType() === 'n',
+                $sheet->getCell([$quantityColumn + 1, 2])->getDataType() === 'n' &&
+                $sheet->getStyle([$quantityColumn + 1, 2])->getNumberFormat()->getFormatCode() === '#,##0',
                 'SO export preserves identifier text and numeric quantities.');
         }
         $book->disconnectWorksheets();

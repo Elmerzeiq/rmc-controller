@@ -276,3 +276,8 @@ php artisan up
 ```
 
 Pastikan backup berhasil sebelum melanjutkan. Perintah upgrade memakai MySQL, membulatkan nilai lama sebelum mengubah tipe, mempertahankan NULL, dan dapat dijalankan ulang. Periksa hasil upgrade sebelum membuka maintenance bila perintah gagal. Snapshot riwayat penutupan dan nilai variance tetap mempertahankan tipe/presisi historisnya.
+## Forecast SO bulanan bilangan bulat
+
+Quantity SO bulanan disimpan sebagai BIGINT. Input manual menerima bilangan bulat tidak negatif; kosong menjadi 0. Impor Excel membulatkan biasa sebelum preview/commit. Tampilan, filter, dan export Data SO memakai angka bulat; file sumber impor tetap diarsipkan apa adanya. USE BOM, harga, persentase, dan Level Stock tetap menggunakan presisi desimal.
+
+Instalasi baru memakai migration yang sudah ada. Database terpasang perlu backup dan upgrade saat maintenance: `php scripts/backup-database.php`, `php artisan down`, `php artisan rmc:upgrade-so-integers`, lalu `php artisan up` setelah upgrade berhasil. Perintah membulatkan data lama, mengubah kolom quantity menjadi BIGINT, serta memperbarui revision dan plan Calculation Material bila quantity berubah. Jangan menjalankan migrate:fresh untuk upgrade yang harus mempertahankan data.

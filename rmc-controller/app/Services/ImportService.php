@@ -111,12 +111,7 @@ class ImportService
                         true,
                     );
                 } elseif (isset($map['month']) && in_array($map['month'], $months, true)) {
-                    $quantity = $this->validator->number(
-                        $this->validator->normalizeSoQuantity($value),
-                        $label,
-                        $rowErrors,
-                        false,
-                    );
+                    $quantity = $this->validator->soQuantity($value, $label, $rowErrors);
                     if ($quantity !== null) {
                         $values['months'][$map['month']][$map['group']] = $quantity;
                     }
@@ -318,7 +313,7 @@ class ImportService
                             $this->validator->text($values[$field] ?? null, $label, $requiredErrors, true);
                         }
                         foreach ($months as $month) {
-                            $this->validator->number($values['months'][$month]['quantity'] ?? null, 'Qty '.$month, $requiredErrors);
+                            $this->validator->soQuantity($values['months'][$month]['quantity'] ?? null, 'Qty '.$month, $requiredErrors, false);
                         }
                     }
                     if ($requiredErrors) {

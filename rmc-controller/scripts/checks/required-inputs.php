@@ -247,7 +247,7 @@ use Illuminate\Support\Facades\Storage;
             $check($response->getStatusCode() === 200 && $response->original->getData()['quantities'] === $manual->validate($so)['quantities'],
                 'An empty or absent quantity payload becomes zero for every selected month.');
         }
-        foreach ([-1, 'invalid', ['invalid']] as $badQuantity) {
+        foreach ([-1, '1.5', '0,4', 'invalid', ['invalid']] as $badQuantity) {
             $response = $http('POST', route('sales-orders.preview'), [
                 ...$so, 'quantities' => [...$so['quantities'], '2048-11-01' => $badQuantity],
             ]);
@@ -301,6 +301,31 @@ use Illuminate\Support\Facades\Storage;
         $soHeaders = [...array_keys(ExcelHeaderMapper::SO), 'Nov-48', 'Dec-48'];
         $soRow = fn ($values, $quantities = [0, 0]) => [...array_map(fn ($field) => $values[$field] ?? null, array_values(ExcelHeaderMapper::SO)), ...$quantities];
         $importData = ['mode' => 'upsert', 'base_month' => '2048-11', 'end_month' => '2048-12'];
+        $check(\Illuminate\Support\Facades\Schema::getColumnType('sales_order_quantities', 'quantity') === 'integer',
+            'Fresh SQLite SO quantity storage is integer.');
+        DB::beginTransaction();
+        try {
+            foreach ([['1.4', '1'], ['1.5', '2'], ['1,6', '2'], ['0.4', '0'], ['0.5', '1']] as $index => [$incoming, $expected]) {
+                $identity = [...$so, 'destination' => 'SO-INTEGER-'.$index];
+                $batch = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow($identity, [$incoming, 0])]));
+                $check($batch->status === 'preview' && $batch->rows()->firstOrFail()->normalized_values['months']['2048-11-01']['quantity'] === bcadd($expected, '0', 6),
+                    'SO Excel preview rounds to integer: '.$incoming);
+                $imports->commit($batch);
+                $stored = SalesOrderQuantity::current()->whereHas('row', fn ($query) => $query->where('destination', $identity['destination']))
+                    ->whereHas('period', fn ($query) => $query->whereDate('month', '2048-11-01'))->firstOrFail();
+                $check($stored->quantity === bcadd($expected, '0', 6), 'SO commit stores the exact rounded preview quantity.');
+            }
+            $tampered = $imports->preview('SO', $importData, $workbook($soHeaders, [$soRow([...$so, 'destination' => 'SO-TAMPER-INTEGER'], [3, 0])]));
+            $previewRow = $tampered->rows()->firstOrFail();
+            $values = $previewRow->normalized_values;
+            $values['months']['2048-11-01']['quantity'] = '3.5';
+            $previewRow->update(['normalized_values' => $values]);
+            $before = SalesOrderQuantity::count();
+            $reject(fn () => $imports->commit($tampered), 'SO commit rejects a fractional tampered preview.');
+            $check(SalesOrderQuantity::count() === $before, 'Rejected fractional preview does not write quantities.');
+        } finally {
+            DB::rollBack();
+        }
         $soWithExtra = $imports->preview('SO', $importData, $workbook(
             ['Extra', ...$soHeaders, 'Jan-49'],
             [['discard', ...$soRow($so, [3, 4]), 99]],

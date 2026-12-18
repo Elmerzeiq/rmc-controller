@@ -102,3 +102,35 @@ Artisan::command('rmc:upgrade-a3-integers', function () {
 
     return 0;
 })->purpose('Bulatkan biasa dan ubah kolom jumlah A3 menjadi BIGINT; backup database terlebih dahulu');
+Artisan::command('rmc:upgrade-so-integers', function () {
+    $database = \Illuminate\Support\Facades\DB::connection();
+    if ($database->getDriverName() !== 'mysql') {
+        $this->error('Upgrade database terpasang ini memerlukan MySQL. Backup database terlebih dahulu.');
+
+        return 1;
+    }
+    $locked = (int) $database->selectOne("SELECT GET_LOCK('rmc_master_write', 15) AS acquired")->acquired === 1;
+    if (! $locked) {
+        $this->error('Data sedang diproses. Ulangi setelah proses selesai.');
+
+        return 1;
+    }
+    try {
+        if (Schema::getColumnType('sales_order_quantities', 'quantity') !== 'bigint') {
+            $changed = $database->table('sales_order_quantities')->whereRaw('quantity <> ROUND(quantity, 0)')->exists();
+            $database->table('sales_order_quantities')->update(['quantity' => $database->raw('ROUND(quantity, 0)')]);
+            Schema::table('sales_order_quantities', fn (Blueprint $table) => $table->bigInteger('quantity')->change());
+            if ($changed) {
+                $database->transaction(function () {
+                    \App\Models\PlanningState::query()->increment('revision');
+                    app(\App\Services\ImportCalculationService::class)->refreshPlans();
+                });
+            }
+        }
+        $this->info('Forecast SO bulanan sudah menggunakan BIGINT.');
+    } finally {
+        $database->selectOne("SELECT RELEASE_LOCK('rmc_master_write')");
+    }
+
+    return 0;
+})->purpose('Bulatkan biasa dan ubah quantity SO menjadi BIGINT; backup database terlebih dahulu');

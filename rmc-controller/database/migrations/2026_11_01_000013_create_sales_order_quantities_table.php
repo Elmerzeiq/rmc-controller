@@ -12,7 +12,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('sales_order_row_id')->constrained()->restrictOnDelete();
             $table->foreignId('planning_period_id')->constrained()->restrictOnDelete();
-            $table->decimal('quantity', 20, 6);
+            $table->bigInteger('quantity');
             $table->timestamp('superseded_at')->nullable()->index();
             $table->unique(['sales_order_row_id', 'planning_period_id'], 'so_row_period_unique');
             $table->timestamps();

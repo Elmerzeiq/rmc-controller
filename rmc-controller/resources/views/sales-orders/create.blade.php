@@ -43,7 +43,7 @@
                 @foreach ($periods as $period)
                     @php $month = $period->month->format('Y-m-d'); @endphp
                     <div class="col-md-6 col-xl-3">
-                        <x-form.input :name="'quantities[' . $month . ']'" :label="$period->month->translatedFormat('F Y')" :value="$quantities[$month] ?? 0" inputmode="decimal" placeholder="Kosong menjadi 0" />
+                        <x-form.input :name="'quantities[' . $month . ']'" :label="$period->month->translatedFormat('F Y')" :value="$quantities[$month] ?? 0" type="number" min="0" step="1" max="999999999999" inputmode="numeric" placeholder="Kosong menjadi 0" />
                     </div>
                 @endforeach
             </div>

@@ -133,7 +133,7 @@ try {
     $check(DB::table('notifications')->count() === $count, 'Identical manual save stays quiet despite new batch IDs.');
     $reject(fn () => $manual->save(completeSoFixture($data), $master->revision()), 'Stale manual input is rejected.');
     $check(DB::table('notifications')->count() === $count, 'Rejected save leaves no notification.');
-    $data = [...$data, 'revision' => PlanningState::current()->revision, 'end_month' => '2026-11', 'quantities' => ['2026-11-01' => '8.123456']];
+    $data = [...$data, 'revision' => PlanningState::current()->revision, 'end_month' => '2026-11', 'quantities' => ['2026-11-01' => '8.000000']];
     $order = $manual->save(completeSoFixture($data), $master->revision());
     $check(DB::table('notifications')->count() === $count + 2, 'Only the changed month is announced.');
     $item = $admin->notifications()->latest()->get()->first(fn ($item) => $item->data['updated'] === 1);
@@ -141,7 +141,7 @@ try {
 
     $change = $item->data['changes'][0];
     $check($change['erp_no'] === 'FG-1' && $change['quantity_before'] === '10.000000' &&
-        $change['quantity_after'] === '8.123456' && $change['difference'] === '-1.876544', 'Manual change preserves ERP and exact before/after/difference.');
+        $change['quantity_after'] === '8.000000' && $change['difference'] === '-2.000000', 'Manual change preserves ERP and exact before/after/difference.');
     $check(WorkspaceNotification::formatQuantity('999999999999.123456', true) === '+999,999,999,999.123456' &&
         WorkspaceNotification::formatQuantity('-0.000001', true) === '-0.000001' &&
         WorkspaceNotification::formatQuantity('0.000000', true) === '0', 'Quantity labels preserve large values, tiny differences and zero.');
@@ -150,7 +150,7 @@ try {
     $imports = app(ImportService::class);
     $fields = array_replace(array_fill_keys(array_values(ExcelHeaderMapper::SO), null), completeSoFixture(['erp_no' => 'FG-1']));
     $fields = completeSoFixture([...$fields, 'customer_code' => 'C-1', 'customer_name' => 'Customer', 'erp_no' => 'FG-1', 'part_no' => 'PART-1']);
-    $soBook = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Nov-26'], [[...array_values($fields), '8.123456']]);
+    $soBook = $workbook([...array_keys(ExcelHeaderMapper::SO), 'Nov-26'], [[...array_values($fields), '8.000000']]);
     $preview = $imports->preview('SO', ['base_month' => '2026-11', 'end_month' => '2026-11', 'mode' => 'upsert', 'reuse_file' => true], $soBook);
     $count = DB::table('notifications')->count();
     $check($preview->failed_rows === 0 && ! ($preview->summary['errors'] ?? []), 'SO Excel fixture passes preview.');
@@ -578,7 +578,7 @@ try {
                 'erp_no' => $customer === 'T-REMOVE' ? '000-FG-2' : 'FG-1', 'quantities' => ['2027-03-01' => $quantity]]), $master->revision());
         }
         $revisionRows = [];
-        foreach (['T-1' => '11.000001', 'T-2' => '18.999999', 'T-3' => '7', 'T-NEW' => '0'] as $customer => $quantity) {
+        foreach (['T-1' => '11.000000', 'T-2' => '19.000000', 'T-3' => '7', 'T-NEW' => '0'] as $customer => $quantity) {
             $row = completeSoFixture([...$fields, 'customer_code' => $customer, 'erp_no' => $customer === 'T-NEW' ? '000-FG-2' : 'FG-1']);
             $revisionRows[] = [...array_values($row), $quantity];
         }
@@ -589,7 +589,7 @@ try {
         $event = $admin->notifications()->get()->first(fn ($n) => ($n->data['month'] ?? '') === '2027-03-01' && ($n->data['updated'] ?? 0) === 2);
         $check($event !== null && count($event->data['changes']) === 4, 'Revision records only changed identities and retains zero-quantity additions/removals.');
         $changes = collect($event->data['changes'])->keyBy('customer_code');
-        $check($changes['T-1']['difference'] === '1.000001' && $changes['T-2']['difference'] === '-1.000001' &&
+        $check($changes['T-1']['difference'] === '1.000000' && $changes['T-2']['difference'] === '-1.000000' &&
             $changes['T-1']['erp_no'] === $changes['T-2']['erp_no'], 'Opposite changes for the same ERP remain separate rather than disappearing in a net total.');
         $check(! $changes->has('T-3') && $changes['T-NEW']['status'] === 'added' && $changes['T-REMOVE']['status'] === 'removed' &&
             $changes['T-NEW']['erp_no'] === '000-FG-2', 'Unchanged SO is omitted and ERP leading zeros are preserved.');
@@ -598,11 +598,11 @@ try {
         $previewItem = collect($json['items'])->first(fn ($n) => str_ends_with($n['open_url'], '/'.$event->id.'/open'));
         $check($previewItem !== null && $previewItem['changes_count'] === 4 && count($previewItem['changes']) === 3, 'Dropdown returns three details and the full count.');
         $page = $http('GET', '/notifications');
-        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1.000001') &&
-            str_contains($page->getContent(), '-1.000001') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
+        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), '+1') &&
+            str_contains($page->getContent(), '-1') && str_contains($page->getContent(), '000-FG-2'), 'History renders full before/after/difference details.');
         $storedChanges = $event->data['changes'];
         $manual->save(completeSoFixture([...$marchData, 'revision' => PlanningState::current()->revision, 'customer_code' => 'T-1',
-            'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000001']]), $master->revision());
+            'customer_name' => '<script>changed</script>', 'quantities' => ['2027-03-01' => '11.000000']]), $master->revision());
         $metadata = $admin->notifications()->get()->first(fn ($n) => collect($n->data['changes'] ?? [])->contains(fn ($c) => ($c['changed_fields'] ?? []) === ['Customer Name']));
         $check($metadata !== null && $metadata->data['changes'][0]['difference'] === '0.000000', 'Metadata-only revision explains changed columns with zero qty difference.');
         $check($event->fresh()->data['changes'] === $storedChanges, 'Later SO edits do not rewrite stored historical differences.');

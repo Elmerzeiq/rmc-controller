@@ -89,10 +89,7 @@ class SalesOrderManualService
         $quantities = [];
         foreach ($allowed as $month) {
             $numberErrors = [];
-            $quantity = $this->validator->number(
-                $this->validator->normalizeSoQuantity($incoming[$month] ?? null),
-                'Qty', $numberErrors, false, true,
-            );
+            $quantity = $this->validator->soQuantity($incoming[$month] ?? null, 'Qty', $numberErrors, false);
             if ($numberErrors) {
                 throw ValidationException::withMessages(['quantities.'.$month => $numberErrors]);
             }

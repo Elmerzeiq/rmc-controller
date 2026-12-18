@@ -123,7 +123,7 @@
                                         </span>
                                     </td>
                                     @foreach ($selectedPeriods as $period)
-                                        <td class="numeric fw-semibold">@number($row['months'][$period->id])</td>
+                                        <td class="numeric fw-semibold">@integer($row['months'][$period->id])</td>
                                     @endforeach
                                     @if (auth()->user()->can('import.manage') || auth()->user()->can('admin'))
                                         <td>
