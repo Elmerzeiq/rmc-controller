@@ -6,7 +6,7 @@
     <title>Masuk · {{ config('app.name') }}</title>
     @include('layouts.assets')
 </head>
-<body class="login-body">
+<body class="login-body" style="--login-background-image: url('{{ asset('assets/pt-sanoh-factory.png') }}');">
     @yield('content')
 </body>
 </html>

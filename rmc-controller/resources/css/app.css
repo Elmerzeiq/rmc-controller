@@ -633,7 +633,7 @@ body {
 .login-body {
     min-height: 100vh;
     background-color: var(--rmc-navy);
-    background-image: linear-gradient(rgba(10, 39, 87, 0.2), rgba(10, 39, 87, 0.35)), url('/assets/pt-sanoh-factory.png');
+    background-image: linear-gradient(rgba(10, 39, 87, 0.2), rgba(10, 39, 87, 0.35)), var(--login-background-image);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
