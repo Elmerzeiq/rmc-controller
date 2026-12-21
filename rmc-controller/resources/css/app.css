@@ -1405,3 +1405,29 @@ fieldset:disabled .upload-zone {
     top: 0;
     z-index: 2;
 }
+
+/* TV display reuses the dashboard and its current filters. */
+body.a3-tv-mode { overflow: hidden; }
+body.a3-tv-mode .sidebar,
+body.a3-tv-mode .sidebar-overlay,
+body.a3-tv-mode .topbar,
+body.a3-tv-mode .app-footer,
+body.a3-tv-mode [data-a3-display-filters],
+body.a3-tv-mode .a3-dashboard-display .pagination-footer,
+body.a3-tv-mode .a3-dashboard-display .column-filter-toolbar,
+body.a3-tv-mode .a3-dashboard-display a.btn { display: none !important; }
+body.a3-tv-mode .main-shell { margin-left: 0 !important; width: 100%; }
+body.a3-tv-mode .content-area { padding: 1rem; }
+body.a3-tv-mode .a3-dashboard-display {
+    height: calc(100dvh - 2rem);
+    display: flex;
+    flex-direction: column;
+    font-size: clamp(1rem, 1.15vw, 1.4rem);
+}
+body.a3-tv-mode .a3-dashboard-data-card { flex: 1; min-height: 0; margin-bottom: 0 !important; }
+body.a3-tv-mode .a3-dashboard-data-card > [data-column-filters] { height: 100%; min-height: 0; }
+body.a3-tv-mode .a3-dashboard-table-scroll { height: 100%; max-height: none; }
+body.a3-tv-mode .a3-dashboard-table-scroll td,
+body.a3-tv-mode .a3-dashboard-table-scroll th { padding: .85rem .65rem; }
+body.a3-tv-mode [data-a3-dashboard-autoscroll] { position: static; flex-shrink: 0; }
+body.a3-tv-mode .a3-dashboard-table-scroll thead th { background: var(--rmc-primary); color: #fff; font-size: .85rem; }

@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Dashboard A3')
 @section('content')
+<section class="a3-dashboard-display" data-a3-display>
 @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
 @php($formatInteger = [\App\Services\ImportCalculationFormula::class, 'formatInteger'])
 <div
@@ -12,8 +13,17 @@
 >
     <h1 class="h4 mb-0">Dashboard A3</h1>
     <div class="d-flex flex-wrap align-items-center gap-2">
-        <button type="button" class="btn btn-outline-primary" data-a3-autoscroll-start>Mulai auto-scroll</button>
-        <button type="button" class="btn btn-outline-danger" data-a3-autoscroll-stop hidden>Berhenti</button>
+        <button type="button" class="btn btn-outline-primary" data-a3-autoscroll-start>Mulai display TV</button>
+        <button type="button" class="btn btn-outline-danger" data-a3-autoscroll-stop hidden>Jeda</button>
+        <label class="d-flex align-items-center gap-2 small">Kecepatan
+            <select class="form-select form-select-sm w-auto" data-a3-display-speed>
+                <option value="20">Lambat</option>
+                <option value="40" selected>Sedang</option>
+                <option value="70">Cepat</option>
+            </select>
+        </label>
+        <button type="button" class="btn btn-outline-secondary" data-a3-display-fullscreen hidden>Layar penuh</button>
+        <button type="button" class="btn btn-outline-secondary" data-a3-display-exit hidden>Keluar mode TV</button>
         <span class="small text-secondary" data-a3-autoscroll-status role="status" aria-live="polite">Auto-scroll nonaktif.</span>
         <a href="{{ route('a3-report.index', ['warehouse' => $warehouseId]) }}" class="btn btn-outline-primary">A3 Report</a>
     </div>
@@ -25,7 +35,7 @@
         <span class="d-block small">Status membandingkan stok gudang dengan MIN material. Day Life menggunakan forecast pemakaian material bulan ini, belum dibagi per gudang.</span>
     @endif
 </p>
-<form method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
+<form data-a3-display-filters method="GET" action="{{ route('dashboard-a3.index') }}" class="card card-body mb-3">
     @if ($columnFilters)
         <input type="hidden" name="filters" value="{{ json_encode($columnFilters) }}" />
     @endif
@@ -61,7 +71,7 @@
         <button class="btn btn-primary" type="submit">Tampilkan</button>
     </div>
 </form>
-<div class="card mb-3">
+<div class="card mb-3 a3-dashboard-data-card">
             <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $materials->total()]">
         <div class="table-responsive a3-dashboard-table-scroll" data-a3-dashboard-scroll tabindex="0" role="region" aria-label="Data Dashboard A3">
             <table class="table table-sm align-middle">
@@ -93,6 +103,6 @@
         </div>
         </x-table-column-filters>
     </div>
-</div>
 <x-pagination :records="$materials" />
+</section>
 @endsection

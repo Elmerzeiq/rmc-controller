@@ -706,131 +706,182 @@ document.querySelectorAll('.a3-table').forEach((table) => {
 const a3DashboardAutoScroll = document.querySelector('[data-a3-dashboard-autoscroll]');
 const a3DashboardScroll = document.querySelector('[data-a3-dashboard-scroll]');
 if (a3DashboardAutoScroll && a3DashboardScroll) {
-    const startButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-start]');
-    const stopButton = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-stop]');
-    const status = a3DashboardAutoScroll.querySelector('[data-a3-autoscroll-status]');
-    const storageKey = 'rmc-a3-dashboard-autoscroll-v1';
+    const display = document.querySelector('[data-a3-display]');
+    const startButton = display.querySelector('[data-a3-autoscroll-start]');
+    const pauseButton = display.querySelector('[data-a3-autoscroll-stop]');
+    const exitButton = display.querySelector('[data-a3-display-exit]');
+    const fullscreenButton = display.querySelector('[data-a3-display-fullscreen]');
+    const speedSelect = display.querySelector('[data-a3-display-speed]');
+    const status = display.querySelector('[data-a3-autoscroll-status]');
+    const storageKey = 'rmc-a3-dashboard-tv-v1';
     let active = false;
-    let canContinue = true;
-    let navigatingBetweenPages = false;
-    let animationFrame = null;
-    let lastFrameTime = null;
+    let tvMode = false;
+    let frame = null;
+    let lastTime = null;
     let bottomSince = null;
+    let topUntil = 0;
+    let position = 0;
+    let lastRefresh = Date.now();
+    let storageAvailable = true;
+    let navigating = false;
 
-    const persistState = (running) => {
+    const save = () => {
         try {
-            if (running) window.sessionStorage.setItem(storageKey, '1');
-            else window.sessionStorage.removeItem(storageKey);
-
-            return true;
-        } catch (error) {
-            console.warn('Status auto-scroll A3 tidak dapat disimpan.', error);
-
-            return false;
+            if (tvMode) {
+                sessionStorage.setItem(storageKey, JSON.stringify({
+                    active, speed: speedSelect.value, lastRefresh,
+                }));
+            } else {
+                sessionStorage.removeItem(storageKey);
+            }
+            storageAvailable = true;
+        } catch {
+            storageAvailable = false;
         }
     };
-
-    const updateControls = () => {
+    const controls = () => {
         startButton.hidden = active;
-        stopButton.hidden = !active;
+        startButton.textContent = tvMode ? 'Lanjutkan' : 'Mulai display TV';
+        pauseButton.hidden = !active;
+        exitButton.hidden = !tvMode;
+        fullscreenButton.hidden = !tvMode || !!document.fullscreenElement;
+        document.body.classList.toggle('a3-tv-mode', tvMode);
     };
-
-    const stop = (message) => {
+    const pause = (message = 'Display dijeda. Klik Lanjutkan untuk meneruskan.') => {
         active = false;
-        if (animationFrame !== null) window.cancelAnimationFrame(animationFrame);
-        animationFrame = null;
-        lastFrameTime = null;
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+        lastTime = null;
         bottomSince = null;
-        persistState(false);
-        updateControls();
+        save();
+        controls();
         status.textContent = message;
     };
-
-    const scrollPage = (timestamp) => {
-        if (!active) return;
-        if (lastFrameTime === null) lastFrameTime = timestamp;
-
-        const elapsed = Math.min(timestamp - lastFrameTime, 100);
-        lastFrameTime = timestamp;
-        a3DashboardScroll.scrollBy({ top: elapsed * 0.04, left: 0, behavior: 'instant' });
-
-        const atBottom = a3DashboardScroll.scrollTop + a3DashboardScroll.clientHeight >= a3DashboardScroll.scrollHeight - 2;
-        if (atBottom) {
-            // Leave time to read the last rows, including pages that fit without scrolling.
-            if (bottomSince === null) bottomSince = timestamp;
-            if (timestamp - bottomSince < 3000) {
-                animationFrame = window.requestAnimationFrame(scrollPage);
-                return;
-            }
-            bottomSince = null;
-            animationFrame = null;
-            lastFrameTime = null;
-            const nextPageUrl = a3DashboardAutoScroll.dataset.nextPageUrl;
-            if (nextPageUrl) {
-                if (!canContinue) {
-                    stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk lanjut halaman.');
-                } else {
-                    status.textContent = 'Membuka halaman berikutnya.';
-                    navigatingBetweenPages = true;
-                    window.location.assign(nextPageUrl);
-                }
-            } else if (Number(a3DashboardAutoScroll.dataset.currentPage) === 1) {
-                status.textContent = 'Semua halaman selesai. Mengulang dari halaman pertama.';
-                a3DashboardScroll.scrollTo({ top: 0, left: a3DashboardScroll.scrollLeft, behavior: 'instant' });
-                // Keep checking even when all rows fit, so zoom or resizing can resume scrolling.
-                animationFrame = window.requestAnimationFrame(scrollPage);
-            } else if (!canContinue) {
-                stop('Auto-scroll berhenti karena browser tidak dapat menyimpan status untuk kembali ke halaman pertama.');
-            } else {
-                const firstPageUrl = a3DashboardAutoScroll.dataset.firstPageUrl;
-                if (!firstPageUrl) {
-                    stop('Auto-scroll tidak dapat kembali ke halaman pertama.');
-                } else {
-                    status.textContent = 'Semua halaman selesai. Kembali ke halaman pertama.';
-                    navigatingBetweenPages = true;
-                    window.location.assign(firstPageUrl);
-                }
-            }
-
+    const navigate = (url) => {
+        save();
+        if (!storageAvailable) {
+            pause('Browser tidak dapat menyimpan mode TV. Izinkan penyimpanan sesi untuk pergantian halaman.');
             return;
         }
-
-        animationFrame = window.requestAnimationFrame(scrollPage);
+        navigating = true;
+        status.textContent = 'Memperbarui data dan membuka halaman berikutnya…';
+        window.location.assign(url);
     };
-
-    const start = (resume = false) => {
+    const tick = (timestamp) => {
+        if (!active) return;
+        if (document.hidden) {
+            lastTime = null;
+            bottomSince = null;
+            frame = requestAnimationFrame(tick);
+            return;
+        }
+        if (lastTime === null) lastTime = timestamp;
+        const elapsed = Math.min(timestamp - lastTime, 100);
+        lastTime = timestamp;
+        if (timestamp >= topUntil) {
+            // Keep fractional pixels so slow scrolling also works on high-refresh displays.
+            position += elapsed * Number(speedSelect.value) / 1000;
+            a3DashboardScroll.scrollTop = position;
+        }
+        const maxScroll = Math.max(0, a3DashboardScroll.scrollHeight - a3DashboardScroll.clientHeight);
+        position = Math.min(position, maxScroll);
+        if (timestamp >= topUntil && a3DashboardScroll.scrollTop >= maxScroll - 1) {
+            bottomSince ??= timestamp;
+            if (timestamp - bottomSince >= 5000) {
+                const next = a3DashboardAutoScroll.dataset.nextPageUrl;
+                if (next) {
+                    navigate(next);
+                    return;
+                }
+                const first = a3DashboardAutoScroll.dataset.firstPageUrl;
+                if (Number(a3DashboardAutoScroll.dataset.currentPage) > 1 || Date.now() - lastRefresh >= 60000) {
+                    lastRefresh = Date.now();
+                    navigate(first || window.location.href);
+                    return;
+                }
+                position = 0;
+                a3DashboardScroll.scrollTop = 0;
+                bottomSince = null;
+                topUntil = timestamp + 3000;
+            }
+        } else {
+            bottomSince = null;
+        }
+        frame = requestAnimationFrame(tick);
+    };
+    const start = () => {
         if (active) return;
-
-        canContinue = resume || persistState(true);
+        tvMode = true;
         active = true;
-        updateControls();
-        status.textContent = canContinue
-            ? 'Auto-scroll aktif. Tekan Esc atau Berhenti untuk menghentikan.'
-            : 'Auto-scroll aktif di halaman ini, tetapi tidak dapat lanjut otomatis ke halaman berikutnya.';
-        animationFrame = window.requestAnimationFrame(scrollPage);
+        controls();
+        position = a3DashboardScroll.scrollTop;
+        lastTime = null;
+        bottomSince = null;
+        topUntil = performance.now() + 3000;
+        save();
+        status.textContent = 'Display aktif · jeda akhir 5 detik · data diperbarui setiap putaran (minimal 1 menit).';
+        frame = requestAnimationFrame(tick);
     };
-
-    startButton.addEventListener('click', () => start());
-    stopButton.addEventListener('click', () => stop('Auto-scroll dihentikan.'));
+    const fullscreen = async () => {
+        if (document.fullscreenElement) return;
+        try {
+            if (!document.documentElement.requestFullscreen) throw new Error('unsupported');
+            await document.documentElement.requestFullscreen();
+        } catch {
+            status.textContent = 'Mode TV aktif. Layar penuh tidak tersedia; gunakan tombol layar penuh browser jika diperlukan.';
+        }
+        controls();
+    };
+    startButton.addEventListener('click', () => {
+        start();
+        fullscreen();
+    });
+    pauseButton.addEventListener('click', () => pause());
+    fullscreenButton.addEventListener('click', fullscreen);
+    exitButton.addEventListener('click', async () => {
+        tvMode = false;
+        pause('Mode TV nonaktif.');
+        if (document.fullscreenElement) {
+            try { await document.exitFullscreen(); } catch { /* Browser may already have exited. */ }
+        }
+    });
+    speedSelect.addEventListener('change', save);
     document.addEventListener('keydown', (event) => {
-        if (active && event.key === 'Escape') stop('Auto-scroll dihentikan.');
+        if (tvMode && event.key === 'Escape') pause();
+    });
+    document.addEventListener('fullscreenchange', () => {
+        controls();
+        if (tvMode && !document.fullscreenElement && !navigating) {
+            pause('Layar penuh berakhir. Klik Lanjutkan atau keluar mode TV.');
+        }
     });
     a3DashboardScroll.addEventListener('wheel', () => {
-        if (active) stop('Auto-scroll dihentikan karena scroll manual pada tabel.');
+        if (active) pause('Display dijeda karena scroll manual.');
+    }, { passive: true });
+    a3DashboardScroll.addEventListener('touchstart', () => {
+        if (active) pause();
     }, { passive: true });
     window.addEventListener('pagehide', () => {
-        if (active && !navigatingBetweenPages) persistState(false);
+        if (!navigating) {
+            tvMode = false;
+            save();
+        }
     });
-
-    let shouldResume = false;
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted && tvMode) pause();
+    });
     try {
-        shouldResume = window.sessionStorage.getItem(storageKey) === '1';
-    } catch (error) {
-        console.warn('Status auto-scroll A3 tidak dapat dibaca.', error);
-    }
-    if (shouldResume) {
-        a3DashboardScroll.scrollTo({ top: 0, left: a3DashboardScroll.scrollLeft, behavior: 'instant' });
-        start(true);
+        const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+        if (stored) {
+            if (['20', '40', '70'].includes(stored.speed)) speedSelect.value = stored.speed;
+            if (Number.isFinite(stored.lastRefresh)) lastRefresh = stored.lastRefresh;
+            tvMode = true;
+            controls();
+            if (stored.active) start();
+            else pause();
+        }
+    } catch {
+        status.textContent = 'Klik Mulai display TV untuk memulai.';
     }
 }
 
