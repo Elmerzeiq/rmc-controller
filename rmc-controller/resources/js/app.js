@@ -964,3 +964,21 @@ document.querySelectorAll('input[data-transfer-integer]').forEach((input) => {
             ? '' : 'Jumlah transfer harus bilangan bulat lebih dari nol, maksimal 14 digit.');
     });
 });
+// Warehouse assignment only applies to the Warehouse role.
+document.querySelectorAll('form[data-user-warehouse-role]').forEach((form) => {
+    const field = form.querySelector('[data-user-warehouse-field]');
+    const select = field?.querySelector('select[name="warehouse_id"]');
+    if (!field || !select) return;
+    const updateWarehouse = () => {
+        const role = form.querySelector('input[name="roles[]"]:checked');
+        const needsWarehouse = !!form.dataset.userWarehouseRole && role?.value === form.dataset.userWarehouseRole;
+        field.hidden = !needsWarehouse;
+        select.disabled = !needsWarehouse;
+        select.required = needsWarehouse;
+    };
+    form.querySelectorAll('input[name="roles[]"]').forEach((role) => {
+        role.addEventListener('change', updateWarehouse);
+    });
+    updateWarehouse();
+    window.addEventListener('pageshow', updateWarehouse);
+});

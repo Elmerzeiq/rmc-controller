@@ -6,7 +6,12 @@
         section="Administrasi"
         subtitle="Perbarui akun, status, atau role."
     />
-    <form method="POST" action="{{ route('users.update', $user) }}">
+    @php
+        $warehouseRoleId = $roles->firstWhere('name', 'Warehouse')?->id;
+        $selectedRoleId = collect(old('roles', $user->roles->pluck('id')->all()))->first();
+        $needsWarehouse = $warehouseRoleId !== null && (string) $selectedRoleId === (string) $warehouseRoleId;
+    @endphp
+    <form data-user-warehouse-role="{{ $warehouseRoleId }}" method="POST" action="{{ route('users.update', $user) }}">
         @csrf
         @method('PUT')
         <div class="row g-4">
@@ -44,9 +49,11 @@
                         @endforeach
                     </div>
                     <p class="form-text">Setiap akun hanya memiliki satu role.</p>
-                    <x-form.select name="warehouse_id" label="Gudang pengguna"
+                    <div data-user-warehouse-field @if (! $needsWarehouse) hidden @endif>
+                    <x-form.select :required="$needsWarehouse" :disabled="! $needsWarehouse" name="warehouse_id" label="Gudang pengguna"
                         :options="$warehouses->mapWithKeys(fn ($warehouse) => [$warehouse->id => $warehouse->code . ' · ' . $warehouse->name])->all()"
                         :value="$user->warehouse_id" help="Wajib untuk role Warehouse. User hanya dapat mengakses stok gudang ini." />
+                    </div>
                     <button class="btn btn-primary" type="submit">Simpan pengguna</button>
                     <a class="btn btn-light" href="{{ route('users.index') }}">Batal</a>
                 </x-card>
