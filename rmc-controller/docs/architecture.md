@@ -1,4 +1,4 @@
-# Arsitektur RMC Control
+# Arsitektur W-PIS
 
 Aplikasi memakai satu rencana aktif dan periode bulanan global. Tidak ada pengelompokan planning cycle.
 

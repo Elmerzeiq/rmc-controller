@@ -1,6 +1,6 @@
-# SIPusing — Laravel 12 + MySQL
+# W-PIS — Laravel 12 + MySQL
 
-Aplikasi internal SIPusing (Sistem Informasi Purchasing) berbasis Laravel 12, PHP 8.3+, MySQL, Blade, Bootstrap 5.3, dan Vite untuk aset CSS/JavaScript. Implementasi berada pada folder ini: `rmc-controller/` di dalam workspace induk.
+Aplikasi internal W-PIS (Web Purchasing Inventory System) berbasis Laravel 12, PHP 8.3+, MySQL, Blade, Bootstrap 5.3, dan Vite untuk aset CSS/JavaScript. Implementasi berada pada folder ini: `rmc-controller/` di dalam workspace induk.
 
 ## Fitur yang terhubung
 
