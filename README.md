@@ -37,14 +37,14 @@ APP_TIMEZONE=Asia/Jakarta
 Database dapat dibuat dengan:
 
 ```powershell
-php scripts/create-database.php
+php scripts/create-database.php (opsional)
+bisa php artisan migrate SAJA
 ```
 
 Kemudian jalankan migration dan seeder:
 
 ```powershell
 php artisan migrate --seed
-php artisan rmc:upgrade-bom-details
 npm run dev
 ```
 
