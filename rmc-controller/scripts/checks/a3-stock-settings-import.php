@@ -103,14 +103,16 @@ try {
     $saveCiBom([...$ciFields, 'part_no_erp' => '000123', 'supplier_raw' => 'STOCK-IMPORT']);
     $base = ['period' => $ciDec->id, 'source' => null, 'warehouse_id' => $primary->id];
     $path = '/a3-report/import-stock/';
-    $headers = fn ($kind, $month = '2038-12') => ['SOURCE', 'PART NO ERP', 'UNIT', ($kind === 'beginning' ? 'BEGINNING' : 'MIN').' '.$month];
+    $headers = fn ($kind, $month = '2038-12') => $kind === 'minimum'
+        ? ['SOURCE', 'PART NO ERP', 'UNIT', 'MIN '.$month, 'MAX '.$month]
+        : ['SOURCE', 'PART NO ERP', 'UNIT', ($kind === 'beginning' ? 'BEGINNING' : 'OVERUSE %').' '.$month];
     $uploadStock = function ($kind, $file, $data) use ($httpKernel, &$cookies, $path) {
         return $httpKernel->handle(Request::create($path.$kind.'/preview', 'POST', $data,
             $cookies, ['file' => new UploadedFile($file, 'stock.xlsx', null, null, true)],
             ['HTTP_ACCEPT' => 'application/json']));
     };
     $latest = fn ($kind) => ImportBatch::where('type', $stockImports->definition($kind)['type'])->latest('id')->firstOrFail();
-    foreach (['beginning', 'minimum'] as $kind) {
+    foreach (['beginning', 'minimum', 'overuse'] as $kind) {
         $page = $http('GET', $path.$kind, [...$base, 'source' => '']);
         $check($page->getStatusCode() === 200, $kind.' import page renders: '.substr($page->getContent(), 0, 300));
         $dom = $ciXpath($page);
@@ -123,11 +125,15 @@ try {
         file_put_contents($file, ob_get_clean());
         $book = IOFactory::load($file);
         $sheet = $book->getActiveSheet();
-        $check($template->getStatusCode() === 200 && $sheet->rangeToArray('A1:D1')[0] === $headers($kind),
+        $lastColumn = count($headers($kind)) === 5 ? 'E' : 'D';
+        $check($template->getStatusCode() === 200 && $sheet->rangeToArray('A1:'.$lastColumn.'1')[0] === $headers($kind),
             'Template header binds '.$kind.' to the chosen month.');
-        $style = $sheet->getColumnDimension('D')->getXfIndex();
-        $check($style !== null && $book->getCellXfByIndex($style)->getNumberFormat()->getFormatCode() === '@',
-            'Quantity columns retain precision using Excel text formatting.');
+        $quantityColumns = $kind === 'minimum' ? ['D', 'E'] : ['D'];
+        $check(collect($quantityColumns)->every(function ($column) use ($sheet, $book) {
+            $style = $sheet->getColumnDimension($column)->getXfIndex();
+
+            return $style !== null && $book->getCellXfByIndex($style)->getNumberFormat()->getFormatCode() === '@';
+        }), 'Quantity/settings columns retain precision using Excel text formatting.');
         $check($sheet->getHighestRow() === $ci->materialOptions(null)->count() + 1, 'Template lists all eligible material identities.');
         $book->disconnectWorksheets();
     }
@@ -188,27 +194,50 @@ try {
     $check($pcs->fresh()->beginning_stock === '100.000000', 'Aggregate Beginning sums warehouse balances.');
     $before = $snapshot();
     $minUpload = $uploadStock('minimum', $workbook($headers('minimum'), [
-        ['IMPORT', '000-CI-MAT', 'PCS', 50], ['IMPORT', '000-CI-MAT', 'KG', 0],
+        ['IMPORT', '000-CI-MAT', 'PCS', 50, 550], ['IMPORT', '000-CI-MAT', 'KG', 0],
         ['LOCAL', '000-CI-MAT', 'PCS', 40], ['IMPORT', 'CI-UNUSED', 'PCS', null],
     ]), ['period' => $ciDec->id, 'source' => '']);
     $minimum = $latest('minimum');
     $check($minUpload->getStatusCode() === 302 && $minimum->status === 'preview' && $snapshot() === $before, 'MIN upload previews without altering operational data.');
     $response = $http('POST', $path.'minimum/'.$minimum->id.'/commit', ['confirmed' => 1]);
     $check($response->getStatusCode() === 302 && $pcs->fresh()->minimum_stock === '50.000000' &&
-        $lines[$kgCiKey]->fresh()->minimum_stock === '0.000000' && $lines[$localKey]->fresh()->minimum_stock === '40.000000', 'MIN confirmation updates values per material, UNIT and SOURCE.');
+        $pcs->fresh()->maximum_stock === '550.000000' && $lines[$kgCiKey]->fresh()->minimum_stock === '0.000000' &&
+        $lines[$localKey]->fresh()->minimum_stock === '40.000000', 'MIN/MAX confirmation updates values per material, UNIT and SOURCE.');
     $fractionalMinimum = $stockImports->preview('minimum', $workbook($headers('minimum'), [
         ['IMPORT', '000-CI-MAT', 'PCS', '50.5'],
     ]), ['period' => $ciDec->id, 'source' => 'IMPORT']);
     $check($fractionalMinimum->status === 'preview' &&
-        $fractionalMinimum->rows()->firstOrFail()->normalized_values['value'] === '51.000000',
+        $fractionalMinimum->rows()->firstOrFail()->normalized_values['minimum'] === '51.000000',
         'MIN import rounds fractional quantities to the nearest integer.');
-    $check($stock($ciKey)->beginning_stock === '100.000000' && $pcs->fresh()->address === '7.5' &&
-        $pcs->fresh()->maximum_stock === '500.000000', 'MIN import preserves Beginning, overuse percentage and MAX.');
+    $before = $snapshot();
+    $overuseUpload = $uploadStock('overuse', $workbook($headers('overuse'), [
+        ['IMPORT', '000-CI-MAT', 'PCS', '7.25'],
+    ]), ['period' => $ciDec->id, 'source' => '']);
+    $overuse = $latest('overuse');
+    $check($overuseUpload->getStatusCode() === 302 && $overuse->status === 'preview' &&
+        $overuse->rows()->firstOrFail()->normalized_values['value'] === '7.25' && $snapshot() === $before,
+        'Overuse import previews percentage values without changing report data.');
+    $response = $http('POST', $path.'overuse/'.$overuse->id.'/commit', ['confirmed' => 1]);
+    $check($response->getStatusCode() === 302 && $pcs->fresh()->address === '7.25' &&
+        $pcs->fresh()->minimum_stock === '50.000000' && $pcs->fresh()->maximum_stock === '550.000000',
+        'Overuse import saves the percentage and preserves MIN/MAX: '.json_encode([
+            'status' => $response->getStatusCode(), 'batch' => $overuse->fresh()->status,
+            'address' => $pcs->fresh()->address, 'min' => $pcs->fresh()->minimum_stock, 'max' => $pcs->fresh()->maximum_stock,
+        ]));
+    foreach (['-1', '100000.01', '1.234'] as $invalidPercent) {
+        $invalidOveruse = $stockImports->preview('overuse', $workbook($headers('overuse'), [
+            ['IMPORT', '000-CI-MAT', 'PCS', $invalidPercent],
+        ]), ['period' => $ciDec->id, 'source' => 'IMPORT']);
+        $check($invalidOveruse->status === 'invalid', 'Overuse rejects invalid percentage '.$invalidPercent.'.');
+    }
+    $check($stock($ciKey)->beginning_stock === '100.000000' && $pcs->fresh()->address === '7.25' &&
+        $pcs->fresh()->maximum_stock === '550.000000', 'Overuse import preserves Beginning, MIN and MAX.');
     $main = $http('GET', '/a3-report', ['period' => $ciDec->id, 'source' => '', 'warehouse' => $primary->id]);
     $dom = $ciXpath($main);
     $check($main->getStatusCode() === 200 && $dom->query('//a[@data-a3-import-beginning]')->length === 1 &&
         $dom->query('//a[@data-a3-import-minimum]')->length === 1 &&
-        $dom->query('//input[@name="beginning_stock" or @name="minimum_stock"]')->length === 0, 'A3 exposes two import actions and removes manual Beginning/MIN fields.');
+        $dom->query('//a[@data-a3-import-overuse]')->length === 1 &&
+        $dom->query('//input[@name="beginning_stock" or @name="minimum_stock"]')->length === 0, 'A3 exposes three import actions and removes manual Beginning/MIN fields.');
     $manual = ['revision' => $report->fresh()->revision, 'planning_revision' => PlanningState::current()->revision, 'line_id' => $pcs->id, 'address' => '8.5', 'maximum_stock' => '600'];
     $check($http('POST', '/a3-report/'.$report->id.'/material-settings', $manual)->getStatusCode() === 302 &&
         $pcs->fresh()->address === '8.5' && $pcs->fresh()->minimum_stock === '50.000000' &&
@@ -272,6 +301,12 @@ try {
         $reject(fn () => $stockImports->commit('minimum', $invalid), 'Invalid batches cannot commit.');
         $check($snapshot() === $before, 'Invalid imports leave all operational data unchanged.');
     }
+    $invalidMinMax = $stockImports->preview('minimum', $workbook($headers('minimum'), [
+        ['IMPORT', '000-CI-MAT', 'PCS', 60, 55],
+    ]), $base);
+    $check($invalidMinMax->status === 'invalid' &&
+        str_contains(implode(' ', $invalidMinMax->rows()->firstOrFail()->errors), 'MIN tidak boleh melebihi MAX'),
+        'MIN/MAX import rejects a pair where MIN exceeds MAX.');
     $reject(fn () => $stockImports->preview('minimum',
         $workbook($headers('minimum', '2039-01'), [['IMPORT', '000-CI-MAT', 'PCS', 1]]), $base),
         'Wrong-month template is rejected before preview.');
@@ -334,8 +369,13 @@ try {
     $whBatch = $latest('minimum');
     $check($whUpload->getStatusCode() === 302 &&
         $http('POST', $path.'minimum/'.$whBatch->id.'/commit', ['confirmed' => 1])->getStatusCode() === 302, 'Warehouse confirmation uses A3 permission rather than import manage.');
+    $check($http('GET', $path.'overuse', ['period' => $ciDec->id])->getStatusCode() === 403 &&
+        $http('GET', $path.'overuse/template', ['period' => $ciDec->id])->getStatusCode() === 403 &&
+        $uploadStock('overuse', $workbook($headers('overuse'), [['IMPORT', '000-CI-MAT', 'PCS', 8]]),
+            ['period' => $ciDec->id, 'source' => ''])->getStatusCode() === 403,
+        'Only Admin can open, download or upload Overuse imports.');
     auth()->guard('web')->setUser($viewer);
-    foreach (['beginning', 'minimum'] as $kind) {
+    foreach (['beginning', 'minimum', 'overuse'] as $kind) {
         $check($http('GET', $path.$kind, ['period' => $ciDec->id])->getStatusCode() === 403 &&
             $http('GET', $path.$kind.'/template', $base)->getStatusCode() === 403, 'Viewer cannot access '.$kind.' import or template.');
     }

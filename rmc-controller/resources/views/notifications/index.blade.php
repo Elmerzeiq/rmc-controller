@@ -6,7 +6,7 @@
         <nav class="inbox-tabs" aria-label="Kategori notifikasi">
             @foreach ($categories as $key => $label)
                 <a class="inbox-tab {{ $category === $key ? 'is-active' : '' }}"
-                    href="{{ route('notifications.index', array_filter(['category' => $key, 'status' => $status, 'q' => $search, 'date' => $date])) }}"
+                    href="{{ route('notifications.index', array_filter(['category' => $key, 'status' => $status, 'q' => $search, 'date' => $date ?? ''])) }}"
                     @if ($category === $key) aria-current="page" @endif>
                     <i class="bi {{ ['all' => 'bi-inbox', 'so' => 'bi-file-earmark-text', 'bom' => 'bi-diagram-3', 'a3' => 'bi-box-seam', 'calculation' => 'bi-calculator'][$key] }}" aria-hidden="true"></i>
                     {{ $label }}
@@ -26,7 +26,7 @@
                     <option value="read" @selected($status === 'read')>Sudah dibaca</option>
                 </select>
                 <label class="visually-hidden" for="notification-date">Tanggal notifikasi</label>
-                <input class="form-control form-control-sm" type="date" id="notification-date" name="date" value="{{ $date }}" aria-label="Tanggal notifikasi" />
+                <input class="form-control form-control-sm" type="date" id="notification-date" name="date" value="{{ $date ?? '' }}" aria-label="Tanggal notifikasi" />
                 <button class="btn btn-light btn-sm" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Cari</span></button>
             </form>
             <form method="POST" action="{{ route('notifications.read-all') }}">

@@ -50,9 +50,10 @@ $check($ciPageXpath->query('//a[@data-input-stock-level and contains(@href,"/cal
     $ciPageXpath->query('//a[@data-import-opening-stock]')->length === 1 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//tbody//a[@data-input-opening-stock]')->length === 0,
     'Opening stock and level targets have separate import actions.');
-$check($ciPageXpath->query('//button[@data-ci-details-toggle and @aria-pressed="false"]')->length === 1 &&
+$check($ciPageXpath->query('//details[@data-ci-column-picker]')->length === 1 &&
+    $ciPageXpath->query('//input[@data-ci-column-toggle]')->length > 0 &&
     $ciPageXpath->query('//*[@data-calculation-import-table]//thead/tr[1]/th[contains(@class,"ci-material")]')->length === 1,
-    'The compact report offers optional material detail and a fixed ERP identity column.');
+    'The compact report offers column visibility controls and a fixed ERP identity column.');
 $ciLaterPage = $ciXpath($http('GET', '/calculation-import', ['period' => $ciJan->id, 'q' => '000-CI-MAT']));
 $check($ciLaterPage->query('//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"]')->length === 3 &&
     trim($ciLaterPage->evaluate('string(//*[@data-calculation-import-table]//thead/tr[1]/th[@colspan="5"][1])')) === 'Jan-2039',

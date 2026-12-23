@@ -259,6 +259,29 @@ try {
         str_contains($minimumPresentation['message'] ?? '', 'batas MIN') &&
         ($minimumPresentation['cards'][0]['metrics'][0]['label'] ?? null) === 'Batas MIN',
         'Low-stock notification explicitly explains the MIN threshold.');
+    $maximumCount = $countKind('a3.maximum');
+    $a3->saveMaterialSettings($localLine->report()->first(), [
+        'revision' => $localLine->report()->first()->revision, 'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $localLine->id, 'source' => 'LOCAL', 'maximum_stock' => '5',
+    ]);
+    $maximumNotification = $admin->notifications()->get()->first(fn ($item) => $item->data['kind'] === 'a3.maximum' &&
+        $item->data['material_key'] === $localLine->material_key);
+    $maximumPresentation = $maximumNotification ? WorkspaceNotification::presentation($maximumNotification->data) : [];
+    $check($countKind('a3.maximum') === $maximumCount + 3 && $maximumNotification !== null &&
+        $maximumNotification->data['stock'] === '10.000000' && $maximumNotification->data['maximum'] === '5.000000' &&
+        ($maximumPresentation['title'] ?? null) === 'Peringatan MAX' &&
+        ($maximumPresentation['cards'][0]['metrics'][0]['label'] ?? null) === 'Batas MAX',
+        'Stock at or above MAX creates an A3 alert with the current stock and MAX threshold.');
+    $a3->saveMaterialSettings($localLine->report()->first(), [
+        'revision' => $localLine->report()->first()->revision, 'planning_revision' => PlanningState::current()->revision,
+        'line_id' => $localLine->id, 'source' => 'LOCAL', 'maximum_stock' => '11',
+    ]);
+    $maximumRecovered = $maximumNotification?->fresh();
+    $maximumShown = $maximumRecovered ? WorkspaceNotification::presentation($maximumRecovered->data) : [];
+    $check($countKind('a3.maximum') === $maximumCount + 3 &&
+        ($maximumRecovered?->data['alert_status'] ?? null) === 'recovered' &&
+        str_contains($maximumShown['title'] ?? '', 'Sudah normal'),
+        'Stock below MAX recovers the existing MAX alert without creating a duplicate.');
     $notifications->syncLowStock();
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $a3ChangesAfterUpdate = $countKind('a3.changed');
@@ -623,43 +646,32 @@ try {
         $read = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => WorkspaceNotification::DATABASE_TYPE, 'data' => $minData, 'read_at' => now()]);
         $differentType = $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => 'OtherNotification', 'data' => $soData]);
         $foreign = $viewer->notifications()->firstOrFail();
-        $viewerCount = $viewer->notifications()->count();
-        $unreadBefore = $admin->unreadNotifications()->count();
         $ordersBefore = DB::table('sales_order_quantities')->orderBy('id')->get()->toJson();
         $alertsBefore = DB::table('a3_stock_alert_states')->orderBy('material_key')->get()->toJson();
         $check($http('DELETE', '/notifications/'.$foreign->id)->getStatusCode() === 404 &&
-            $viewer->notifications()->whereKey($foreign->id)->exists(), 'A user cannot delete another user notification.');
-        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 404 &&
-            $admin->notifications()->whereKey($differentType->id)->exists(), 'Deletion is restricted to this feature notification type.');
-        $check($http('GET', '/notifications/'.$unread->id)->getStatusCode() === 405 &&
-            $admin->notifications()->whereKey($unread->id)->exists(), 'A GET request cannot delete a notification.');
-        $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 204 &&
-            $admin->notifications()->whereKey($unread->id)->whereNotNull('data->dismissed_at')->whereNotNull('read_at')->exists(), 'A user can dismiss their unread notification and retain its read dismissal record.');
-        $check($admin->unreadNotifications()->count() === $unreadBefore - 1 && $viewer->notifications()->count() === $viewerCount,
-            'Deleting unread updates only the owner unread count and leaves other recipients untouched.');
-        $check($http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 404, 'A repeated delete reports the item is already gone.');
-        Request::enableHttpMethodParameterOverride();
-        $htmlDelete = $kernel->handle(Request::create('/notifications/'.$read->id, 'POST', ['_method' => 'DELETE'], $cookies, [], ['HTTP_ACCEPT' => 'text/html']));
-        $check($htmlDelete->getStatusCode() === 302 && str_ends_with($htmlDelete->headers->get('Location'), '/notifications') &&
-            $admin->notifications()->whereKey($read->id)->whereNotNull('data->dismissed_at')->exists(), 'The history delete form redirects and preserves the dismissal record.');
-        $check($admin->unreadNotifications()->count() === $unreadBefore - 1, 'Deleting an already-read notification does not change the unread count.');
+            $viewer->notifications()->whereKey($foreign->id)->exists() &&
+            $http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 404 &&
+            $admin->notifications()->whereKey($differentType->id)->exists() &&
+            $http('DELETE', '/notifications/'.$unread->id)->getStatusCode() === 404 &&
+            $admin->notifications()->whereKey($unread->id)->whereNull('read_at')->exists(),
+            'Notification delete endpoints are unavailable and stored notifications remain untouched.');
         $count = DB::table('notifications')->count();
         $json = json_decode($http('GET', '/notifications/feed')->getContent(), true);
         $check(DB::table('notifications')->count() === $count &&
             DB::table('sales_order_quantities')->orderBy('id')->get()->toJson() === $ordersBefore &&
             DB::table('a3_stock_alert_states')->orderBy('material_key')->get()->toJson() === $alertsBefore,
-            'Deleting and refreshing do not recreate active MIN alerts or change SO/A3 state.');
-        $check(count($json['items']) > 0 && isset($json['items'][0]['delete_url']) &&
-            ! collect($json['items'])->contains(fn ($n) => $n['delete_url'] === url('/notifications/'.$unread->id)), 'Dropdown supplies delete URLs and excludes deleted items.');
+            'Refreshing notifications does not change SO/A3 state.');
+        $check(count($json['items']) > 0 && ! array_key_exists('delete_url', $json['items'][0]),
+            'Dropdown provides notification details without delete actions.');
         $page = $http('GET', '/notifications');
-        $check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'name="_method" value="DELETE"') &&
-            str_contains($page->getContent(), 'Hapus notifikasi'), 'History renders delete controls without nested forms.');
-        auth()->guard('web')->setUser($denied);
-        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 403, 'Users without data permission cannot delete notifications.');
-        auth()->guard('web')->setUser($inactive);
-        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 403, 'Inactive users cannot delete notifications.');
-        auth()->guard('web')->forgetUser();
-        $check($http('DELETE', '/notifications/'.$differentType->id)->getStatusCode() === 401, 'Guests cannot delete notifications.');
+        $check($page->getStatusCode() === 200 && ! str_contains($page->getContent(), 'Hapus notifikasi') &&
+            ! str_contains($page->getContent(), 'Hapus semua'), 'History renders without notification delete controls.');
+        $expectedDateCount = $admin->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
+            ->whereNull('data->dismissed_at')->whereDate('created_at', '2026-11-24')->count();
+        $dateFiltered = $http('GET', '/notifications', ['date' => '2026-11-24']);
+        $check($dateFiltered->getStatusCode() === 200 && str_contains($dateFiltered->getContent(), 'value="2026-11-24"') &&
+            str_contains($dateFiltered->getContent(), $expectedDateCount.' notifikasi'),
+            'Notification history filters by the selected calendar date.');
     } finally {
         DB::rollBack();
         auth()->guard('web')->setUser($admin);
