@@ -4,6 +4,7 @@
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
         $detailFields = ['part_no_old', 'specification', 'status', 'supplier_raw', 'category', 'price'];
+        $columnFields = array_values($columns);
     @endphp
     <x-page-header section="Perencanaan" title="Calculation Material" subtitle="Pantau plan pembelian, forecast, dan posisi stok material LOCAL dan IMPORT setiap bulan.">
         <a class="btn btn-outline-primary" href="{{ route('calculation-import.index', [...$query, 'export' => 1]) }}">
@@ -88,25 +89,46 @@
         <div class="ci-report-toolbar">
             <div>
                 <h2>Proyeksi material</h2>
-                <p>Tampilkan kolom tambahan untuk melihat rincian material.</p>
+                <p>Pilih kolom yang ditampilkan dan lihat rincian material.</p>
             </div>
-            <button
-                class="btn btn-outline-secondary btn-sm"
-                type="button"
-                data-ci-details-toggle
-                aria-pressed="false"
-                aria-controls="ci-table"
-            >
-                <i class="bi bi-layout-three-columns" aria-hidden="true"></i>
-                Detail material
-            </button>
         </div>
+        <details class="a3-column-picker ci-column-picker" data-ci-column-picker>
+            <summary>Atur kolom <span class="text-secondary ms-2" data-ci-column-summary aria-live="polite"></span></summary>
+            <div class="a3-column-options">
+                @foreach ($columns as $columnLabel => $columnField)
+                    @php
+                        $columnIndex = array_search($columnField, $columnFields, true);
+                    @endphp
+                    <label>
+                        <input
+                            class="form-check-input"
+                            type="checkbox"
+                            data-ci-column-toggle="{{ $columnIndex }}"
+                            checked
+                            @disabled($columnField === 'part_no_erp')
+                        />
+                        {{ $columnLabel }}
+                    </label>
+                @endforeach
+                <button class="btn btn-light btn-sm" type="button" data-ci-columns-hide-all>Sembunyikan kolom selain ERP</button>
+                <button class="btn btn-light btn-sm" type="button" data-ci-columns-reset disabled>Tampilkan semua</button>
+            </div>
+        </details>
         <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
         <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">
             <thead>
                 <tr>
                     @foreach ($columns as $label => $field)
-                        <th scope="col" rowspan="2" @if ($field === 'part_no_erp') data-column-filter-field="part_no_erp" @else data-column-filter-skip @endif @class([
+                        @php
+                            $columnIndex = array_search($field, $columnFields, true);
+                        @endphp
+                        <th
+                            scope="col"
+                            rowspan="2"
+                            data-ci-column="{{ $columnIndex }}"
+                            data-ci-freeze="{{ $columnIndex }}"
+                            @if ($field === 'part_no_erp') data-column-filter-field="part_no_erp" @else data-column-filter-skip @endif
+                            @class([
                             'numeric' => in_array($field, ['snp', 'price'], true),
                             'ci-material' => $field === 'part_no_erp',
                             'ci-detail' => in_array($field, $detailFields, true),
@@ -131,8 +153,14 @@
             <tbody>
                 @forelse ($rows as $row)
                     <tr>
-                        @foreach ($columns as $field)
-                            <td @class([
+                        @foreach ($columns as $label => $field)
+                            @php
+                                $columnIndex = array_search($field, $columnFields, true);
+                            @endphp
+                            <td
+                                data-ci-column="{{ $columnIndex }}"
+                                data-ci-freeze="{{ $columnIndex }}"
+                                @class([
                                 'numeric' => in_array($field, ['snp', 'price'], true),
                                 'code' => in_array($field, ['part_no_erp', 'part_no_old'], true),
                                 'wrap' => in_array($field, ['part_name', 'specification'], true),

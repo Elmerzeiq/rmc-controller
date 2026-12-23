@@ -369,16 +369,6 @@ document.addEventListener('click', (event) => {
     input.focus();
 });
 
-document.querySelectorAll('[data-ci-details-toggle]').forEach((button) => {
-    const report = button.closest('[data-import-calculation-report]');
-    if (!report) return;
-    button.addEventListener('click', () => {
-        const expanded = report.classList.toggle('ci-show-details');
-        button.setAttribute('aria-pressed', String(expanded));
-    });
-});
-
-
 const notificationBell = document.querySelector('[data-notification-bell]');
 if (notificationBell) {
     const trigger = notificationBell.querySelector('#notificationBell');
@@ -582,6 +572,116 @@ if (notificationBell) {
     });
 }
 
+
+function initializeCalculationFrozenColumns(table) {
+    const headers = [...table.querySelectorAll('thead [data-ci-freeze]')];
+    if (!headers.length) return;
+    const columns = headers.map((header) => ({
+        header,
+        cells: [...table.querySelectorAll('[data-ci-freeze="' + header.dataset.ciFreeze + '"]')],
+    }));
+    let frame = null;
+    const update = () => {
+        frame = null;
+        let left = 0;
+        let edge = -1;
+        const offsets = columns.map(({header}) => {
+            const offset = left;
+            const width = header.getBoundingClientRect().width;
+            if (width > 0) {
+                edge = columns.findIndex(({header: candidate}) => candidate === header);
+                left += width;
+            }
+            return offset;
+        });
+        columns.forEach(({cells}, index) => {
+            if (headers[index].getBoundingClientRect().width === 0) return;
+            cells.forEach((cell) => {
+                cell.style.setProperty('--ci-freeze-left', offsets[index] + 'px');
+                cell.classList.toggle('ci-freeze-edge', index === edge);
+            });
+        });
+        table.classList.add('ci-freeze-ready');
+    };
+    const schedule = () => {
+        if (frame === null) frame = window.requestAnimationFrame(update);
+    };
+    table.addEventListener('ci-columns-changed', schedule);
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(schedule);
+        headers.forEach((header) => observer.observe(header));
+        observer.observe(table.closest('.ci-table-scroll'));
+    } else {
+        window.addEventListener('resize', schedule);
+    }
+}
+
+function initializeCalculationColumnVisibility(table) {
+    const report = table.closest('[data-import-calculation-report]');
+    const picker = report?.querySelector('[data-ci-column-picker]');
+    if (!picker) return;
+    const toggles = [...picker.querySelectorAll('[data-ci-column-toggle]')];
+    const allowed = new Set(toggles.filter((input) => !input.disabled).map((input) => input.dataset.ciColumnToggle));
+    const storageKey = 'rmc-calculation-hidden-columns-v1';
+    let saved = [];
+    try {
+        const value = JSON.parse(window.localStorage.getItem(storageKey) || '[]');
+        if (Array.isArray(value)) saved = value;
+    } catch (error) {
+        // Preferences are optional when browser storage is unavailable.
+    }
+    const hidden = new Set(saved.filter((key) => allowed.has(key)));
+    const reset = picker.querySelector('[data-ci-columns-reset]');
+    const hideAll = picker.querySelector('[data-ci-columns-hide-all]');
+    const summary = picker.querySelector('[data-ci-column-summary]');
+    const apply = () => {
+        toggles.forEach((input) => {
+            const key = input.dataset.ciColumnToggle;
+            input.checked = input.disabled || !hidden.has(key);
+        });
+        table.querySelectorAll('[data-ci-column]').forEach((cell) => {
+            cell.classList.toggle('ci-column-hidden', hidden.has(cell.dataset.ciColumn));
+        });
+        if (reset) reset.disabled = hidden.size === 0;
+        if (hideAll) hideAll.disabled = hidden.size === allowed.size;
+        if (summary) summary.textContent = hidden.size ? hidden.size + ' kolom disembunyikan' : '';
+        table.dispatchEvent(new Event('ci-columns-changed'));
+    };
+    const persist = () => {
+        try {
+            window.localStorage.setItem(storageKey, JSON.stringify([...hidden]));
+        } catch (error) {
+            // Hide/unhide continues working without saved browser preferences.
+        }
+    };
+    toggles.forEach((input) => {
+        input.addEventListener('change', () => {
+            const key = input.dataset.ciColumnToggle;
+            if (!allowed.has(key)) return;
+            if (input.checked) hidden.delete(key);
+            else hidden.add(key);
+            apply();
+            persist();
+        });
+    });
+    hideAll?.addEventListener('click', () => {
+        allowed.forEach((key) => hidden.add(key));
+        apply();
+        persist();
+    });
+    reset?.addEventListener('click', () => {
+        hidden.clear();
+        apply();
+        persist();
+    });
+    apply();
+}
+
+document.querySelectorAll('[data-calculation-import-table]').forEach((table) => {
+    initializeCalculationColumnVisibility(table);
+    initializeCalculationFrozenColumns(table);
+});
 
 function initializeA3FrozenColumns(table) {
     const headers = [...table.querySelectorAll('thead [data-a3-freeze]')];
