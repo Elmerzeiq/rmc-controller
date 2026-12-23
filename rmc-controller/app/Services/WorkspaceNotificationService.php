@@ -127,14 +127,25 @@ class WorkspaceNotificationService
         }
         $month = $report->month->translatedFormat('F Y');
         $actor = auth()->user()?->name ?? 'Sistem';
-        $this->send([
+        $data = [
             'kind' => 'a3.changed',
             'title' => 'A3 Report '.$month.' berubah',
             'message' => $actor.' memperbarui data A3: '.$action.'.',
             'report_id' => $report->id,
             'month' => $report->month->format('Y-m-d'),
             'changes' => array_values($changes),
-        ], 'a3.view');
+        ];
+        $change = count($changes) === 1 ? $changes[0] : null;
+        $coalescible = $change !== null && in_array($change['field'] ?? '', ['Actual Out', 'Actual Out diubah'], true);
+        if ($coalescible) {
+            $identity = implode('|', [
+                $report->id, $change['source'] ?? '', $change['part_no_erp'] ?? '', $change['unit'] ?? '',
+                $change['warehouse'] ?? '', $change['date'] ?? '',
+            ]);
+            $data['alert_key'] = 'a3.actual_out:'.hash('sha256', $identity);
+        }
+
+        $this->send($data, 'a3.view', $coalescible);
     }
 
     private function soChanges(array $before, array $after): array
@@ -652,7 +663,7 @@ class WorkspaceNotificationService
         $this->send($data, 'master.view');
     }
 
-    private function send(array $data, string $permission = 'import.view'): void
+    private function send(array $data, string $permission = 'import.view', bool $updateExisting = false): void
     {
         $recipients = User::where('is_active', true)
             ->whereHas('roles.permissions', fn ($query) => $query->where('permissions.name', $permission));
@@ -671,7 +682,7 @@ class WorkspaceNotificationService
                     ->orWhereHas('roles', fn ($roles) => $roles->where('roles.name', 'Admin'));
             });
         }
-        $recipients->orderBy('id')->chunkById(100, function ($users) use ($data) {
+        $recipients->orderBy('id')->chunkById(100, function ($users) use ($data, $updateExisting) {
             foreach ($users as $user) {
                 $hash = WorkspaceNotification::dismissalHash($data);
                 if ($hash !== null && $user->notifications()
@@ -683,7 +694,8 @@ class WorkspaceNotificationService
                     $existing = $user->notifications()->where('type', WorkspaceNotification::DATABASE_TYPE)
                         ->where('data->alert_key', $data['alert_key'])->first();
                     if ($existing) {
-                        if (! empty($data['daily_summary']) && empty($existing->data['dismissed_at']) && $existing->data !== $data) {
+                        if ((! empty($data['daily_summary']) || $updateExisting) &&
+                            empty($existing->data['dismissed_at']) && $existing->data !== $data) {
                             $existing->forceFill(['data' => $data])->save();
                         }
                         continue;

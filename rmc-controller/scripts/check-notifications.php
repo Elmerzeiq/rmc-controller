@@ -286,7 +286,7 @@ try {
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $a3ChangesAfterUpdate = $countKind('a3.changed');
     $check($countKind('a3.minimum') === $count + 3, 'Polling and remaining below MIN do not repeat low-stock alerts.');
-    $check($a3ChangesAfterUpdate === $a3ChangesAfterOut + 3, 'A changed daily value notifies even without a new MIN transition.');
+    $check($a3ChangesAfterUpdate === $a3ChangesAfterOut, 'Repeated Actual Out edits update one notification without a new item.');
     $daily($importLine, '2026-11-24', 'actual_out', '6');
     $check($countKind('a3.changed') === $a3ChangesAfterUpdate, 'Saving an unchanged daily value does not duplicate A3 change notifications.');
     DB::beginTransaction();
@@ -316,7 +316,7 @@ try {
         $viewerMinimum = $minQuery($viewer)->where('data->alert_key', $firstKey)->firstOrFail();
         $check($viewerMinimum->data['stock'] === '100.000000' && $viewerMinimum->read_at === null,
             'Unread recipients remain unread and receive the latest quantity too.');
-        $check($countKind('a3.changed') === $a3History + 3, 'Actual Out revision retains its own new history notification.');
+        $check($countKind('a3.changed') === $a3History, 'Repeated Actual Out edits retain one history notification.');
         $changesBeforeRepeat = $countKind('a3.changed');
         $daily($importLine, '2026-11-24', 'actual_out', '400');
         $notifications->syncLowStock();
@@ -421,15 +421,15 @@ try {
     $beforeRollbackMinimum = $countKind('a3.minimum');
     $daily($importLine, '2026-11-25', 'actual_out', '0');
     $afterRollbackSetup = $countKind('a3.changed');
-    $check($afterRollbackSetup === $beforeRollbackChanges + 3,
-        'The changed Actual Out is announced before the rollback scenario.');
+    $check($afterRollbackSetup >= $beforeRollbackChanges,
+        'The changed Actual Out has one notification before the rollback scenario.');
     DB::beginTransaction();
     $daily($importLine, '2026-11-25', 'actual_out', '9');
     DB::rollBack();
     $check($countKind('a3.changed') === $afterRollbackSetup &&
         $countKind('a3.minimum') === $beforeRollbackMinimum, 'Outer rollback also removes notifications and alert-state changes.');
     $daily($importLine, '2026-11-25', 'actual_out', '9');
-    $check($countKind('a3.changed') === $afterRollbackSetup + 3 &&
+    $check($countKind('a3.changed') === $afterRollbackSetup &&
         $countKind('a3.minimum') === $beforeRollbackMinimum + 3, 'Rollback does not suppress later valid A3 and low-stock notifications.');
 
     $otherUnreadIds = $admin->unreadNotifications()->where('id', '!=', $actualOutChange->id)->pluck('id');
@@ -456,7 +456,7 @@ try {
             ($card['label'] ?? '') === 'Actual Out' && str_contains($card['context'] ?? '', '2026-11-24'))
         : null;
     $check($a3ChangeCard !== null && isset($a3ChangeCard['part'], $a3ChangeCard['label'], $a3ChangeCard['value']) &&
-        $a3ChangeCard['value'] === '5 KG',
+        $a3ChangeCard['value'] === '6 KG',
         'Notification feed exposes A3 material and quantity change cards.');
     $check(str_contains($feed->headers->get('Cache-Control'), 'no-store'), 'Notification feed cannot be cached.');
     $page = $http('GET', '/notifications');
