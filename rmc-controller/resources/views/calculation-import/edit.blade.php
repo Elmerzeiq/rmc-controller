@@ -3,6 +3,7 @@
 @section('content')
     @php
         $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $formatForecast = [\App\Services\ImportCalculationFormula::class, 'formatInteger'];
         $backUrl = route('calculation-import.index', ['period' => $period->id, 'q' => $row['part_no_erp'], 'source' => $source ?? '']);
     @endphp
     <x-page-header section="Calculation Material" title="Edit target level stok" :subtitle="$row['part_no_erp'].' · '.($row['unit'] ?? 'Tanpa UNIT').' · '.$row['source']">
@@ -10,7 +11,7 @@
     </x-page-header>
     <div class="panel-note mb-3">
         <strong>{{ $period->month->translatedFormat('F Y') }}</strong>
-        <div>Forecast bulan ini {{ $format($row['forecast']) }} · Forecast bulan berikutnya {{ $format($row['next_forecast']) }} · SNP {{ $format($row['snp']) }}</div>
+        <div>Forecast bulan ini {{ $formatForecast($row['forecast']) }} · Forecast bulan berikutnya {{ $formatForecast($row['next_forecast']) }} · SNP {{ $format($row['snp']) }}</div>
         <div>Contoh target 1.5 berarti stok akhir minimal mencukupi 1.5 kali forecast bulan berikutnya.</div>
     </div>
     @if ($locked)
