@@ -26,11 +26,13 @@ class NotificationController extends Controller
             'category' => ['nullable', 'in:all,so,bom,a3,calculation'],
             'status' => ['nullable', 'in:all,unread,read'],
             'q' => ['nullable', 'string', 'max:100'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
         $warehouseOnlyA3 = $request->user()->isWarehouseUser();
         $category = $warehouseOnlyA3 ? 'a3' : ($filters['category'] ?? 'all');
         $status = $filters['status'] ?? 'all';
         $search = trim($filters['q'] ?? '');
+        $date = $filters['date'] ?? '';
         $categories = $warehouseOnlyA3 ? ['a3' => 'A3'] : self::CATEGORIES;
         $counts = [];
         foreach ($categories as $key => $label) {
@@ -45,12 +47,15 @@ class NotificationController extends Controller
         if ($search !== '') {
             $query->where('data', 'like', '%'.$search.'%');
         }
+        if ($date !== '') {
+            $query->whereDate('created_at', $date);
+        }
         $notifications = $query->latest()->paginate(20)->withQueryString();
         $unreadCount = $counts[$category];
         $categoryTotal = $this->categoryQuery($this->notifications($request), $category)->count();
 
         return view('notifications.index', compact(
-            'notifications', 'unreadCount', 'categories', 'category', 'status', 'search', 'counts', 'categoryTotal',
+            'notifications', 'unreadCount', 'categories', 'category', 'status', 'search', 'date', 'counts',
         ));
     }
 
@@ -74,7 +79,6 @@ class NotificationController extends Controller
                 'kind' => $notification->data['kind'], 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at->format('d/m/Y H:i'),
                 'open_url' => route('notifications.open', $notification->id),
-                'delete_url' => route('notifications.destroy', $notification->id),
                 'changes' => array_map(
                     fn ($change) => $notification->data['kind'] === 'a3.changed'
                         ? WorkspaceNotification::a3ChangeDetails($change)
@@ -138,31 +142,6 @@ class NotificationController extends Controller
             ->whereNull('read_at')->update(['read_at' => now()]);
 
         return $request->expectsJson() ? response()->noContent() : back()->with('success', 'Semua notifikasi ditandai dibaca.');
-    }
-
-    public function destroyAll(Request $request)
-    {
-        $data = $request->validate([
-            'category' => ['required', 'in:all,so,bom,a3,calculation'],
-            'confirmed' => ['required', 'accepted'],
-        ]);
-        $deleted = app(WorkspaceNotificationService::class)->dismissNotifications(
-            $this->categoryQuery($this->notifications($request), $data['category']),
-        );
-
-        return redirect()->route('notifications.index', ['category' => $data['category']])
-            ->with('success', $deleted.' notifikasi dihapus.');
-    }
-
-    public function destroy(Request $request, string $notification)
-    {
-        $query = $this->notifications($request)->whereKey($notification);
-        (clone $query)->firstOrFail();
-        app(WorkspaceNotificationService::class)->dismissNotifications($query);
-
-        return $request->expectsJson()
-            ? response()->noContent()
-            : back()->with('success', 'Notifikasi dihapus.');
     }
 
     private function notifications(Request $request)

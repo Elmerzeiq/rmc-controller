@@ -578,15 +578,7 @@ if (notificationBell) {
                     detailsLink.href = item.details_url;
                     form.append(detailsLink);
                 }
-                const remove = node('button', 'btn btn-sm btn-outline-danger notification-delete');
-                remove.type = 'button';
-                remove.dataset.notificationDelete = item.delete_url;
-                remove.setAttribute('aria-label', `Hapus notifikasi: ${item.title}`);
-                remove.setAttribute('title', 'Hapus notifikasi');
-                const trashIcon = node('i', 'bi bi-trash');
-                trashIcon.setAttribute('aria-hidden', 'true');
-                remove.append(trashIcon);
-                row.append(form, remove);
+                row.append(form);
                 content.append(row);
             }
             // Preserve keyboard focus while a user is reading the open dropdown.
@@ -600,7 +592,6 @@ if (notificationBell) {
             clearTimeout(timeout);
         }
     }
-    // Finish an earlier poll before deleting so its response cannot restore a removed item.
     async function mutateNotification(url, method) {
         await refreshing;
         readAll.disabled = true;
@@ -612,35 +603,11 @@ if (notificationBell) {
                 headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
             });
             if ([401, 403, 419].includes(response.status)) stopped = true;
-            if (!response.ok && !(method === 'DELETE' && response.status === 404)) throw new Error('Perubahan notifikasi gagal.');
+            if (!response.ok) throw new Error('Perubahan notifikasi gagal.');
         } finally {
             clearTimeout(timeout);
         }
     }
-    list.addEventListener('click', async (event) => {
-        const button = event.target.closest('[data-notification-delete]');
-        if (!button || mutating || stopped) return;
-        event.preventDefault();
-        mutating = true;
-        button.disabled = true;
-        readAll.disabled = true;
-        let deleted = false;
-        try {
-            await mutateNotification(button.dataset.notificationDelete, 'DELETE');
-            button.closest('.notification-row')?.remove();
-            trigger.focus();
-            announcement.textContent = 'Notifikasi dihapus.';
-            deleted = true;
-        } catch (error) {
-            status.textContent = stopped ? 'Sesi atau akses berubah. Muat ulang halaman.' : 'Gagal menghapus notifikasi. Silakan coba lagi.';
-            status.classList.remove('d-none');
-        } finally {
-            mutating = false;
-            button.disabled = stopped;
-            readAll.disabled = stopped || previousCount === 0;
-        }
-        if (deleted) await refreshNotifications();
-    });
     readAll.addEventListener('click', async () => {
         if (mutating || stopped) return;
         mutating = true;

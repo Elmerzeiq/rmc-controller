@@ -6,7 +6,7 @@
         <nav class="inbox-tabs" aria-label="Kategori notifikasi">
             @foreach ($categories as $key => $label)
                 <a class="inbox-tab {{ $category === $key ? 'is-active' : '' }}"
-                    href="{{ route('notifications.index', array_filter(['category' => $key, 'status' => $status, 'q' => $search])) }}"
+                    href="{{ route('notifications.index', array_filter(['category' => $key, 'status' => $status, 'q' => $search, 'date' => $date])) }}"
                     @if ($category === $key) aria-current="page" @endif>
                     <i class="bi {{ ['all' => 'bi-inbox', 'so' => 'bi-file-earmark-text', 'bom' => 'bi-diagram-3', 'a3' => 'bi-box-seam', 'calculation' => 'bi-calculator'][$key] }}" aria-hidden="true"></i>
                     {{ $label }}
@@ -25,6 +25,8 @@
                     <option value="unread" @selected($status === 'unread')>Belum dibaca</option>
                     <option value="read" @selected($status === 'read')>Sudah dibaca</option>
                 </select>
+                <label class="visually-hidden" for="notification-date">Tanggal notifikasi</label>
+                <input class="form-control form-control-sm" type="date" id="notification-date" name="date" value="{{ $date }}" aria-label="Tanggal notifikasi" />
                 <button class="btn btn-light btn-sm" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Cari</span></button>
             </form>
             <form method="POST" action="{{ route('notifications.read-all') }}">
@@ -32,17 +34,6 @@
                 <input type="hidden" name="category" value="{{ $category }}" />
                 <button class="btn btn-light btn-sm" @disabled($unreadCount === 0) title="Tandai semua notifikasi kategori ini sebagai dibaca">
                     <i class="bi bi-envelope-open me-1" aria-hidden="true"></i>Tandai dibaca
-                </button>
-            </form>
-            <form method="POST" action="{{ route('notifications.destroy-all') }}"
-
-                data-confirm="{{ $category === 'all' ? 'Hapus SEMUA notifikasi Anda dari seluruh kategori?' : 'Hapus semua notifikasi Anda di kategori '.$categories[$category].'?' }} Data yang dihapus tidak dapat dikembalikan. Pencarian dan status baca tidak membatasi penghapusan.">
-                @csrf
-                @method('DELETE')
-                <input type="hidden" name="category" value="{{ $category }}" />
-                <input type="hidden" name="confirmed" value="1" />
-                <button class="btn btn-outline-danger btn-sm" @disabled($categoryTotal === 0)>
-                    <i class="bi bi-trash me-1" aria-hidden="true"></i>{{ $category === 'all' ? 'Hapus semua' : 'Hapus semua '.$categories[$category] }}
                 </button>
             </form>
         </div>
@@ -115,11 +106,6 @@
                         </form>
                     </div>
                 </details>
-                <form method="POST" action="{{ route('notifications.destroy', $notification->id) }}" class="inbox-delete">
-                    @csrf
-                    @method('DELETE')
-                    <button class="btn btn-sm" title="Hapus notifikasi" aria-label="Hapus notifikasi {{ $data['title'] }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
-                </form>
             </article>
         @empty
             <div class="inbox-empty"><i class="bi bi-inbox" aria-hidden="true"></i><strong>Tidak ada notifikasi</strong><span>{{ $search || $status !== 'all' ? 'Tidak ada yang cocok dengan pencarian dan filter ini.' : 'Pembaruan '.$categories[$category].' akan muncul di sini.' }}</span></div>

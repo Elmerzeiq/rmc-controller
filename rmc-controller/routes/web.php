@@ -51,9 +51,7 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::get('/feed', [NotificationController::class, 'feed'])->name('feed');
         Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
-        Route::delete('/delete-all', [NotificationController::class, 'destroyAll'])->name('destroy-all');
         Route::post('/{notification}/open', [NotificationController::class, 'open'])->whereUuid('notification')->name('open');
-        Route::delete('/{notification}', [NotificationController::class, 'destroy'])->whereUuid('notification')->name('destroy');
     });
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('units', UnitController::class)
