@@ -289,6 +289,7 @@ class A3ReportController extends Controller
 
     private function stockImportSelection(Request $request, string $kind): array
     {
+        abort_if($kind === 'overuse' && ! $request->user()->can('admin'), 403);
         $request->validate([
             'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
             'source' => ['nullable', 'string', 'in:LOCAL,IMPORT'],

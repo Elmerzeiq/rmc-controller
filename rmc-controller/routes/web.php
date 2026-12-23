@@ -186,7 +186,7 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         Route::get('{batch}/source', [A3ReportController::class, 'actualReceiptImportSource'])->whereNumber('batch')->name('source');
     });
     Route::middleware('can:a3.manage')->prefix('a3-report/import-stock/{kind}')->name('a3-report.stock-import.')
-        ->where(['kind' => 'beginning|minimum'])->group(function () {
+        ->where(['kind' => 'beginning|minimum|overuse'])->group(function () {
             Route::get('/', [A3ReportController::class, 'stockImport'])->name('index');
             Route::get('template', [A3ReportController::class, 'stockImportTemplate'])->name('template');
             Route::post('preview', [A3ReportController::class, 'previewStockImport'])->name('preview');

@@ -6,7 +6,8 @@ class A3StockSettingsImportRequest extends BaseRequest
 {
     public function authorize(): bool
     {
-        return (bool) $this->user()?->hasPermission('a3.manage');
+        return (bool) $this->user()?->hasPermission('a3.manage') &&
+            ($this->route('kind') !== 'overuse' || $this->user()?->can('admin'));
     }
 
     public function rules(): array

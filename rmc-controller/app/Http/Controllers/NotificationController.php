@@ -103,7 +103,7 @@ class NotificationController extends Controller
                 'period' => ! empty($data['month']) ? (PlanningPeriod::whereDate('month', $data['month'])->value('id') ?? 'all') : 'all',
                 'source' => $data['source'] ?? '', 'q' => $data['part_no_erp'],
             ]);
-        }        if ($data['kind'] === 'a3.minimum') {
+        }        if (in_array($data['kind'], ['a3.minimum', 'a3.maximum'], true)) {
             return redirect()->route('a3-report.index', [
                 'date_from' => $data['month'], 'date_to' => $data['date'], 'source' => $data['source'],
                 'filters' => json_encode(['part_no_erp' => [$data['part_no_erp']]]),

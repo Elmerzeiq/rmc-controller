@@ -111,9 +111,11 @@ class WorkspaceNotification extends Notification
         $quantity = static fn ($value, $unit = null) => $value === null
             ? 'Belum diatur' : self::formatUse((string) $value).($unit ? ' '.$unit : '');
         $kind = $data['kind'];
-        $recovered = $kind === 'a3.minimum' && ($data['alert_status'] ?? null) === 'recovered';
+        $thresholdKind = in_array($kind, ['a3.minimum', 'a3.maximum'], true);
+        $recovered = $thresholdKind && ($data['alert_status'] ?? null) === 'recovered';
         $title = match ($kind) {
             'a3.minimum' => $recovered ? 'MIN - Sudah pulih' : 'Peringatan MIN',
+            'a3.maximum' => $recovered ? 'MAX - Sudah normal' : 'Peringatan MAX',
             'a3.plan_use.overuse' => 'Pemakaian melebihi batas',
             'a3.plan_use.missing_out' => 'Actual Out tidak digunakan',
             default => 'Perubahan A3',
@@ -180,12 +182,12 @@ class WorkspaceNotification extends Notification
         } else {
             $cards[] = [
                 'part' => $data['part_no_erp'] ?? '-',
-                'label' => $kind === 'a3.minimum' ? 'On Hand Stock' : 'Actual Out',
+                'label' => $thresholdKind ? 'On Hand Stock' : 'Actual Out',
                 'context' => implode(' | ', array_filter([$data['warehouse'] ?? null, $data['date'] ?? null])),
-                'value' => $quantity($kind === 'a3.minimum' ? ($data['stock'] ?? null) : ($data['actual_out'] ?? null), $data['unit'] ?? null),
-                'metrics' => $kind === 'a3.minimum' ? [[
-                    'label' => 'Batas MIN',
-                    'value' => $quantity($data['minimum'] ?? null, $data['unit'] ?? null),
+                'value' => $quantity($thresholdKind ? ($data['stock'] ?? null) : ($data['actual_out'] ?? null), $data['unit'] ?? null),
+                'metrics' => $thresholdKind ? [[
+                    'label' => $kind === 'a3.minimum' ? 'Batas MIN' : 'Batas MAX',
+                    'value' => $quantity($data[$kind === 'a3.minimum' ? 'minimum' : 'maximum'] ?? null, $data['unit'] ?? null),
                 ]] : [],
             ];
             if ($kind === 'a3.plan_use.overuse') {
@@ -205,8 +207,10 @@ class WorkspaceNotification extends Notification
         return array_replace($data, [
             'title' => $title,
             'severity' => $recovered ? 'success' : ($data['severity'] ?? 'info'),
-            'message' => $kind === 'a3.minimum'
-                ? ($recovered ? 'Stok sudah pulih di atas batas MIN.' : 'Stok sudah mencapai atau berada di bawah batas MIN.')
+            'message' => $thresholdKind
+                ? ($kind === 'a3.minimum'
+                    ? ($recovered ? 'Stok sudah pulih di atas batas MIN.' : 'Stok sudah mencapai atau berada di bawah batas MIN.')
+                    : ($recovered ? 'Stok sudah kembali di bawah batas MAX.' : 'Stok sudah mencapai atau melebihi batas MAX.'))
                 : ($cards ? '' : 'Tidak ada rincian penerimaan, transfer, atau stok.'),
             'cards' => $cards, 'changes' => [],
         ]);
@@ -214,7 +218,7 @@ class WorkspaceNotification extends Notification
 
     public static function dismissalHash(array $data): ?string
     {
-        if (! in_array($data['kind'] ?? '', ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {
+        if (! in_array($data['kind'] ?? '', ['a3.minimum', 'a3.maximum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true)) {
             return null;
         }
         if (empty($data['material_key']) || empty($data['date'])) {
@@ -226,7 +230,7 @@ class WorkspaceNotification extends Notification
             $identity[] = (int) $data['warehouse_id'];
         }
 
-        if (($data['kind'] ?? '') === 'a3.minimum' && isset($data['alert_key'])) {
+        if (in_array($data['kind'] ?? '', ['a3.minimum', 'a3.maximum'], true) && isset($data['alert_key'])) {
             $identity[] = $data['alert_key'];
         }
 

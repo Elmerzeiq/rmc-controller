@@ -90,6 +90,11 @@
                     <a class="btn btn-outline-primary" data-a3-import-minimum href="{{ route('a3-report.stock-import.index', ['kind' => 'minimum', 'period' => $period?->id, 'source' => $source ?? '']) }}">
                         <i class="bi bi-upload" aria-hidden="true"></i>Import MIN / MAX
                     </a>
+                    @can('admin')
+                        <a class="btn btn-outline-primary" data-a3-import-overuse href="{{ route('a3-report.stock-import.index', ['kind' => 'overuse', 'period' => $period?->id, 'source' => $source ?? '']) }}">
+                            <i class="bi bi-upload" aria-hidden="true"></i>Import Overuse
+                        </a>
+                    @endcan
 
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
                         <i class="bi bi-upload" aria-hidden="true"></i>Import Actual Out / Transfer

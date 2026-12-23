@@ -30,6 +30,7 @@ class A3StockSettingsImportService
         return match ($kind) {
             'beginning' => ['type' => 'A3_BEGINNING', 'label' => 'Beginning', 'field' => 'beginning_stock'],
             'minimum' => ['type' => 'A3_MIN', 'label' => 'MIN / MAX', 'field' => 'minimum_stock'],
+            'overuse' => ['type' => 'A3_OVERUSE', 'label' => 'Overuse', 'field' => 'address'],
             default => abort(404),
         };
     }
@@ -38,6 +39,7 @@ class A3StockSettingsImportService
     {
         abort_unless($batch->type === $this->definition($kind)['type'] && $batch->mode === 'stock_settings' &&
             (int) $batch->user_id === (int) auth()->id(), 404);
+        abort_if($kind === 'overuse' && ! auth()->user()->can('admin'), 403);
         if ($kind === 'beginning') {
             $this->warehouse((int) $batch->summary['warehouse_id']);
         }
@@ -54,6 +56,7 @@ class A3StockSettingsImportService
     private function context(string $kind, array $data): array
     {
         abort_unless(auth()->user()?->hasPermission('a3.manage'), 403);
+        abort_if($kind === 'overuse' && ! auth()->user()->can('admin'), 403);
         abort_if(auth()->user()->isWarehouseUser() && auth()->user()->warehouseScopeId() === null, 403);
         $definition = $this->definition($kind);
         $period = PlanningPeriod::findOrFail($data['period']);
@@ -103,6 +106,9 @@ class A3StockSettingsImportService
                 return [$material['source'], $material['part_no_erp'], $material['unit'],
                     $format($line->minimum_stock), $format($line->maximum_stock)];
             }
+            if ($kind === 'overuse') {
+                return [$material['source'], $material['part_no_erp'], $material['unit'], $line->address];
+            }
             $value = $line->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock;
 
             return [$material['source'], $material['part_no_erp'], $material['unit'], $format($value)];
@@ -114,6 +120,8 @@ class A3StockSettingsImportService
         $headers = ['SOURCE', 'PART NO ERP', 'UNIT'];
         if ($kind === 'minimum') {
             $headers = [...$headers, 'MIN '.$context['period']->month->format('Y-m'), 'MAX '.$context['period']->month->format('Y-m')];
+        } elseif ($kind === 'overuse') {
+            $headers[] = 'OVERUSE % '.$context['period']->month->format('Y-m');
         } else {
             $headers[] = 'BEGINNING '.$context['period']->month->format('Y-m');
         }
@@ -144,13 +152,25 @@ class A3StockSettingsImportService
         return bcadd($integer, '0', 6);
     }
 
+    private function percentage(mixed $value, array &$errors): ?string
+    {
+        $value = is_string($value) || is_int($value) || is_float($value) ? str_replace(',', '.', trim((string) $value)) : '';
+        if (! preg_match('/^\d{1,6}(?:\.\d{1,2})?$/D', $value) || bccomp($value, '100000', 2) > 0) {
+            $errors[] = 'Batas overuse harus angka dari 0 sampai 100000, maksimal 2 angka desimal.';
+
+            return null;
+        }
+
+        return bcadd($value, '0', 2);
+    }
+
     private function before(array $context, string $kind, string $key): ?string
     {
         $line = $context['lines']->get($key);
 
         return $kind === 'beginning'
             ? $line?->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock
-            : $line?->minimum_stock;
+            : ($kind === 'overuse' ? $line?->address : $line?->minimum_stock);
     }
 
     private function errors(array $context, string $kind, array $entry): array
@@ -164,6 +184,14 @@ class A3StockSettingsImportService
         }
         if (! $context['materials']->has($key) || ! $line) {
             $errors[] = 'PART NO ERP, UNIT, dan SOURCE tidak ditemukan pada material aktif A3. Buka A3 untuk SOURCE ini terlebih dahulu.';
+
+            return $errors;
+        }
+        if ($kind === 'overuse') {
+            if ($entry['value'] !== null && app(MaterialMonthClosingGuard::class)->isMaterialLocked(
+                $context['period']->month->format('Y-m-d'), $key, $entry['source'])) {
+                $errors[] = 'Material terkait bulan yang sudah ditutup. Buka kembali penutupan terlebih dahulu.';
+            }
 
             return $errors;
         }
@@ -258,6 +286,8 @@ class A3StockSettingsImportService
             if ($kind === 'minimum') {
                 $expected['MIN '.$context['period']->month->format('Y-m')] = 'minimum';
                 $expected['MAX '.$context['period']->month->format('Y-m')] = 'maximum';
+            } elseif ($kind === 'overuse') {
+                $expected['OVERUSE % '.$context['period']->month->format('Y-m')] = 'value';
             } else {
                 $expected['BEGINNING '.$context['period']->month->format('Y-m')] = 'value';
             }
@@ -274,7 +304,7 @@ class A3StockSettingsImportService
                     $value = $this->workbook->scalar($raw);
                     if (in_array($field, ['value', 'minimum', 'maximum'], true)) {
                         if ($value !== null && (! is_string($value) || trim($value) !== '')) {
-                            $entry[$field] = $this->quantity($value, $rowErrors);
+                            $entry[$field] = $kind === 'overuse' ? $this->percentage($value, $rowErrors) : $this->quantity($value, $rowErrors);
                         }
                     } else {
                         if (is_numeric($value) && ! is_array($raw)) {

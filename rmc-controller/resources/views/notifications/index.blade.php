@@ -46,7 +46,7 @@
                 $cards = $data['cards'] ?? [];
                 $preview = collect($cards)->take(2)->map(fn ($card) => $card['part'].' · '.$card['label'].' '.$card['value']
                     .collect($card['metrics'] ?? [])->map(fn ($metric) => ' · '.$metric['label'].' '.$metric['value'])->implode(''))->implode(' | ');
-                $isAlert = ($data['alert_status'] ?? null) !== 'recovered' && (($data['severity'] ?? '') === 'danger' || in_array($data['kind'], ['a3.minimum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true));
+                $isAlert = ($data['alert_status'] ?? null) !== 'recovered' && (($data['severity'] ?? '') === 'danger' || in_array($data['kind'], ['a3.minimum', 'a3.maximum', 'a3.plan_use.overuse', 'a3.plan_use.missing_out'], true));
             @endphp
             <article class="inbox-row {{ $notification->read_at ? '' : 'is-unread' }}">
                 <span class="inbox-dot" title="{{ $notification->read_at ? 'Sudah dibaca' : 'Belum dibaca' }}"></span>

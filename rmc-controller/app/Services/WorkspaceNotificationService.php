@@ -213,46 +213,70 @@ class WorkspaceNotificationService
                 ->lockForUpdate()->pluck('is_low', 'material_key');
             foreach ($lines as $line) {
                 $stock = $line->actualStockAt($today);
-                if ($stock === null || $line->minimum_stock === null) {
+                if ($stock === null) {
                     continue;
                 }
-                $low = bccomp($stock, $line->minimum_stock, 6) <= 0;
-                $wasLow = (bool) $states->get($line->material_key, false);
-                if ($wasLow !== $low) {
-                    $values = ['is_low' => $low, 'updated_at' => now()];
-                    if ($states->has($line->material_key)) {
-                        DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
-                    } else {
-                        DB::table('a3_stock_alert_states')->insert([
-                            ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
-                        ]);
+                if ($line->minimum_stock !== null) {
+                    $low = bccomp($stock, $line->minimum_stock, 6) <= 0;
+                    $wasLow = (bool) $states->get($line->material_key, false);
+                    if ($wasLow !== $low) {
+                        $values = ['is_low' => $low, 'updated_at' => now()];
+                        if ($states->has($line->material_key)) {
+                            DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
+                        } else {
+                            DB::table('a3_stock_alert_states')->insert([
+                                ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
+                            ]);
+                        }
+                    }
+                    $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
+                    $data = [
+                        'kind' => 'a3.minimum', 'title' => $line->part_no_erp,
+                        'message' => 'On Hand Stock: '.$this->number($stock).' '.($line->unit ?? ''),
+                        'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
+                        'source' => $materials[$line->material_key]['source'], 'unit' => $line->unit,
+                        'stock' => $stock, 'minimum' => $line->minimum_stock,
+                        'date' => $date, 'month' => $line->report->month->toDateString(),
+                        'alert_status' => $low ? 'active' : 'recovered',
+                        'recovered_at' => $low ? null : now()->toIso8601String(),
+                    ];
+                    if ($wasLow) {
+                        $this->updateThresholdNotifications('a3.minimum', $line->material_key, $data);
+                    } elseif ($low) {
+                        $this->send($data + ['alert_key' => 'a3.minimum:'.$line->material_key.':'.Str::uuid()], 'a3.view');
                     }
                 }
-                $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
-                $data = [
-                    'kind' => 'a3.minimum', 'title' => $line->part_no_erp,
-                    'message' => 'On Hand Stock: '.$this->number($stock).' '.($line->unit ?? ''),
-                    'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
-                    'source' => $materials[$line->material_key]['source'], 'unit' => $line->unit,
-                    'stock' => $stock, 'minimum' => $line->minimum_stock,
-                    'date' => $date, 'month' => $line->report->month->toDateString(),
-                    'alert_status' => $low ? 'active' : 'recovered',
-                    'recovered_at' => $low ? null : now()->toIso8601String(),
-                ];
-                if ($wasLow) {
-                    $this->updateMinimumNotifications($line->material_key, $data);
-                } elseif ($low) {
-                    // A new low-stock episode can occur again on the same date.
-                    $this->send($data + ['alert_key' => 'a3.minimum:'.$line->material_key.':'.Str::uuid()], 'a3.view');
+                $maximum = $line->maximum_stock;
+                $activeMaximum = DB::table('notifications')->where('type', WorkspaceNotification::DATABASE_TYPE)
+                    ->where('data->kind', 'a3.maximum')->where('data->material_key', $line->material_key)
+                    ->whereNull('data->recovered_at')->exists();
+                $high = $maximum !== null && bccomp($stock, $maximum, 6) >= 0;
+                if ($high || $activeMaximum) {
+                    $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
+                    $data = [
+                        'kind' => 'a3.maximum', 'title' => $line->part_no_erp,
+                        'message' => 'On Hand Stock: '.$this->number($stock).' '.($line->unit ?? ''),
+                        'material_key' => $line->material_key, 'part_no_erp' => $line->part_no_erp,
+                        'source' => $materials[$line->material_key]['source'], 'unit' => $line->unit,
+                        'stock' => $stock, 'maximum' => $maximum,
+                        'date' => $date, 'month' => $line->report->month->toDateString(),
+                        'alert_status' => $high ? 'active' : 'recovered',
+                        'recovered_at' => $high ? null : now()->toIso8601String(),
+                    ];
+                    if ($activeMaximum) {
+                        $this->updateThresholdNotifications('a3.maximum', $line->material_key, $data);
+                    } elseif ($high) {
+                        $this->send($data + ['alert_key' => 'a3.maximum:'.$line->material_key.':'.Str::uuid()], 'a3.view');
+                    }
                 }
             }
         }, 3);
     }
 
-    private function updateMinimumNotifications(string $materialKey, array $changes): void
+    private function updateThresholdNotifications(string $kind, string $materialKey, array $changes): void
     {
         $alerts = DB::table('notifications')->where('type', WorkspaceNotification::DATABASE_TYPE)
-            ->where('data->kind', 'a3.minimum')->where('data->material_key', $materialKey)
+            ->where('data->kind', $kind)->where('data->material_key', $materialKey)
             ->whereNull('data->recovered_at')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->get();
         // Only the latest episode per recipient is live; older legacy alerts remain history.
         $alerts = $alerts->sortByDesc(fn ($alert) => isset(json_decode($alert->data, true)['alert_key']))
