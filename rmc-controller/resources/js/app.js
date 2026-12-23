@@ -51,6 +51,108 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeSidebar();
 });
 
+// Excel-like sizing for the Master SO table. Preferences are scoped to this table.
+document.querySelectorAll('[data-sales-orders-table][data-table-key]').forEach((container) => {
+    const table = container.querySelector('table');
+    if (!table?.tHead || !table.tBodies.length) return;
+    const key = `rmc-table-size:${container.dataset.tableKey}`;
+    let saved = {};
+    try {
+        saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
+    } catch (error) {
+        console.warn('Ukuran tabel SO tidak dapat dibaca.', error);
+    }
+    const headers = Array.from(table.tHead.rows[0].cells);
+    const bodyRows = Array.from(table.tBodies[0].rows);
+    const controls = table.closest('[data-column-filters]')?.parentElement;
+    const columnKey = (cell, index) => cell.dataset.columnFilterField || (index === 0 ? '_number' : index === headers.length - 1 ? '_actions' : `column-${index}`);
+    const persist = () => {
+        try { localStorage.setItem(key, JSON.stringify(saved)); }
+        catch (error) { console.warn('Ukuran tabel SO tidak dapat disimpan.', error); }
+    };
+    const apply = () => {
+        headers.forEach((header, index) => {
+            const width = saved.columns?.[columnKey(header, index)];
+            header.style.width = width ? `${width}px` : '';
+            header.style.minWidth = width ? `${width}px` : '';
+            header.style.maxWidth = width ? `${width}px` : '';
+            Array.from(table.rows).slice(1).forEach((row) => {
+                const cell = row.cells[index];
+                if (!cell) return;
+                cell.style.width = width ? `${width}px` : '';
+                cell.style.minWidth = width ? `${width}px` : '';
+                cell.style.maxWidth = width ? `${width}px` : '';
+            });
+        });
+        bodyRows.forEach((row, index) => { row.style.height = saved.rows?.[index] ? `${saved.rows[index]}px` : ''; });
+        table.classList.toggle('so-wrap-text', saved.wrap === true);
+        const wrap = controls?.querySelector('[data-so-table-wrap]');
+        wrap?.setAttribute('aria-pressed', String(saved.wrap === true));
+        wrap?.classList.toggle('active', saved.wrap === true);
+    };
+    const addHandle = (cell, type, index) => {
+        const handle = document.createElement('span');
+        handle.className = `so-resize-handle so-resize-${type}`;
+        handle.setAttribute('role', 'separator');
+        handle.setAttribute('aria-orientation', type === 'column' ? 'vertical' : 'horizontal');
+        handle.setAttribute('aria-label', type === 'column' ? `Ubah lebar kolom ${index + 1}` : `Ubah tinggi baris ${index + 1}`);
+        handle.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const startX = event.clientX, startY = event.clientY;
+            const startSize = type === 'column' ? cell.getBoundingClientRect().width : cell.parentElement.getBoundingClientRect().height;
+            const minSize = type === 'column' ? 48 : 28;
+            const move = (moveEvent) => {
+                const size = Math.max(minSize, startSize + (type === 'column' ? moveEvent.clientX - startX : moveEvent.clientY - startY));
+                if (type === 'column') {
+                    saved.columns ||= {};
+                    saved.columns[columnKey(cell, index)] = Math.round(size);
+                } else {
+                    saved.rows ||= {};
+                    saved.rows[index] = Math.round(size);
+                }
+                apply();
+            };
+            const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); persist(); };
+            document.addEventListener('pointermove', move);
+            document.addEventListener('pointerup', up, { once: true });
+        });
+        cell.append(handle);
+    };
+    headers.forEach((header, index) => addHandle(header, 'column', index));
+    bodyRows.forEach((row, index) => {
+        const cell = row.cells[0];
+        if (cell) addHandle(cell, 'row', index);
+    });
+    controls?.querySelector('[data-so-table-wrap]')?.addEventListener('click', () => {
+        saved.wrap = !saved.wrap;
+        apply();
+        persist();
+    });
+    controls?.querySelector('[data-so-table-autofit]')?.addEventListener('click', () => {
+        saved.columns = {};
+        saved.rows = {};
+        apply();
+        requestAnimationFrame(() => {
+            headers.forEach((header, index) => {
+                const cells = Array.from(table.rows).map((row) => row.cells[index]).filter(Boolean);
+                const widest = Math.max(...cells.map((cell) => {
+                    const clone = cell.cloneNode(true);
+        clone.style.cssText = 'position:absolute;visibility:hidden;width:max-content;max-width:none;white-space:nowrap';
+                    document.body.append(clone);
+                    const width = clone.getBoundingClientRect().width;
+                    clone.remove();
+                    return width;
+                }), 72);
+                saved.columns[columnKey(header, index)] = Math.min(480, Math.ceil(widest + 8));
+            });
+            apply();
+            persist();
+        });
+    });
+    apply();
+});
+
 document.querySelectorAll('select[data-page-size]').forEach((select) => {
     select.addEventListener('change', () => select.form?.requestSubmit());
 });

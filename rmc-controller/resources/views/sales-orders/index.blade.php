@@ -79,18 +79,29 @@
                 <span class="small text-secondary">Qty per bulan forecast</span>
             </div>
             @if ($rows->count() || $columnFilters)
+                <div class="so-table-tools" role="toolbar" aria-label="Pengaturan ukuran tabel SO">
+                    <button class="btn btn-light btn-sm" type="button" data-so-table-autofit>
+                        <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
+                        Auto-fit
+                    </button>
+                    <button class="btn btn-light btn-sm" type="button" data-so-table-wrap aria-pressed="false">
+                        <i class="bi bi-text-wrap" aria-hidden="true"></i>
+                        Wrap text
+                    </button>
+                    <span class="small text-secondary">Tarik tepi header untuk lebar kolom dan tepi nomor baris untuk tinggi baris.</span>
+                </div>
                 @php
                     $deleteScope = $selectedPeriods->isEmpty() ? '' : ($selectedPeriods->count() === 1
                         ? $selectedPeriods->first()->month->translatedFormat('F Y')
                         : $selectedPeriods->first()->month->format('M Y') . ' — ' . $selectedPeriods->last()->month->format('M Y'));
                 @endphp
                 <x-table-column-filters :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
-                    <x-table data-sales-orders-table>
+                    <x-table data-sales-orders-table data-table-key="master-so">
                         <thead>
                             <tr>
                                 <th scope="col" data-column-filter-skip>No</th>
                                 @foreach ($soFields as $label => $field)
-                                    <th data-column-filter-field="{{ $field }}" @class(['sticky-cell' => $loop->first])>{{ $label }}</th>
+                                    <th data-column-filter-field="{{ $field }}">{{ $label }}</th>
                                 @endforeach
                                 <th scope="col" data-column-filter-field="validasi_bom">VALIDASI BOM</th>
                                 @foreach ($selectedPeriods as $period)
@@ -109,7 +120,6 @@
                                     @foreach ($soFields as $field)
                                         <td
                                             @class([
-                                                'sticky-cell' => $loop->first,
                                                 'code' => in_array($field, ['customer_code', 'model_code', 'part_no', 'erp_no'], true),
                                                 'wrap' => in_array($field, ['customer_name', 'model_name'], true)
                                             ])
