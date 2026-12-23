@@ -29,7 +29,7 @@ class A3StockSettingsImportService
     {
         return match ($kind) {
             'beginning' => ['type' => 'A3_BEGINNING', 'label' => 'Beginning', 'field' => 'beginning_stock'],
-            'minimum' => ['type' => 'A3_MIN', 'label' => 'MIN', 'field' => 'minimum_stock'],
+            'minimum' => ['type' => 'A3_MIN', 'label' => 'MIN / MAX', 'field' => 'minimum_stock'],
             default => abort(404),
         };
     }
@@ -98,22 +98,27 @@ class A3StockSettingsImportService
                     ->contains('warehouse_id', $context['warehouse']->id));
         })->map(function ($material, $key) use ($kind, $context) {
             $line = $context['lines']->get($key);
-            $value = $kind === 'beginning'
-                ? $line->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock
-                : $line->minimum_stock;
+            $format = fn ($value) => $value === null ? null : str_replace(',', '', ImportCalculationFormula::formatInteger($value));
+            if ($kind === 'minimum') {
+                return [$material['source'], $material['part_no_erp'], $material['unit'],
+                    $format($line->minimum_stock), $format($line->maximum_stock)];
+            }
+            $value = $line->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id)?->beginning_stock;
 
-            $value = $value === null
-                ? null
-                : str_replace(',', '', ImportCalculationFormula::formatInteger($value));
-
-            return [$material['source'], $material['part_no_erp'], $material['unit'], $value];
+            return [$material['source'], $material['part_no_erp'], $material['unit'], $format($value)];
         })->values();
         if ($rows->count() > config('rmc.max_rows')) {
             throw ValidationException::withMessages(['source' => 'Material melebihi batas import. Pilih satu SOURCE atau gunakan sebagian material.']);
         }
 
-        return ['headers' => ['SOURCE', 'PART NO ERP', 'UNIT',
-            strtoupper($context['definition']['label']).' '.$context['period']->month->format('Y-m')], 'rows' => $rows];
+        $headers = ['SOURCE', 'PART NO ERP', 'UNIT'];
+        if ($kind === 'minimum') {
+            $headers = [...$headers, 'MIN '.$context['period']->month->format('Y-m'), 'MAX '.$context['period']->month->format('Y-m')];
+        } else {
+            $headers[] = 'BEGINNING '.$context['period']->month->format('Y-m');
+        }
+
+        return ['headers' => $headers, 'rows' => $rows];
     }
 
     private function quantity(mixed $value, array &$errors): ?string
@@ -162,6 +167,22 @@ class A3StockSettingsImportService
 
             return $errors;
         }
+        if ($kind === 'minimum') {
+            if (($entry['minimum'] ?? null) === null && ($entry['maximum'] ?? null) === null) {
+                return $errors;
+            }
+            if (app(MaterialMonthClosingGuard::class)->isMaterialLocked(
+                $context['period']->month->format('Y-m-d'), $key, $entry['source'])) {
+                $errors[] = 'Material terkait bulan yang sudah ditutup. Buka kembali penutupan terlebih dahulu.';
+            }
+            $minimum = $entry['minimum'] ?? $line->minimum_stock;
+            $maximum = $entry['maximum'] ?? $line->maximum_stock;
+            if ($minimum !== null && $maximum !== null && bccomp($minimum, $maximum, 6) > 0) {
+                $errors[] = 'MIN tidak boleh melebihi MAX.';
+            }
+
+            return $errors;
+        }
         if ($entry['value'] === null) {
             return $errors;
         }
@@ -169,11 +190,7 @@ class A3StockSettingsImportService
             $context['period']->month->format('Y-m-d'), $key, $entry['source'])) {
             $errors[] = 'Material terkait bulan yang sudah ditutup. Buka kembali penutupan terlebih dahulu.';
         }
-        if ($kind === 'minimum') {
-            if ($line->maximum_stock !== null && bccomp($entry['value'], $line->maximum_stock, 6) > 0) {
-                $errors[] = 'MIN tidak boleh melebihi MAX tersimpan ('.$line->maximum_stock.').';
-            }
-        } elseif ($context['previous']->get($key)?->warehouseStocks->contains('warehouse_id', $context['warehouse']->id)) {
+        if ($context['previous']->get($key)?->warehouseStocks->contains('warehouse_id', $context['warehouse']->id)) {
             $errors[] = 'Beginning mengikuti saldo gudang pada bulan sebelumnya. Ubah bulan sumbernya.';
         } elseif (! $line->warehouseStocks->contains('warehouse_id', $context['warehouse']->id)) {
             $errors[] = 'Buka A3 untuk gudang ini terlebih dahulu.';
@@ -237,19 +254,25 @@ class A3StockSettingsImportService
 
         return app(PlanningLockService::class)->masters(function () use ($kind, $book, $data, $path, $filename) {
             $context = $this->context($kind, $data);
-            $expected = ['SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit',
-                strtoupper($context['definition']['label']).' '.$context['period']->month->format('Y-m') => 'value'];
+            $expected = ['SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit'];
+            if ($kind === 'minimum') {
+                $expected['MIN '.$context['period']->month->format('Y-m')] = 'minimum';
+                $expected['MAX '.$context['period']->month->format('Y-m')] = 'maximum';
+            } else {
+                $expected['BEGINNING '.$context['period']->month->format('Y-m')] = 'value';
+            }
             [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], $expected, array_values($expected));
             [$book, $mapping] = $this->workbook->selectColumns($book, $headerErrors, $mapping);
             $errors = [];
             $rows = $duplicates = [];
             foreach ($book['rows'] as $row) {
                 $rowErrors = $row['errors'];
-                $entry = ['source' => '', 'part_no_erp' => null, 'unit' => null, 'value' => null];
+                $entry = ['source' => '', 'part_no_erp' => null, 'unit' => null, 'value' => null,
+                    'minimum' => null, 'maximum' => null];
                 foreach ($mapping as $field => $index) {
                     $raw = $row['raw'][$index] ?? null;
                     $value = $this->workbook->scalar($raw);
-                    if ($field === 'value') {
+                    if (in_array($field, ['value', 'minimum', 'maximum'], true)) {
                         if ($value !== null && (! is_string($value) || trim($value) !== '')) {
                             $entry[$field] = $this->quantity($value, $rowErrors);
                         }
@@ -268,14 +291,21 @@ class A3StockSettingsImportService
                 $rowErrors = [...$rowErrors, ...$this->errors($context, $kind, $entry)];
                 $duplicates[$key] = ($duplicates[$key] ?? 0) + 1;
                 $rows[] = ['line_number' => $row['line'], 'raw_values' => $row['raw'], 'normalized_values' => $entry,
-                    'errors' => $rowErrors, 'warnings' => [], 'differences' => ['before' => $this->before($context, $kind, $key), 'after' => $entry['value']]];
+                    'errors' => $rowErrors, 'warnings' => [], 'differences' => $kind === 'minimum'
+                        ? ['minimum_before' => $context['lines']->get($key)?->minimum_stock,
+                            'minimum_after' => $entry['minimum'], 'maximum_before' => $context['lines']->get($key)?->maximum_stock,
+                            'maximum_after' => $entry['maximum']]
+                        : ['before' => $this->before($context, $kind, $key), 'after' => $entry['value']]];
             }
             $valid = $failed = $skipped = 0;
             foreach ($rows as &$row) {
                 if ($duplicates[$row['normalized_values']['material_key']] > 1) {
                     $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gunakan satu baris per material.';
                 }
-                $row['status'] = $row['errors'] ? 'invalid' : ($row['normalized_values']['value'] === null ? 'skipped' : 'valid');
+                $hasValue = $kind === 'minimum'
+                    ? $row['normalized_values']['minimum'] !== null || $row['normalized_values']['maximum'] !== null
+                    : $row['normalized_values']['value'] !== null;
+                $row['status'] = $row['errors'] ? 'invalid' : (! $hasValue ? 'skipped' : 'valid');
                 $valid += (int) ($row['status'] === 'valid');
                 $failed += (int) ($row['status'] === 'invalid');
                 $skipped += (int) ($row['status'] === 'skipped');
@@ -348,18 +378,25 @@ class A3StockSettingsImportService
             $changed = 0;
             foreach ($entries as $entry) {
                 $errors = $this->errors($context, $kind, $entry);
-                if ($errors || $entry['value'] === null) {
-                    throw ValidationException::withMessages(['import' => $errors ?: ['Nilai preview tidak tersedia.']]);
-                }
-                if ($this->before($context, $kind, $entry['material_key']) === $entry['value']) {
-                    continue;
-                }
+                if ($errors) throw ValidationException::withMessages(['import' => $errors]);
                 $line = $context['lines']->get($entry['material_key']);
+                if ($kind === 'minimum') {
+                    $settings = array_filter([
+                        'minimum_stock' => $entry['minimum'] ?? null,
+                        'maximum_stock' => $entry['maximum'] ?? null,
+                    ], fn ($value) => $value !== null);
+                    $changedFields = array_filter($settings, fn ($value, $field) => $line->{$field} !== $value, ARRAY_FILTER_USE_BOTH);
+                    if (! $changedFields) continue;
+                } else {
+                    if ($entry['value'] === null) throw ValidationException::withMessages(['import' => ['Nilai preview tidak tersedia.']]);
+                    if ($this->before($context, $kind, $entry['material_key']) === $entry['value']) continue;
+                    $settings = [$context['definition']['field'] => $entry['value']];
+                }
                 $report = $context['report']->fresh();
                 $this->reports->saveMaterialSettings($report, [
                     'revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
                     'line_id' => $line->id, 'source' => $entry['source'], 'warehouse_id' => $context['warehouse']?->id,
-                    $context['definition']['field'] => $entry['value'],
+                    ...$settings,
                 ]);
                 $changed++;
             }

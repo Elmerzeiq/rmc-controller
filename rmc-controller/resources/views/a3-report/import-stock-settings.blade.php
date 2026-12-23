@@ -3,7 +3,7 @@
 @section('content')
     @php($format = [\App\Services\ImportCalculationFormula::class, 'format'])
     <x-page-header section="A3 Report" :title="'Import '.$definition['label']"
-        :subtitle="$kind === 'beginning' ? 'Isi saldo awal material per gudang melalui Excel.' : 'Atur batas minimum stok per material dan bulan melalui Excel.'">
+        :subtitle="$kind === 'beginning' ? 'Isi saldo awal material per gudang melalui Excel.' : 'Atur batas MIN dan MAX stok per material dan bulan melalui satu template Excel.'">
         <a class="btn btn-light" href="{{ route('a3-report.index', ['period' => $period?->id, 'source' => $source ?? '', 'warehouse' => $warehouseId]) }}">Kembali ke A3</a>
     </x-page-header>
     <div class="card mb-4">
@@ -68,13 +68,13 @@
                 <input type="hidden" name="period" value="{{ $period->id }}" />
                 @if ($kind === 'beginning')<input type="hidden" name="warehouse_id" value="{{ $warehouseId }}" />@endif
                 <div class="card-body">
-                    <p>Download template, isi kolom {{ strtoupper($definition['label']) }} {{ $period->month->format('Y-m') }}, lalu upload untuk memeriksa perubahan.</p>
+                    <p>Download template, isi nilai {{ $kind === 'beginning' ? 'BEGINNING' : 'MIN dan MAX' }} untuk {{ $period->month->format('Y-m') }}, lalu upload untuk memeriksa perubahan.</p>
                     <x-form.input name="file" :label="'File Excel '.$definition['label']" type="file" accept=".xlsx,.xls" required
                         help="Isi SOURCE (LOCAL atau IMPORT) langsung di Excel. Satu baris per SOURCE, PART NO ERP, dan UNIT. Sel kosong dilewati; 0 sah. Nilai desimal dibulatkan ke bilangan terdekat saat import, maksimal 14 digit dan 6 angka di belakang koma tanpa pemisah ribuan." />
                     @if ($kind === 'beginning')
                         <p class="form-text mb-0 mt-3">Isi stok aktual sebelum transaksi bulan ini. Beginning yang mengikuti saldo bulan sebelumnya tidak dapat diimpor. Koreksi saldo awal dilakukan pada bulan sumbernya; saldo bulan berikutnya mengikuti otomatis. MIN, MAX, dan transaksi tetap tersimpan.</p>
                     @else
-                        <p class="form-text mb-0 mt-3">MIN berlaku per material dan bulan untuk semua gudang. MIN tidak boleh melebihi MAX tersimpan. Beginning, MAX, dan transaksi tetap tersimpan. Nilai disalin saat laporan bulan baru dibuat.</p>
+                        <p class="form-text mb-0 mt-3">MIN dan MAX berlaku per material dan bulan untuk semua gudang. MIN tidak boleh melebihi MAX. Sel kosong tidak mengubah nilai tersimpan; nilai 0 tetap sah. Beginning dan transaksi tetap tersimpan.</p>
                     @endif
                     <p class="form-text mb-0">Material terkait bulan tertutup tidak dapat diubah.</p>
                 </div>
@@ -107,14 +107,18 @@
                 <a class="btn btn-light btn-sm" href="{{ route('a3-report.stock-import.source', ['kind' => $kind, 'batch' => $batch]) }}">Download file asli</a>
             </div>
             <x-table>
-                <thead><tr><th>Baris</th><th>SOURCE</th><th>PART NO ERP</th><th>UNIT</th><th class="numeric">{{ $definition['label'] }} lama</th><th class="numeric">{{ $definition['label'] }} baru</th><th>Validasi</th></tr></thead>
+                <thead><tr><th>Baris</th><th>SOURCE</th><th>PART NO ERP</th><th>UNIT</th>@if ($kind === 'minimum')<th class="numeric">MIN lama</th><th class="numeric">MIN baru</th><th class="numeric">MAX lama</th><th class="numeric">MAX baru</th>@else<th class="numeric">Beginning lama</th><th class="numeric">Beginning baru</th>@endif<th>Validasi</th></tr></thead>
                 <tbody>
                     @foreach ($rows as $row)
                         @php($values = $row->normalized_values)
                         <tr>
                             <td>{{ $row->line_number }}</td><td>{{ $values['source'] }}</td><td class="code">{{ $values['part_no_erp'] }}</td><td>{{ $values['unit'] ?? 'Tanpa UNIT' }}</td>
-                            <td class="numeric">{{ $format($row->differences['before']) }}</td>
-                            <td class="numeric">{{ $row->status === 'skipped' ? 'Dilewati' : $format($row->differences['after']) }}</td>
+                            @if ($kind === 'minimum')
+                                <td class="numeric">{{ $format($row->differences['minimum_before']) }}</td><td class="numeric">{{ $row->differences['minimum_after'] === null ? 'Tetap' : $format($row->differences['minimum_after']) }}</td>
+                                <td class="numeric">{{ $format($row->differences['maximum_before']) }}</td><td class="numeric">{{ $row->differences['maximum_after'] === null ? 'Tetap' : $format($row->differences['maximum_after']) }}</td>
+                            @else
+                                <td class="numeric">{{ $format($row->differences['before']) }}</td><td class="numeric">{{ $row->status === 'skipped' ? 'Dilewati' : $format($row->differences['after']) }}</td>
+                            @endif
                             <td>@forelse ($row->errors as $message)<div class="text-danger">{{ $message }}</div>@empty<span class="{{ $row->status === 'skipped' ? 'text-secondary' : 'text-success' }}">{{ $row->status === 'skipped' ? 'Sel kosong dilewati' : 'Valid' }}</span>@endforelse</td>
                         </tr>
                     @endforeach

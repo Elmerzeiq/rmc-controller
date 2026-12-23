@@ -254,7 +254,7 @@ class A3ReportController extends Controller
         abort_unless($data['period'], 422, 'Tambahkan bulan forecast melalui SO terlebih dahulu.');
         $template = $imports->template($kind, $data);
 
-        return $exports->download('template-a3-'.$kind, $template['headers'], $template['rows'], textColumns: [0, 1, 2, 3]);
+        return $exports->download('template-a3-'.$kind, $template['headers'], $template['rows'], textColumns: [0, 1, 2]);
     }
 
     public function previewStockImport(A3StockSettingsImportRequest $request, string $kind, A3StockSettingsImportService $imports)

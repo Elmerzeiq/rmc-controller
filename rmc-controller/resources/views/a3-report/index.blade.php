@@ -88,7 +88,7 @@
                         <i class="bi bi-upload" aria-hidden="true"></i>Import Beginning
                     </a>
                     <a class="btn btn-outline-primary" data-a3-import-minimum href="{{ route('a3-report.stock-import.index', ['kind' => 'minimum', 'period' => $period?->id, 'source' => $source ?? '']) }}">
-                        <i class="bi bi-upload" aria-hidden="true"></i>Import MIN
+                        <i class="bi bi-upload" aria-hidden="true"></i>Import MIN / MAX
                     </a>
 
                     <a class="btn btn-outline-primary" href="{{ route('a3-report.out-import.index', ['source' => $source ?? '', 'warehouse' => $warehouseId, 'date' => $period?->month->format('Y-m') === now()->format('Y-m') ? now()->format('Y-m-d') : $dateFrom]) }}">
@@ -536,7 +536,7 @@
                                 </div>
                             @endcan
                             <x-form.input name="maximum_stock" type="number" step="1" min="0" label="Maximum stock (MAX)" inputmode="numeric" />
-                            <p class="form-text mt-3 mb-0">Beginning dan MIN diisi melalui menu Import Beginning dan Import MIN pada A3 Report.</p>
+                            <p class="form-text mt-3 mb-0">Beginning dan nilai MIN / MAX diisi melalui menu import pada A3 Report.</p>
                         </div>
                         <div class="modal-footer">
                             <button class="btn btn-light" type="button" data-bs-dismiss="modal">Batal</button>
