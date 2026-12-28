@@ -37,7 +37,7 @@ class BomRequest extends BaseRequest
                     },
                 ];
             } elseif (in_array($field, ['use', 'rasio_ng', 'price'], true)) {
-                $maximumDecimals = $field === 'use' ? 4 : 6;
+                $maximumDecimals = $field === 'use' ? 0 : 6;
                 $rules[$field] = [
                     $presenceRule,
                     'numeric',

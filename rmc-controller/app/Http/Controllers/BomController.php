@@ -104,6 +104,8 @@ class BomController extends Controller
                     ->map(fn ($item) => array_map(fn ($field) => $item->$field, array_values(ExcelHeaderMapper::BOM))),
                 ExcelHeaderMapper::bomNumericColumns(),
                 [
+                    array_search('use', array_values(ExcelHeaderMapper::BOM), true)
+                        => '#,##0.##############;[Red]-#,##0.##############',
                     array_search('rasio_ng', array_values(ExcelHeaderMapper::BOM), true)
                         => '#,##0.00;[Red]-#,##0.00',
                 ],

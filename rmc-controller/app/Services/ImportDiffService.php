@@ -32,7 +32,7 @@ class ImportDiffService
             }
             // Decimal formatting and an empty USE must not create different identities for zero.
             $use = $values['use'] ?? '0';
-            $values['use'] = bcadd(str_replace(',', '.', (string) ($use === '' ? '0' : $use)), '0', 6);
+            $values['use'] = bcadd(str_replace(',', '.', (string) ($use === '' ? '0' : $use)), '0', 14);
         }
 
         return hash('sha256', json_encode(array_map(fn ($k) => $values[$k] ?? null, $keys), JSON_UNESCAPED_UNICODE));

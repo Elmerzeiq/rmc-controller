@@ -62,7 +62,7 @@ class BomMaster extends DomainModel
     {
         return [
             'snp' => 'decimal:6',
-            'use' => 'decimal:6',
+            'use' => 'string',
             'rasio_ng' => 'decimal:6',
             'price' => 'decimal:6',
             'ukuran_material' => 'integer',

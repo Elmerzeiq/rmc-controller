@@ -48,6 +48,7 @@ class ImportValidationService
         bool $optional = false,
         bool $allowDecimalComma = false,
         int $maxDecimals = 6,
+        ?int $returnScale = null,
     ): ?string {
         $value = $this->normalizeDecimal($value, $allowDecimalComma);
         if ($optional && ($value === null || $value === '')) {
@@ -71,7 +72,7 @@ class ImportValidationService
             return null;
         }
 
-        return bcadd($normalized, '0', 6);
+        return bcadd($normalized, '0', $returnScale ?? 6);
     }
 
     public function bomSnp(mixed $value, string $header, array &$errors): ?string
@@ -85,7 +86,7 @@ class ImportValidationService
 
         return $snp;
     }
-    public function bomUse(mixed $value, string $header, array &$errors, bool $roundExcessDecimals = false): ?string
+    public function bomUse(mixed $value, string $header, array &$errors): ?string
     {
         if (is_string($value)) {
             $value = preg_replace('/^\s+|\s+$/u', '', $value) ?? $value;
@@ -94,18 +95,7 @@ class ImportValidationService
             }
         }
         $value = $this->normalizeDecimal($value, true);
-        if (
-            $roundExcessDecimals &&
-            is_scalar($value) &&
-            is_numeric($value) &&
-            is_finite((float) $value) &&
-            (float) $value >= 0 &&
-            (float) $value <= 999999999999
-        ) {
-            $value = number_format((float) $value, 4, '.', '');
-        }
-
-        return $this->number($value, $header, $errors, false, true, 4);
+        return $this->number($value, $header, $errors, false, true, 0, 0);
     }
 
     public function integer(

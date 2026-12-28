@@ -152,12 +152,12 @@
                     <x-form.input
                         name="use"
                         label="USE"
-                        inputmode="decimal"
-                        pattern="([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,4})?"
-                        maxlength="21"
-                        data-grouped-decimal="12"
+                        inputmode="numeric"
+                        pattern="[0-9]+"
+                        maxlength="12"
+                        
                         :value="$bom->use"
-                        help="Wajib diisi. Isi 0 jika tidak ada kebutuhan material." required />
+                        help="Bilangan bulat wajib diisi. Isi 0 jika tidak ada kebutuhan material." required />
                 </div>
                 <div class="col-md-6 col-xl-3">
                     <x-form.input

@@ -27,7 +27,7 @@ return new class extends Migration
             $table->decimal('price', 20, 6)->nullable();
             $table->string('part_no_old')->nullable();
             $table->decimal('snp', 20, 6)->nullable();
-            $table->decimal('use', 20, 6);
+            $table->unsignedBigInteger('use');
             $table->decimal('rasio_ng', 20, 6)->nullable();
             $table->foreignId('import_batch_id')->constrained()->restrictOnDelete();
             $table->boolean('is_current')->default(true)->index();

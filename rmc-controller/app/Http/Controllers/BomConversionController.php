@@ -127,6 +127,9 @@ class BomConversionController extends Controller
             return $exports->download('bom-conversion', $headers, $rows, [
                 ...ExcelHeaderMapper::bomNumericColumns(),
                 ...count($headers) > count($bomFields) ? range(count($bomFields), count($headers) - 1) : [],
+            ], [
+                array_search('use', array_values(ExcelHeaderMapper::BOM), true)
+                    => '#,##0.##############;[Red]-#,##0.##############',
             ]);
         }
         $summary = [

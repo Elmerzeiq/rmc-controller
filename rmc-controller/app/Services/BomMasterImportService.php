@@ -57,7 +57,7 @@ class BomMasterImportService
                 $values[$field] = $field === 'ukuran_material'
                     ? $this->validator->integer($value, $map['header'], $errors, true)
                     : ($field === 'use'
-                        ? $this->validator->bomUse($value, $map['header'], $errors, true)
+                        ? $this->validator->bomUse($value, $map['header'], $errors)
                         : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
                             ? ($field === 'snp' ? $this->validator->bomSnp($value, $map['header'], $errors) : $this->validator->number($value, $map['header'], $errors, $field === 'price', true))
                         : $this->validator->text(
@@ -257,10 +257,10 @@ class BomMasterImportService
                 $current = null;
             }
             if ($incoming !== null && in_array($field, $numericFields, true)) {
-                $incoming = bcadd((string) $incoming, '0', 6);
+                $incoming = bcadd((string) $incoming, '0', $field === 'use' ? 14 : 6);
             }
             if ($current !== null && in_array($field, $numericFields, true)) {
-                $current = bcadd((string) $current, '0', 6);
+                $current = bcadd((string) $current, '0', $field === 'use' ? 14 : 6);
             }
             if ($incoming !== null && $field === 'ukuran_material') {
                 $incoming = (int) $incoming;

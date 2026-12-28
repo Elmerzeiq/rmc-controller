@@ -38,7 +38,7 @@
                     <li>
                         SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. USE menerima desimal koma
                         atau titik; teks berformat Indonesia dengan pemisah ribuan juga diterima, misalnya
-                        1.234.567,1234. Nilai USE dengan lebih dari 4 desimal dibulatkan ke 4 desimal saat import.
+                        1.234.567,1234. Nilai USE mempertahankan hingga 14 angka desimal dan tidak dibulatkan saat import.
                     </li>
                     <li>Baris dengan seluruh data BOM yang sama digabung dan disimpan sekali; USE tidak dijumlahkan. Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</li>
                     <li>SOURCE wajib LOCAL atau IMPORT.</li>
