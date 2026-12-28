@@ -50,12 +50,43 @@ class ImportCalculationController extends Controller
         $projectionPeriods = $period
             ? $periods->filter(fn ($item) => $item->month->gte($period->month))->values()
             : collect([null]);
-        // Select the page before computing projections and carried stock balances.
-        $all = $service->materialsForPeriod($period, $request->input('q'), $source);
+        // Monthly filters and options use projections across all pages.
+        $all = $service->calculateRows(
+            $service->materialsForPeriod($period, $request->input('q'), $source),
+            $period, $projectionPeriods->last(), $source,
+        );
+        $filterColumns = [];
+        foreach ($columns as $field) {
+            // Filter grouped metadata without removing compositions from the calculation.
+            $filterColumns[$field] = fn ($row) => $row['metadata'][$field];
+        }
+        foreach ($projectionPeriods as $projectionPeriod) {
+            $month = $projectionPeriod?->month->format('Y-m-d');
+            foreach ($monthColumns as $field) {
+                $filterColumns[($month ?? 'forecast').':'.$field] = function ($row) use ($month, $field) {
+                    $value = $month ? ($row['months'][$month][$field] ?? null) : ($row[$field] ?? null);
+                    if ($value === null) {
+                        return null;
+                    }
+
+                    return match ($field) {
+                        'stock_level', 'actual_stock_level' => \App\Services\ImportCalculationFormula::formatTwoDecimals($value),
+                        'forecast', 'stock_end' => \App\Services\ImportCalculationFormula::formatInteger($value),
+                        default => \App\Services\ImportCalculationFormula::format($value),
+                    };
+                };
+            }
+        }
+        $allowedMonthFields = [];
+        foreach ($periods as $option) {
+            foreach ($monthColumns as $field) {
+                $allowedMonthFields[] = $option->month->format('Y-m-d').':'.$field;
+            }
+        }
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
             $this->filterTableColumns(
-                $request, $all, ['part_no_erp' => fn ($row) => $row['part_no_erp']],
-                fn ($row, $index) => $index,
+                $request, $all, $filterColumns,
+                fn ($row, $index) => $index, $allowedMonthFields,
             );
         if ($columnFilters) {
             $all = $all->only($matchingKeys)->values();
@@ -66,7 +97,7 @@ class ImportCalculationController extends Controller
             $query['filters'] = json_encode($columnFilters);
         }
         if ($request->boolean('export')) {
-            $all = $service->calculateRows($all, $period, $projectionPeriods->last(), $source);
+
             $headers = array_keys($columns);
             $numberFormats = [7 => '#,##0.######', 9 => '#,##0.00####'];
             foreach ($projectionPeriods as $projectionPeriod) {
@@ -104,7 +135,7 @@ class ImportCalculationController extends Controller
         $page = $request->integer('page', 1);
         $rows = new LengthAwarePaginator($all->forPage($page, $perPage)->values(), $all->count(), $perPage, $page,
             ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
-        $rows->setCollection($service->calculateRows($rows->getCollection(), $period, $projectionPeriods->last(), $source));
+
 
         return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths', 'warningLevel'));
     }

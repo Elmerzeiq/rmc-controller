@@ -114,7 +114,7 @@
                 <button class="btn btn-light btn-sm" type="button" data-ci-columns-reset disabled>Tampilkan semua</button>
             </div>
         </details>
-        <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total()]">
+        <x-table-column-filters :enabled="$rows->isNotEmpty() || $columnFilters" :server="['columns' => $columnOptions, 'filters' => $columnFilters, 'total' => $rows->total(), 'realtime' => true]">
         <x-table class="ci-table-scroll" data-calculation-import-table id="ci-table" tabindex="0" aria-label="Proyeksi material per SOURCE dan bulan">
             <thead>
                 <tr>
@@ -127,7 +127,7 @@
                             rowspan="2"
                             data-ci-column="{{ $columnIndex }}"
                             data-ci-freeze="{{ $columnIndex }}"
-                            @if ($field === 'part_no_erp') data-column-filter-field="part_no_erp" @else data-column-filter-skip @endif
+                            data-column-filter-field="{{ $field }}"
                             @class([
                             'numeric' => in_array($field, ['snp', 'price'], true),
                             'ci-material' => $field === 'part_no_erp',
@@ -145,7 +145,7 @@
                             $tone = $loop->index % 3;
                         @endphp
                         @foreach ($monthColumns as $label => $field)
-                            <th scope="col" data-column-filter-skip @class(['numeric', 'ci-month-label', 'ci-tone-'.$tone, 'ci-month-start' => $loop->first])>{{ $label }}</th>
+                            <th scope="col" data-column-filter-field="{{ ($projectionPeriod?->month->format('Y-m-d') ?? 'forecast').':'.$field }}" data-column-filter-label="{{ $label.' '.($projectionPeriod?->month->format('M-Y') ?? 'BULAN FORECAST') }}" @class(['numeric', 'ci-month-label', 'ci-tone-'.$tone, 'ci-month-start' => $loop->first])>{{ $label }}</th>
                         @endforeach
                     @endforeach
                 </tr>
@@ -168,7 +168,7 @@
                                 'ci-detail' => in_array($field, $detailFields, true),
                             ])>
                                 @forelse ($row['metadata'][$field] as $value)
-                                    <span class="d-block" @if ($field === 'part_no_erp') data-column-value @endif>
+                                    <span class="d-block" data-column-value>
                                         @if ($field === 'price'){{ \App\Models\BomMaster::formatPrice($value) }}
                                         @elseif ($field === 'snp'){{ $format($value) }}
                                         @else{{ $value }}@endif

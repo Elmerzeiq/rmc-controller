@@ -179,8 +179,9 @@
         </x-card>
         <div class="panel-note mt-4">
             Satu baris menghubungkan satu FG dengan satu material. Tambahkan baris lain untuk material berikutnya pada FG yang
-            sama. VALIDASI SO dihitung otomatis dari SO aktif pada rencana aktif yang dipilih. USE dapat memakai maksimal 4 angka desimal
-            dan pemisah ribuan ditambahkan otomatis. SNP dan RASIO NG dapat memakai desimal koma atau titik tanpa pemisah ribuan.
+            sama. VALIDASI SO dihitung otomatis dari SO aktif. USE wajib berupa bilangan bulat antara 0 dan 999999999999;
+            isi 0 jika tidak ada kebutuhan material. Gunakan angka tanpa pemisah ribuan, misalnya 1000. Nilai pecahan ditolak.
+            SNP wajib berupa bilangan bulat lebih dari nol. RASIO NG dapat memakai desimal koma atau titik tanpa pemisah ribuan.
             Master BOM ini dipakai ulang oleh SO pada seluruh periode bulanan.
         </div>
         <div class="d-flex gap-2 mt-4">

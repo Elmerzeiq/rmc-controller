@@ -251,7 +251,9 @@
                     }));
                     const serverConfig = root.querySelector('[data-column-server]');
                     const server = serverConfig ? JSON.parse(serverConfig.textContent) : null;
-                    const headers = Array.from(table.tHead.rows[0].cells);
+                    const headers = Array.from(table.tHead.querySelectorAll('th')).filter((header) =>
+                        header.parentElement === table.tHead.rows[0] || header.hasAttribute('data-column-filter-field'),
+                    );
                     const states = new Map();
                     const toolbar = root.querySelector('[data-column-toolbar]');
                     const status = root.querySelector('[data-column-status]');
@@ -303,7 +305,15 @@
                         empty.hidden = server ? rows.length > 0 : visible > 0;
                     }
 
+                    let submitTimer;
+                    function scheduleServerFilters() {
+                        if (!server?.realtime) return;
+                        clearTimeout(submitTimer);
+                        submitTimer = setTimeout(submitServerFilters, 500);
+                    }
+
                     function submitServerFilters() {
+                        clearTimeout(submitTimer);
                         const filters = {};
                         states.forEach((state) => {
                             if (!active(state)) return;
@@ -369,6 +379,7 @@
                                 if (current.selected.size === current.values.length) current.selected = null;
                                 applyFilters();
                                 syncSelection();
+                                scheduleServerFilters();
                             });
                             options.append(label);
                         });
@@ -403,7 +414,7 @@
 
                     headers.forEach((header, index) => {
                         if (header.hasAttribute('data-column-filter-skip')) return;
-                        const label = clean(header.textContent);
+                        const label = header.dataset.columnFilterLabel || clean(header.textContent);
                         const button = document.createElement('button');
                         button.type = 'button';
                         button.className = 'column-filter-trigger';
@@ -502,6 +513,7 @@
                         applyFilters();
                         renderOptions();
                         positionMenu();
+                        scheduleServerFilters();
                     });
                     search.addEventListener('keydown', (event) => {
                         if (event.key === 'Enter') {
@@ -521,6 +533,7 @@
                         if (current.selected.size === current.values.length) current.selected = null;
                         applyFilters();
                         renderOptions();
+                        scheduleServerFilters();
                     });
                     resetColumn.addEventListener('click', () => {
                         current.query = '';

@@ -53,9 +53,18 @@ abstract class Controller
         foreach ($rows as $index => $row) {
             $matches = true;
             foreach ($columns as $field => $valueFor) {
-                $value = (string) ($valueFor($row) ?? '');
-                $options[$field][$value] = ['value' => $value, 'label' => $value === '' ? '(Kosong)' : $value];
-                if (array_key_exists($field, $filterSets) && ! isset($filterSets[$field][$value])) {
+                $values = $valueFor($row);
+                $values = is_array($values) ? $values : [$values];
+                $values = $values === [] ? [''] : $values;
+                $fieldMatches = false;
+                foreach ($values as $value) {
+                    $value = (string) ($value ?? '');
+                    $options[$field][$value] = ['value' => $value, 'label' => $value === '' ? '(Kosong)' : $value];
+                    if (isset($filterSets[$field][$value])) {
+                        $fieldMatches = true;
+                    }
+                }
+                if (array_key_exists($field, $filterSets) && ! $fieldMatches) {
                     $matches = false;
                 }
             }

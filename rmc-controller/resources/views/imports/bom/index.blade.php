@@ -32,14 +32,12 @@
                 <ul class="small ps-3 mb-0">
                     <li>Gunakan worksheet pertama, header pada baris 1.</li>
                     <li>Gunakan 19 kolom input sesuai template, dari Div sampai UNIT. Kode UNIT harus terdaftar dan aktif di Master Unit. File lama tanpa kolom UNIT tetap diterima.</li>
-                    <li>VALIDASI SO dihitung otomatis per FG dan rencana aktif. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
+                    <li>VALIDASI SO dihitung otomatis per FG berdasarkan SO aktif. Nilai kolom VALIDASI SO pada file lama diabaikan.</li>
                     <li>PART NO FG, USE, MODEL CODE, atau MODEL NAME yang berbeda disimpan dan dihitung sebagai baris terpisah. USE wajib diisi; isi 0 jika tidak ada kebutuhan material.</li>
                     <li>HARGA opsional: sel boleh kosong atau kolom HARGA boleh tidak disertakan. UKURAN MATERIAL juga opsional. Kolom input BOM lainnya tetap wajib diisi; VALIDASI SO dihitung otomatis.</li>
-                    <li>
-                        SNP dan RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan. USE menerima desimal koma
-                        atau titik; teks berformat Indonesia dengan pemisah ribuan juga diterima, misalnya
-                        1.234.567,1234. Nilai USE mempertahankan hingga 14 angka desimal dan tidak dibulatkan saat import.
-                    </li>
+                    <li>USE wajib berupa bilangan bulat antara 0 dan 999999999999, misalnya 0, 1, atau 1000. Gunakan format angka tanpa pemisah ribuan pada Excel. Nilai pecahan ditolak dan tidak dibulatkan.</li>
+                    <li>SNP wajib berupa bilangan bulat lebih dari nol. RASIO NG menerima desimal koma atau titik tanpa pemisah ribuan.</li>
+                    <li>Jika UKURAN MATERIAL diisi, nilainya harus berupa bilangan bulat lebih dari nol.</li>
                     <li>Baris dengan seluruh data BOM yang sama digabung dan disimpan sekali; USE tidak dijumlahkan. Identitas sama dengan data lainnya berbeda tetap perlu dikoreksi.</li>
                     <li>SOURCE wajib LOCAL atau IMPORT.</li>
                     <li>Tidak perlu rencana aktif, periode, forecast, atau kebutuhan material bulanan.</li>

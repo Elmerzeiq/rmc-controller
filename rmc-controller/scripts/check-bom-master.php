@@ -241,6 +241,92 @@ try {
             auth()->guard('web')->setUser($previousUser ?? $user->fresh());
         }
     };
+    if (in_array('--calculation-filters', $argv, true)) {
+        \App\Models\Unit::firstOrCreate(['code' => 'PCS'], ['name' => 'PCS', 'is_active' => true]);
+        $batch = ImportBatch::create([
+            'user_id' => $user->id, 'type' => 'BOM', 'mode' => 'master', 'status' => 'committed',
+            'filename' => 'calculation-filter-check', 'file_hash' => hash('sha256', 'calculation-filter-check'),
+            'headers' => [], 'header_mapping' => [], 'summary' => [], 'committed_at' => now(),
+        ]);
+        for ($i = 1; $i <= 12; $i++) {
+            BomMaster::create(completeBomFixture([
+                'part_no_erp' => sprintf('FILTER-MAT-%02d', $i), 'supplier_raw' => 'FILTER-SUP-A',
+                'unit' => 'PCS', 'snp' => 25, 'price' => '1500.5', 'import_batch_id' => $batch->id,
+            ]));
+        }
+        BomMaster::create(completeBomFixture([
+            'part_no_erp' => 'FILTER-MAT-12', 'supplier_raw' => 'FILTER-SUP-B',
+            'unit' => 'PCS', 'snp' => 25, 'price' => '1500.5', 'import_batch_id' => $batch->id,
+        ]));
+        $baseQuery = ['period' => 'all', 'source' => '', 'q' => 'FILTER-MAT', 'per_page' => 10];
+        $page = $http('GET', '/calculation-import', $baseQuery);
+        $check($page->getStatusCode() === 200, 'Calculation filter page renders.');
+        $data = $page->original->getData();
+        $check(count($data['columnOptions']) === count(\App\Services\ImportCalculationService::COLUMNS) + 5, 'Metadata and no-period forecast columns have filter options.');
+        $check($data['rows']->total() === 12 && $data['rows']->count() === 10, 'Pagination counts grouped materials.');
+        $options = collect($data['columnOptions'])->firstWhere('field', 'supplier_raw')['options'];
+        $check(in_array('FILTER-SUP-B', array_column($options, 'value'), true), 'Options include suppliers beyond the first page.');
+        foreach (\App\Services\ImportCalculationService::COLUMNS as $field) {
+            $check(str_contains($page->getContent(), 'data-column-filter-field="'.$field.'"'), 'Header exposes filter: '.$field);
+        }
+        $filterQuery = [...$baseQuery, 'filters' => json_encode(['supplier_raw' => ['FILTER-SUP-B'], 'unit' => ['PCS']])];
+        $filtered = $http('GET', '/calculation-import', $filterQuery);
+        $filteredData = $filtered->original->getData();
+        $check($filtered->getStatusCode() === 200 && $filteredData['rows']->total() === 1
+            && $filteredData['rows']->first()['part_no_erp'] === 'FILTER-MAT-12', 'Filters match any supplier within a grouped material before pagination.');
+        $check(count($filteredData['rows']->first()['metadata']['supplier_raw']) === 2, 'Filtering retains all material compositions.');
+        $empty = $http('GET', '/calculation-import', [...$baseQuery, 'filters' => json_encode(['supplier_raw' => []])]);
+        $check($empty->original->getData()['rows']->total() === 0, 'An empty selection matches no materials.');
+        $invalid = $http('GET', '/calculation-import', [...$baseQuery, 'filters' => json_encode(['unknown_field' => ['x']])]);
+        $check($invalid->getStatusCode() === 422, 'Unknown filter fields are rejected.');
+        $export = $http('GET', '/calculation-import', [...$filterQuery, 'export' => 1]);
+        $check($export->getStatusCode() === 200, 'Filtered export succeeds.');
+        ob_start();
+        $export->sendContent();
+        $exportPath = $temp.'/calculation-filter-export.xlsx';
+        file_put_contents($exportPath, ob_get_clean());
+        $book = IOFactory::load($exportPath);
+        $sheet = $book->getActiveSheet();
+        $check($sheet->getHighestRow() === 2 && $sheet->getCell('A2')->getValue() === 'FILTER-MAT-12', 'Excel exports precisely the matching material.');
+        $check(str_contains($sheet->getCell('F2')->getValue(), 'FILTER-SUP-A')
+            && str_contains($sheet->getCell('F2')->getValue(), 'FILTER-SUP-B'), 'Excel retains all grouped suppliers.');
+        $book->disconnectWorksheets();
+        $monthA = PlanningPeriod::firstOrCreate(['month' => '2045-01-01']);
+        $monthB = PlanningPeriod::firstOrCreate(['month' => '2045-02-01']);
+        $monthlyQuery = [...$baseQuery, 'period' => $monthA->id];
+        $monthPage = $http('GET', '/calculation-import', $monthlyQuery);
+        $check($monthPage->getStatusCode() === 200, 'Monthly projection filters render.');
+        $monthData = $monthPage->original->getData();
+        foreach (['plan', 'forecast', 'stock_end', 'stock_level', 'actual_stock_level'] as $field) {
+            $key = '2045-01-01:'.$field;
+            $check(collect($monthData['columnOptions'])->contains('field', $key)
+                && str_contains($monthPage->getContent(), 'data-column-filter-field="'.$key.'"'), 'Monthly filter is available: '.$field);
+        }
+        $check(str_contains($monthPage->getContent(), '"realtime":true'), 'Automatic filter application is enabled for Calculation Material.');
+        $blankMonthly = $http('GET', '/calculation-import', [...$monthlyQuery, 'filters' => json_encode(['2045-01-01:plan' => ['']])]);
+        $check($blankMonthly->getStatusCode() === 200 && $blankMonthly->original->getData()['rows']->total() === 12,
+            'Blank monthly values match all pages.');
+        $zeroMonthly = $http('GET', '/calculation-import', [...$monthlyQuery, 'filters' => json_encode(['2045-01-01:plan' => ['0']])]);
+        $check($zeroMonthly->original->getData()['rows']->total() === 0, 'Missing PO is distinct from zero PO.');
+        $hiddenMonth = $http('GET', '/calculation-import', [...$monthlyQuery, 'period' => $monthB->id,
+            'filters' => json_encode(['2045-01-01:plan' => ['0']])]);
+        $check($hiddenMonth->getStatusCode() === 200 && $hiddenMonth->original->getData()['rows']->total() === 12,
+            'Changing the initial month removes filters on hidden months.');
+        $combined = [...$monthlyQuery, 'filters' => json_encode(['supplier_raw' => ['FILTER-SUP-B'], '2045-01-01:plan' => ['']])];
+        $combinedPage = $http('GET', '/calculation-import', $combined);
+        $check($combinedPage->original->getData()['rows']->total() === 1, 'Monthly and metadata filters combine.');
+        $monthlyExport = $http('GET', '/calculation-import', [...$combined, 'export' => 1]);
+        ob_start();
+        $monthlyExport->sendContent();
+        file_put_contents($exportPath, ob_get_clean());
+        $book = IOFactory::load($exportPath);
+        $check($book->getActiveSheet()->getHighestRow() === 2
+            && $book->getActiveSheet()->getCell('A2')->getValue() === 'FILTER-MAT-12', 'Monthly filters apply to Excel exports.');
+        $book->disconnectWorksheets();
+        echo 'Calculation filters: '.$checks." checks passed.\n";
+
+        return;
+    }
     if (in_array('--a3-receipts', $argv, true)) {
         require __DIR__.'/checks/a3-schedule-receipt-import.php';
         echo 'A3 weekend receipts: '.$checks." checks passed.\n";
@@ -260,6 +346,7 @@ try {
         return;
     }
     if (in_array('--master-tables', $argv, true)) {
+        \App\Models\Unit::firstOrCreate(['code' => 'PCS'], ['name' => 'PCS', 'is_active' => true]);
         $masterTablePreviews = $masterTableChecks();
         echo 'Master tables: '.$checks." checks passed.\n";
 
