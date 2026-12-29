@@ -11,6 +11,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DivisionController;
+use App\Http\Controllers\DomainImportController;
 use App\Http\Controllers\ImportCalculationController;
 use App\Http\Controllers\ImportCalculationOpeningController;
 use App\Http\Controllers\MaterialAccumulationController;
@@ -53,6 +54,7 @@ Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revali
         Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
         Route::post('/{notification}/open', [NotificationController::class, 'open'])->whereUuid('notification')->name('open');
     });
+    Route::post('imports/report/{kind}/{batch}/reprocess', [DomainImportController::class, 'reprocess'])->whereNumber('batch')->name('imports.report.reprocess');
     Route::get('/', DashboardController::class)->name('dashboard');
     Route::resource('units', UnitController::class)
         ->parameters(['units' => 'unit'])

@@ -8,6 +8,7 @@ use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Warehouse;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -266,13 +267,13 @@ class A3StockSettingsImportService
         return ['stock' => $opening, 'error' => null];
     }
 
-    public function preview(string $kind, UploadedFile|string $file, array $data, ?string $filename = null): ImportBatch
+    public function preview(string $kind, UploadedFile|string $file, array $data, ?string $filename = null, ?ImportBatch $targetBatch = null): ImportBatch
     {
         $this->definition($kind);
         $path = is_string($file) ? $file : $file->getRealPath();
         $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
         try {
-            $book = $this->workbook->read($path);
+            $book = $this->workbook->readBuffered($path, $targetBatch);
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -280,7 +281,7 @@ class A3StockSettingsImportService
             throw ValidationException::withMessages(['file' => 'Workbook tidak dapat dibaca. Gunakan file Excel yang valid.']);
         }
 
-        return app(PlanningLockService::class)->masters(function () use ($kind, $book, $data, $path, $filename) {
+        return app(PlanningLockService::class)->masters(function () use ($kind, $book, $data, $path, $filename, $targetBatch) {
             $context = $this->context($kind, $data);
             $expected = ['SOURCE' => 'source', 'PART NO ERP' => 'part_no_erp', 'UNIT' => 'unit'];
             if ($kind === 'minimum') {
@@ -294,7 +295,8 @@ class A3StockSettingsImportService
             [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], $expected, array_values($expected));
             [$book, $mapping] = $this->workbook->selectColumns($book, $headerErrors, $mapping);
             $errors = [];
-            $rows = $duplicates = [];
+            $rows = new ImportRowBuffer;
+            $duplicates = [];
             foreach ($book['rows'] as $row) {
                 $rowErrors = $row['errors'];
                 $entry = ['source' => '', 'part_no_erp' => null, 'unit' => null, 'value' => null,
@@ -328,17 +330,21 @@ class A3StockSettingsImportService
                         : ['before' => $this->before($context, $kind, $key), 'after' => $entry['value']]];
             }
             $valid = $failed = $skipped = 0;
-            foreach ($rows as &$row) {
-                if ($duplicates[$row['normalized_values']['material_key']] > 1) {
-                    $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gunakan satu baris per material.';
+            foreach ($rows as $bufferIndex => $row) {
+                try {
+                    if ($duplicates[$row['normalized_values']['material_key']] > 1) {
+                        $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gunakan satu baris per material.';
+                    }
+                    $hasValue = $kind === 'minimum'
+                        ? $row['normalized_values']['minimum'] !== null || $row['normalized_values']['maximum'] !== null
+                        : $row['normalized_values']['value'] !== null;
+                    $row['status'] = $row['errors'] ? 'invalid' : (! $hasValue ? 'skipped' : 'valid');
+                    $valid += (int) ($row['status'] === 'valid');
+                    $failed += (int) ($row['status'] === 'invalid');
+                    $skipped += (int) ($row['status'] === 'skipped');
+                } finally {
+                    $rows[$bufferIndex] = $row;
                 }
-                $hasValue = $kind === 'minimum'
-                    ? $row['normalized_values']['minimum'] !== null || $row['normalized_values']['maximum'] !== null
-                    : $row['normalized_values']['value'] !== null;
-                $row['status'] = $row['errors'] ? 'invalid' : (! $hasValue ? 'skipped' : 'valid');
-                $valid += (int) ($row['status'] === 'valid');
-                $failed += (int) ($row['status'] === 'invalid');
-                $skipped += (int) ($row['status'] === 'skipped');
             }
             unset($row);
             if ($valid === 0) {
@@ -350,8 +356,8 @@ class A3StockSettingsImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($kind, $context, $book, $mapping, $rows, $valid, $failed, $skipped, $errors, $snapshot, $stored, $filename, $path) {
-                    $batch = ImportBatch::create([
+                return DB::transaction(function () use ($kind, $context, $book, $mapping, $rows, $valid, $failed, $skipped, $errors, $snapshot, $stored, $filename, $path, $targetBatch) {
+                    $batch = ImportBatch::savePreview([
                         'user_id' => auth()->id(), 'type' => $context['definition']['type'], 'mode' => 'stock_settings',
                         'status' => $errors || $failed ? 'invalid' : 'preview', 'filename' => $filename,
                         'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
@@ -363,7 +369,7 @@ class A3StockSettingsImportService
                             'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped,
                             'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
-                    ]);
+                    ], $targetBatch);
                     $batch->storePreviewRows($rows);
                     $this->audit->record('a3.stock_import.preview', $batch, null, ['kind' => $kind, 'valid' => $valid, 'failed' => $failed]);
 
@@ -376,16 +382,16 @@ class A3StockSettingsImportService
         });
     }
 
-    public function commit(string $kind, ImportBatch $batch): ImportBatch
+    public function commit(string $kind, ImportBatch $batch, bool $queued = false): ImportBatch
     {
-        return AuditLogService::batch(fn () => $this->commitActivity($kind, $batch));
+        return ImportCommitScope::run(fn () => $this->commitActivity($kind, $batch, $queued));
     }
 
-    private function commitActivity(string $kind, ImportBatch $batch): ImportBatch
+    private function commitActivity(string $kind, ImportBatch $batch, bool $queued): ImportBatch
     {
         $this->check($batch, $kind);
 
-        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($kind, $batch) {
+        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($kind, $batch, $queued) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch, $kind);
@@ -393,40 +399,73 @@ class A3StockSettingsImportService
                 return $batch;
             }
             A3Report::orderBy('id')->lockForUpdate()->get(['id']);
-            if ($batch->status !== 'preview' || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
-                $batch->created_at->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
+            if ($batch->status !== ($queued ? 'committing' : 'preview') || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
+                CarbonImmutable::parse($batch->summary['previewed_at'] ?? $batch->created_at)->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
                 throw ValidationException::withMessages(['import' => 'Preview tidak valid, kedaluwarsa, atau data berubah. Upload ulang untuk preview terbaru.']);
             }
             $context = $this->context($kind, $batch->summary);
-            $rows = $batch->rows()->orderBy('line_number')->get();
-            $entries = $rows->where('status', 'valid')->pluck('normalized_values');
-            if ($rows->count() !== (int) $batch->total_rows || $entries->count() !== (int) $batch->valid_rows) {
+            $rowCount = $batch->rows()->count();
+            $validCount = $batch->rows()->where('status', 'valid')->count();
+            $entries = $batch->rows()->where('status', 'valid')->select(['id', 'normalized_values'])->lazyById(500)->pluck('normalized_values');
+            if ($rowCount !== (int) $batch->total_rows || $validCount !== (int) $batch->valid_rows) {
                 throw ValidationException::withMessages(['import' => 'Baris preview tidak lengkap. Upload ulang file.']);
             }
             $changed = 0;
+            $writer = new ImportBulkWriter;
+            $changes = [];
+            $keys = [];
             foreach ($entries as $entry) {
                 $errors = $this->errors($context, $kind, $entry);
-                if ($errors) throw ValidationException::withMessages(['import' => $errors]);
+                if ($errors) {
+                    throw ValidationException::withMessages(['import' => $errors]);
+                }
                 $line = $context['lines']->get($entry['material_key']);
                 if ($kind === 'minimum') {
-                    $settings = array_filter([
-                        'minimum_stock' => $entry['minimum'] ?? null,
-                        'maximum_stock' => $entry['maximum'] ?? null,
-                    ], fn ($value) => $value !== null);
-                    $changedFields = array_filter($settings, fn ($value, $field) => $line->{$field} !== $value, ARRAY_FILTER_USE_BOTH);
-                    if (! $changedFields) continue;
+                    $settings = array_filter(['minimum_stock' => $entry['minimum'] ?? null,
+                        'maximum_stock' => $entry['maximum'] ?? null], fn ($v) => $v !== null);
+                    $settings = array_filter($settings, fn ($v, $f) => $line->{$f} !== $v, ARRAY_FILTER_USE_BOTH);
+                    if (! $settings) {
+                        continue;
+                    }
                 } else {
-                    if ($entry['value'] === null) throw ValidationException::withMessages(['import' => ['Nilai preview tidak tersedia.']]);
-                    if ($this->before($context, $kind, $entry['material_key']) === $entry['value']) continue;
+                    if ($entry['value'] === null) {
+                        throw ValidationException::withMessages(['import' => 'Nilai preview tidak tersedia.']);
+                    }
+                    if ($this->before($context, $kind, $entry['material_key']) === $entry['value']) {
+                        continue;
+                    }
                     $settings = [$context['definition']['field'] => $entry['value']];
                 }
-                $report = $context['report']->fresh();
-                $this->reports->saveMaterialSettings($report, [
-                    'revision' => $report->revision, 'planning_revision' => PlanningState::current()->revision,
-                    'line_id' => $line->id, 'source' => $entry['source'], 'warehouse_id' => $context['warehouse']?->id,
-                    ...$settings,
-                ]);
+                if ($kind === 'beginning') {
+                    $stock = $line->warehouseStocks->firstWhere('warehouse_id', $context['warehouse']->id);
+                    $before = $stock->attributesToArray();
+                    $stock->beginning_stock = $entry['value'];
+                    $writer->save($stock, 'a3.warehouse.beginning_stock', $before);
+                } else {
+                    $before = $line->attributesToArray();
+                    $line->fill($settings);
+                    $writer->save($line, 'a3.material.settings', $before);
+                }
+                foreach ($settings as $field => $value) {
+                    $changes[] = WorkspaceNotification::a3Change([
+                        'part_no_erp' => $line->part_no_erp, 'source' => $entry['source'], 'unit' => $line->unit,
+                        'date' => $context['period']->month->format('Y-m-d'),
+                        'field' => ['beginning_stock' => 'stok awal', 'minimum_stock' => 'MIN', 'maximum_stock' => 'MAX', 'address' => 'batas overuse (%)'][$field],
+                        'before' => $before[$field] ?? null, 'after' => $value,
+                    ]);
+                }
+                $keys[] = $entry['material_key'];
                 $changed++;
+            }
+            $writer->flush();
+            if ($changed) {
+                if ($kind === 'beginning') {
+                    app(A3ImportStockService::class)->refresh($keys, $context['period']->month->format('Y-m-d'),
+                        [(int) $context['warehouse']->id], [(int) $context['warehouse']->id], true);
+                }
+                $context['report']->increment('revision');
+                app(WorkspaceNotificationService::class)->a3Changed($context['report'], 'import '.$context['definition']['label'], $changes);
+                app(WorkspaceNotificationService::class)->syncLowStock($keys);
             }
             $batch->update(['status' => 'committed', 'committed_at' => now(), 'summary' => [...$batch->summary, 'changed_rows' => $changed]]);
             $this->audit->record('a3.stock_import.commit', $batch, null, ['kind' => $kind, 'changed_rows' => $changed]);

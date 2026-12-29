@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\A3ReportLine;
+use App\Models\AuditLog;
 use App\Models\BomMaster;
 use App\Models\ImportCalculationInput;
 use App\Models\MaterialMonthClosing;
@@ -239,12 +240,12 @@ class ImportCalculationService
         if (! $inputs) {
             return [];
         }
-        $latest = \App\Models\AuditLog::where('action', 'calculation.import.plan')
+        $latest = AuditLog::where('action', 'calculation.import.plan')
             ->where('entity_type', ImportCalculationInput::class)
             ->whereIn('entity_id', array_keys($inputs))
             ->selectRaw('MAX(id)')->groupBy('entity_id');
         $changes = [];
-        foreach (\App\Models\AuditLog::whereIn('id', $latest)->get() as $audit) {
+        foreach (AuditLog::whereIn('id', $latest)->get() as $audit) {
             $previous = $audit->before['plan_quantity'] ?? null;
             $current = $inputs[$audit->entity_id];
             $saved = $audit->audit_after['plan_quantity'] ?? null;
@@ -259,7 +260,7 @@ class ImportCalculationService
         return $changes;
     }
 
-    public function refreshPlans(?Collection $materials = null, ?string $forceFrom = null): void
+    public function refreshPlans(?Collection $materials = null, ?string $forceFrom = null, bool $bulkImport = false): void
     {
         $materials ??= $this->materials(null, null);
         $keys = $materials->pluck('material_key');
@@ -273,12 +274,18 @@ class ImportCalculationService
         }
         $rows = $this->calculateRowsWithPlans($materials, $periods->first(), $periods->last(), null, true, $forceFrom);
         $guard = app(MaterialMonthClosingGuard::class);
+        $writer = $bulkImport ? new ImportBulkWriter : null;
+        $savedInputs = $bulkImport ? ImportCalculationInput::whereIn('material_key', $keys)
+            ->whereBetween('month', [$periods->first()->month->format('Y-m-d'), $periods->last()->month->format('Y-m-d')])->get()
+            ->keyBy(fn ($input) => $input->month->format('Y-m-d').'|'.$input->material_key) : null;
         foreach ($rows as $row) {
             foreach ($row['months'] as $month => $calculation) {
                 if ($calculation['closed_id'] || $guard->isMaterialLocked($month, $row['material_key'], $row['source'])) {
                     continue;
                 }
-                $input = ImportCalculationInput::firstOrNew(['month' => $month, 'material_key' => $row['material_key']]);
+                $input = $bulkImport
+                    ? ($savedInputs->get($month.'|'.$row['material_key']) ?? new ImportCalculationInput(['month' => $month, 'material_key' => $row['material_key']]))
+                    : ImportCalculationInput::firstOrNew(['month' => $month, 'material_key' => $row['material_key']]);
                 if (! $input->exists && $calculation['plan'] === null) {
                     continue;
                 }
@@ -288,10 +295,16 @@ class ImportCalculationService
                 $before = $input->exists ? $input->toArray() : null;
                 $input->fill(['part_no_erp' => $row['part_no_erp'], 'unit' => $row['unit'],
                     'plan_quantity' => $calculation['plan'], 'plan_target_level' => $calculation['target_level'],
-                    'revision' => $input->revision + 1])->save();
-                $this->audit->record('calculation.import.plan', $input, $before, $input->fresh()->toArray());
+                    'revision' => $input->revision + 1]);
+                if ($writer) {
+                    $writer->save($input, 'calculation.import.plan', $before);
+                } else {
+                    $input->save();
+                    $this->audit->record('calculation.import.plan', $input, $before, $input->fresh()->toArray());
+                }
             }
         }
+        $writer?->flush();
     }
 
     private function actualStocks(Collection $materials, string $from, string $through): array
@@ -305,14 +318,14 @@ class ImportCalculationService
             ->whereHas('report', fn ($query) => $query->whereBetween('month', [$from, $lastMonth]))
             ->with([
                 'report',
-                'warehouseStocks',
+                'warehouseStocks', 'transfers',
                 'dailyValues' => fn ($query) => $query->whereIn('type', ['actual_receipt', 'actual_out'])
                     ->whereDate('date', '<=', $today->format('Y-m-d')),
             ])->get();
         $balances = [];
         foreach ($lines as $line) {
             $asOf = min($today->format('Y-m-d'), $line->report->month->copy()->endOfMonth()->format('Y-m-d'));
-            $stock = $line->actualStockAt($asOf);
+            $stock = app(A3ImportStockService::class)->total($line, $asOf);
             if ($stock !== null) {
                 $balances[$line->material_key][$line->report->month->format('Y-m-d')] = [
                     'stock' => $stock, 'as_of' => $asOf,

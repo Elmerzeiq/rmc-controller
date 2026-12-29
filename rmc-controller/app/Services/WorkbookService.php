@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ImportBatch;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -129,6 +130,25 @@ class WorkbookService
         if (! $found) {
             throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data.']);
         }
+    }
+
+    public function readBuffered(string $path, ?ImportBatch $batch = null): array
+    {
+        $rows = new ImportRowBuffer;
+        foreach ($this->readChunks($path) as $chunk) {
+            $headers = $chunk['headers'];
+            foreach ($chunk['rows'] as $row) {
+                $rows[] = $row;
+            }
+            if ($batch) {
+                app(ImportProgressService::class)->reading($batch, $chunk, count($rows), 0, true);
+            }
+        }
+        if ($batch) {
+            app(ImportProgressService::class)->finalizing($batch);
+        }
+
+        return compact('headers', 'rows');
     }
 
     public function read(string $path, ?string $sheetName = null): array
@@ -304,7 +324,7 @@ class WorkbookService
         $indexes = array_flip($columns);
         $ignoredCount = count($book['headers']) - count($columns);
         $project = static fn (array $values) => array_values(array_intersect_key($values, $indexes));
-        $rows = [];
+        $rows = $book['rows'] instanceof ImportRowBuffer ? new ImportRowBuffer : [];
         foreach ($book['rows'] as $row) {
             $raw = $project($row['raw']);
             if (! count(array_filter($raw, fn ($value) => $value !== null && $value !== ''))) {
@@ -317,7 +337,7 @@ class WorkbookService
                 'errors' => $project($row['errors_by_column']),
             ];
         }
-        if (! $rows) {
+        if (count($rows) === 0) {
             throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data pada kolom yang sesuai template.']);
         }
 

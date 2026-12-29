@@ -40,7 +40,7 @@ Sesuaikan lokasi pada server Linux atau Windows lain. Aplikasi web, worker, dan 
 
 | Tujuan | Langkah database | Cara menjalankan aplikasi |
 | --- | --- | --- |
-| Instalasi server baru dengan database kosong | `php artisan migrate --seed --force` | Web server menuju `public/`, worker SO/BOM, dan scheduler |
+| Instalasi server baru dengan database kosong | `php artisan migrate --seed --force` | Web server menuju `public/`, worker import, dan scheduler |
 | Update server yang sudah memiliki data | Backup lalu `php artisan migrate --force` | Pertahankan `.env`, `APP_KEY`, dan storage; restart worker setelah update |
 | Uji coba dari database kosong | `php artisan migrate:fresh --seed` | Khusus database uji yang seluruh datanya boleh dihapus |
 
@@ -105,7 +105,7 @@ RMC_MAX_IMPORT_ROWS=5000
 
 Gunakan `SESSION_SECURE_COOKIE=true` untuk HTTPS; pada pengujian lokal melalui HTTP gunakan `false`. Isi konfigurasi SMTP sesuai penyedia email agar OTP dapat diterima. Jangan memakai kredensial contoh dari repository untuk production atau menaruh kredensial asli dalam README. Jika kredensial SMTP nyata sudah pernah dibagikan dalam repository, ganti/rotasi melalui penyedia SMTP sebelum digunakan di server.
 
-`QUEUE_CONNECTION=sync` boleh tetap digunakan: **SO dan BOM secara eksplisit memakai koneksi database queue `imports`**, sehingga tetap membutuhkan worker pada langkah 5. Mengubah `.env` tidak otomatis menghidupkan worker. Calculation Material dan A3 masih menggunakan alur import sebelumnya.
+`QUEUE_CONNECTION=sync` boleh tetap digunakan: **SO, BOM, Calculation Material, dan A3 secara eksplisit memakai koneksi database queue `imports`**, sehingga tetap membutuhkan worker pada langkah 5. Mengubah `.env` tidak otomatis menghidupkan worker. Import Calculation Material dan A3 juga memakai queue per jenis; lihat [panduan import per jenis](docs/domain-import-queue.md).
 
 ### 3. Dependency dan aset production
 
@@ -137,9 +137,9 @@ php artisan migrate:status
 
 `key:generate` hanya untuk instalasi baru yang belum memiliki `APP_KEY`. Pada update aplikasi, gunakan key lama; jangan membuat ulang key. Simpan `.env` beserta key secara aman. Setelah perubahan `.env`, bangun ulang config cache dan restart worker agar web maupun worker membaca konfigurasi terbaru.
 
-Migration membuat tabel `jobs` dan `failed_jobs` yang dipakai bersama oleh SO dan BOM. Jika tabel queue pernah dibuat manual atau database berasal dari instalasi lama, periksa skema dan riwayat migration bersama IT sebelum menjalankan migration; jangan mengatasinya dengan `migrate:fresh` pada database berisi data.
+Migration membuat tabel `jobs` dan `failed_jobs` yang dipakai bersama oleh SO, BOM, Calculation Material, dan A3. Jika tabel queue pernah dibuat manual atau database berasal dari instalasi lama, periksa skema dan riwayat migration bersama IT sebelum menjalankan migration; jangan mengatasinya dengan `migrate:fresh` pada database berisi data.
 
-### 5. Worker wajib untuk import SO dan BOM
+### 5. Worker wajib untuk seluruh import
 
 Di **terminal terpisah**, dari folder aplikasi, jalankan:
 
@@ -151,7 +151,7 @@ Biarkan terminal aktif selama pengujian. Jangan menjalankan worker kedua jika wo
 
 Untuk deploy permanen, IT perlu memasang perintah tersebut melalui Supervisor/systemd di Linux atau service/Task Scheduler di Windows, dengan folder kerja aplikasi yang benar. Atur agar otomatis berjalan setelah restart server, dijalankan kembali ketika proses berhenti, dan tidak dihentikan saat job sedang diproses. Pada Linux aktifkan `pcntl` pada PHP CLI agar batas timeout job dapat ditegakkan. Pastikan MySQL tersedia juga setelah server restart. Pemasangan otomatis ini perlu dilakukan pada server tujuan; tidak otomatis aktif hanya karena kode di-push ke GitHub.
 
-Koneksi queue `imports` memiliki `retry_after=1860`, di atas timeout job 1800 detik. Jangan menurunkannya di bawah timeout. Job memakai satu percobaan, lalu kegagalan ditampilkan pada batch untuk ditinjau/reprocess. `php artisan queue:work` tanpa koneksi dan nama antrean di atas tidak mengambil job SO/BOM ini.
+Koneksi queue `imports` memiliki `retry_after=1860`, di atas timeout job 1800 detik. Jangan menurunkannya di bawah timeout. Job memakai satu percobaan, lalu kegagalan ditampilkan pada batch untuk ditinjau/reprocess. `php artisan queue:work` tanpa koneksi dan nama antrean di atas tidak mengambil job import ini.
 
 `queue:restart` mengirim sinyal agar worker lama keluar setelah menyelesaikan job, **bukan menyalakan worker**. Process manager harus menghidupkannya lagi, atau jalankan ulang perintah worker secara manual. Tidak perlu mengetik perintah ini setiap upload jika worker sudah berjalan.
 
@@ -166,7 +166,7 @@ php artisan queue:failed
 
 `rmc:import-status` menampilkan jumlah job menunggu/reserved dan apakah sinyal worker terdeteksi dalam 90 detik terakhir. Worker mencatat sinyal saat memeriksa antrean dan di sekitar pemrosesan job. Tidak adanya sinyal baru bukan bukti worker mati: worker bisa sedang menangani job panjang, memakai cache berbeda, atau belum direstart setelah deploy. Akun web/CLI harus berbagi konfigurasi cache dan storage yang sesuai. Status reserved juga bukan jaminan proses masih hidup.
 
-Halaman status SO/BOM membedakan menunggu antrean, membaca sheet, menyiapkan preview, dan menyimpan data. Jumlah baris sheet yang diperiksa ditampilkan terpisah dari jumlah baris data valid/bermasalah; baris kosong atau kolom yang diabaikan tidak menambah jumlah baris data. Jika antrean menunggu lebih dari satu menit tanpa sinyal baru, halaman menampilkan petunjuk memeriksa worker. Ini tidak otomatis memasang service dan tidak mengubah pilihan menjalankan worker secara manual.
+Halaman status import membedakan menunggu antrean, membaca sheet, menyiapkan preview, dan menyimpan data. Jumlah baris sheet yang diperiksa ditampilkan terpisah dari jumlah baris data valid/bermasalah; baris kosong atau kolom yang diabaikan tidak menambah jumlah baris data. Jika antrean menunggu lebih dari satu menit tanpa sinyal baru, halaman menampilkan petunjuk memeriksa worker. Ini tidak otomatis memasang service dan tidak mengubah pilihan menjalankan worker secara manual.
 ### 6. Scheduler notifikasi
 
 Proyek menjadwalkan `rmc:check-stock-notifications` setiap menit melalui `routes/console.php`. Worker queue tidak menjalankan scheduler ini. Periksa daftar jadwal:
@@ -232,7 +232,7 @@ Jika batch berhenti di **menunggu preview/penyimpanan**, cek worker dan antrean 
 
 ### Development lokal dan reset database uji
 
-Untuk setup lokal, gunakan `composer install`, `npm ci`, `.env` lokal, key baru hanya pada instalasi baru, dan `php artisan migrate --seed`. Jalankan MySQL melalui Laragon lalu `npm run dev`. Script ini menjalankan Laravel di `http://127.0.0.1:8000` dan Vite sekaligus, **belum termasuk worker SO/BOM atau scheduler**. Jalankan worker pada langkah 5 di terminal lain; jika menguji notifikasi terjadwal, jalankan `schedule:work` di terminal tambahan.
+Untuk setup lokal, gunakan `composer install`, `npm ci`, `.env` lokal, key baru hanya pada instalasi baru, dan `php artisan migrate --seed`. Jalankan MySQL melalui Laragon lalu `npm run dev`. Script ini menjalankan Laravel di `http://127.0.0.1:8000` dan Vite sekaligus, **belum termasuk worker import atau scheduler**. Jalankan worker pada langkah 5 di terminal lain; jika menguji notifikasi terjadwal, jalankan `schedule:work` di terminal tambahan.
 
 Jika sengaja memulai ulang seluruh data uji:
 
@@ -371,7 +371,7 @@ Lihat [daftar migration](docs/migrations.md) untuk relasi dan perubahan skema.
 
 Semua route bisnis memerlukan auth dan permission; daftar/detail pengguna dan daftar role memakai permission lihat tersendiri, sedangkan pengelolaannya mewajibkan Admin di backend. CSRF aktif, session diregenerasi saat login, dan password Laravel-hashed. Tombol Hapus pada daftar/detail BOM menghapus satu baris secara permanen dan hanya dapat digunakan Admin aktif, dengan konfirmasi dan pemeriksaan revision. Penghapusan memengaruhi BOM Conversion aktif; snapshot sebelum hapus dicatat pada audit, sedangkan sumber dan riwayat impor tetap tersimpan. Opsi nonaktifkan tetap tersedia untuk menghentikan pemakaian master. Audit tidak memiliki route hapus.
 
-Input .xlsx/.xls dibatasi MIME, ekstensi, workbook type, ukuran upload (default 10 MB), baris (default 5000), kolom (200), serta ukuran XML terkompresi (100 MB setelah ekstraksi). Pilihan rentang per impor maksimal 120 bulan; jumlah kolom file tetap mengikuti batas 200. Import sinkron dengan batas tersebut; tidak ada tombol/progress queue yang belum terhubung.
+Input .xlsx/.xls dibatasi MIME, ekstensi, workbook type, ukuran upload (default 10 MB), baris (default 5000), kolom (200), serta ukuran XML terkompresi (100 MB setelah ekstraksi). Pilihan rentang per impor maksimal 120 bulan; jumlah kolom file tetap mengikuti batas 200. Import Excel memakai queue `imports` dengan pembacaan chunk 500 baris. Preview dan commit berjalan melalui worker; batas file tetap berlaku.
 
 Transaksi dan lock rencana menyerialisasi commit. Preview memakai optimistic revision, dan lock MySQL `rmc_master_write` menjaga konsistensi penulisan SO, master, serta draft. Export memakai tipe sel eksplisit untuk menghindari formula injection. Export sumber mempertahankan semua header/nilai, termasuk formula sebagai teks aman. Download file asli mengembalikan workbook unggahan asli.
 
@@ -458,4 +458,6 @@ Import BOM memakai pembacaan per 500 baris dan database queue khusus. Sebelum me
 
 ## Antrean import SO
 
-SO kini memakai chunk 500 baris dan queue bersama BOM. Lihat [panduan import SO melalui queue](docs/so-import-queue.md). Calculation Material dan A3 tidak berubah.
+SO kini memakai chunk 500 baris dan queue bersama BOM. Lihat [panduan import SO melalui queue](docs/so-import-queue.md). Import Calculation Material dan A3 juga memakai queue per jenis; lihat [panduan import per jenis](docs/domain-import-queue.md).
+
+Commit import Calculation Material dan A3 menggunakan insert/upsert per maksimal 500 perubahan, audit per batch, serta perhitungan saldo per kelompok material. Detail dan uji commit besar: [panduan import per jenis](docs/domain-import-queue.md). Setelah deploy, restart worker agar memakai kode terbaru.

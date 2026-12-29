@@ -50,22 +50,42 @@ class ImportBatch extends DomainModel
         return $this->hasMany(ImportBatchRow::class);
     }
 
+    /** Complete an existing queued batch, or create a synchronous preview. */
+    public static function savePreview(array $attributes, ?self $target = null): self
+    {
+        if ($target === null) {
+            return static::create($attributes);
+        }
+        if ($target->type !== $attributes['type'] || (int) $target->user_id !== (int) auth()->id() || $target->status !== 'processing') {
+            throw new \LogicException('Batch preview target tidak sesuai.');
+        }
+        $attributes['summary']['queued_input'] = $target->summary['queued_input'];
+        $attributes['summary']['previewed_at'] = now()->toIso8601String();
+        $target->update($attributes);
+
+        return $target;
+    }
+
     /**
      * Store preview rows in batches, retaining the model's JSON casts.
      * The caller owns the transaction so a failed insert rolls back the batch.
      */
-    public function storePreviewRows(array $rows): void
+    public function storePreviewRows(iterable $rows): void
     {
         $timestamp = $this->freshTimestampString();
-        foreach (array_chunk($rows, 500) as $chunk) {
-            $records = [];
-            foreach ($chunk as $values) {
-                $row = new ImportBatchRow($values);
-                $row->import_batch_id = $this->getKey();
-                $row->created_at = $timestamp;
-                $row->updated_at = $timestamp;
-                $records[] = $row->getAttributes();
+        $records = [];
+        foreach ($rows as $values) {
+            $row = new ImportBatchRow($values);
+            $row->import_batch_id = $this->getKey();
+            $row->created_at = $timestamp;
+            $row->updated_at = $timestamp;
+            $records[] = $row->getAttributes();
+            if (count($records) === 500) {
+                ImportBatchRow::query()->insert($records);
+                $records = [];
             }
+        }
+        if ($records) {
             ImportBatchRow::query()->insert($records);
         }
     }

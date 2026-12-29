@@ -9,6 +9,33 @@ class AuditLogService
 {
     private static ?string $activityId = null;
 
+    private static ?array $importRecords = null;
+
+    /** Flush before the enclosing import transaction commits, including the final partial batch. */
+    public static function bulk(callable $callback): mixed
+    {
+        if (self::$importRecords !== null) {
+            return $callback();
+        }
+        self::$importRecords = [];
+        try {
+            $result = $callback();
+            self::flushImportRecords();
+
+            return $result;
+        } finally {
+            self::$importRecords = null;
+        }
+    }
+
+    private static function flushImportRecords(): void
+    {
+        if (self::$importRecords) {
+            AuditLog::query()->insert(self::$importRecords);
+            self::$importRecords = [];
+        }
+    }
+
     public static function batch(callable $callback): mixed
     {
         if (self::$activityId !== null) {
@@ -36,7 +63,7 @@ class AuditLogService
             }
         }
 
-        return AuditLog::create([
+        $attributes = [
             'user_id' => auth()->id(),
             'action' => $action,
             'entity_type' => is_object($entity) ? get_class($entity) : $entity,
@@ -47,6 +74,19 @@ class AuditLogService
                 '_audit_after_null' => $after === null,
             ]),
             'ip_address' => app()->runningInConsole() ? null : request()->ip(),
-        ]);
+        ];
+        if (self::$importRecords !== null) {
+            $model = new AuditLog($attributes);
+            $model->created_at = $model->freshTimestampString();
+            $model->updated_at = $model->created_at;
+            self::$importRecords[] = $model->getAttributes();
+            if (count(self::$importRecords) >= 500) {
+                self::flushImportRecords();
+            }
+
+            return $model;
+        }
+
+        return AuditLog::create($attributes);
     }
 }

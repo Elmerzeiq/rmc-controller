@@ -2,7 +2,7 @@
 
 Upload dan Reprocess BOM menyimpan file lalu mengantrekan preview. Worker membaca worksheet pertama per 500 baris, memvalidasi dan menyimpan arsip preview per chunk. Penggabungan duplikat, kapitalisasi kode, dan pengisian ukuran material diperiksa lintas seluruh chunk. Semua sumber tetap diarsipkan. Preview tidak mengubah master.
 
-Pengguna meninjau preview sebelum konfirmasi. Konfirmasi mengantrekan commit; worker membaca arsip per 500 baris dan menyimpan perubahan dalam satu transaksi dengan master write lock. Jika commit gagal, perubahan master dibatalkan seluruhnya. Perubahan revisi master sejak preview tetap membatalkan commit. SO juga memakai queue `imports` yang sama; lihat [panduan queue SO](so-import-queue.md). Calculation Material dan A3 tetap memakai alur sebelumnya.
+Pengguna meninjau preview sebelum konfirmasi. Konfirmasi mengantrekan commit; worker membaca arsip per 500 baris dan menyimpan perubahan dalam satu transaksi dengan master write lock. Jika commit gagal, perubahan master dibatalkan seluruhnya. Perubahan revisi master sejak preview tetap membatalkan commit. SO juga memakai queue `imports` yang sama; lihat [panduan queue SO](so-import-queue.md). Import Calculation Material dan A3 juga memakai queue per jenis; lihat [panduan import per jenis](domain-import-queue.md).
 
 ## Deployment server
 

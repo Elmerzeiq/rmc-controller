@@ -1,18 +1,31 @@
 <?php
 
-use App\Models\BomMaster;
+use App\Jobs\ProcessDomainImport;
+use App\Models\A3DailyValue;
+use App\Models\A3Report;
+use App\Models\A3ReportLine;
+use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
-use App\Services\A3ReportService;
-use App\Services\BomConversionService;
+use App\Models\Role;
+use App\Models\User;
 use App\Services\BomManagementService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportCalculationFormula;
+use App\Services\ImportCalculationLevelImportService;
+use App\Services\ImportCalculationOpeningImportService;
 use App\Services\ImportCalculationService;
 use App\Services\ImportService;
+use App\Services\MaterialMonthClosingGuard;
+use App\Services\QueuedDomainImportService;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 // All fixtures and writes use the parent runner's private SQLite database.
 DB::beginTransaction();
@@ -80,9 +93,15 @@ try {
     $ciRow = fn ($period, $key = null) => $ci->rows($period, '000-CI-MAT')->firstWhere('material_key', $key ?? $ciKey);
     $ciPayload = fn ($values) => ['revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision,
         'period' => $ciDec->id, 'material_key' => $ciKey, ...$values];
-// Opening import checks use the parent's in-memory SQLite database and private storage.
-    $opening = app(\App\Services\ImportCalculationOpeningImportService::class);
-    $levels = app(\App\Services\ImportCalculationLevelImportService::class);
+    // Opening import checks use the parent's in-memory SQLite database and private storage.
+    // The parent fixture transaction defers dispatch; run the queued handler explicitly.
+    $runDomainJob = function ($batch, $kind, $phase) use ($check) {
+        $check($batch->fresh()->status === ($phase === 'preview' ? 'queued' : 'commit_queued'), 'HTTP '.$kind.' '.$phase.' is queued before worker execution.');
+        (new ProcessDomainImport($batch->id, $kind, $phase))->handle(app(QueuedDomainImportService::class));
+        $batch->refresh();
+    };
+    $opening = app(ImportCalculationOpeningImportService::class);
+    $levels = app(ImportCalculationLevelImportService::class);
     $localKey = $ci->key('000-CI-MAT', 'PCS', 'LOCAL');
     $data = ['period' => $ciDec->id, 'through' => $ciDec->id, 'source' => null];
     $headers = ['SOURCE', 'PART NO ERP', 'UNIT', 'STOK AWAL 2038-12'];
@@ -109,16 +128,16 @@ try {
     $download->sendContent();
     $templateFile = $temp.'/opening-template.xlsx';
     file_put_contents($templateFile, ob_get_clean());
-    $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($templateFile);
+    $book = IOFactory::load($templateFile);
     $sheet = $book->getActiveSheet();
     $check($download->getStatusCode() === 200 && $sheet->rangeToArray('A1:D1')[0] === $headers, 'Excel template endpoint exports expected headers.');
     $style = $sheet->getColumnDimension('B')->getXfIndex();
     $check($style !== null && $book->getCellXfByIndex($style)->getNumberFormat()->getFormatCode() === '@', 'ERP template preserves leading zeros as text.');
     $book->disconnectWorksheets();
     $a3State = fn () => [
-        \App\Models\A3Report::orderBy('id')->get()->toArray(),
-        \App\Models\A3ReportLine::orderBy('id')->get()->toArray(),
-        \App\Models\A3DailyValue::orderBy('id')->get()->toArray(),
+        A3Report::orderBy('id')->get()->toArray(),
+        A3ReportLine::orderBy('id')->get()->toArray(),
+        A3DailyValue::orderBy('id')->get()->toArray(),
     ];
     $beforeA3 = $a3State();
     $beforeInputs = ImportCalculationInput::orderBy('id')->get()->toArray();
@@ -128,11 +147,12 @@ try {
         ['LOCAL', '000-CI-MAT', 'PCS', '100'],
         ['IMPORT', 'CI-UNUSED', 'PCS', null],
     ]);
-    $upload = $httpKernel->handle(\Illuminate\Http\Request::create($path.'/preview', 'POST',
+    $upload = $httpKernel->handle(Request::create($path.'/preview', 'POST',
         ['period' => $ciDec->id, 'source' => ''], $cookies,
-        ['file' => new \Illuminate\Http\UploadedFile($file, 'opening.xlsx', null, null, true)],
+        ['file' => new UploadedFile($file, 'opening.xlsx', null, null, true)],
         ['HTTP_ACCEPT' => 'application/json']));
-    $batch = \App\Models\ImportBatch::where('type', $opening::TYPE)->latest('id')->firstOrFail();
+    $batch = ImportBatch::where('type', $opening::TYPE)->latest('id')->firstOrFail();
+    $runDomainJob($batch, 'opening', 'preview');
     $check($upload->getStatusCode() === 302 && $batch->status === 'preview' && $batch->valid_rows === 3 &&
         $batch->summary['skipped_rows'] === 1, 'HTTP upload validates comma decimals, zero, SOURCE and blanks.');
     $check($beforeInputs === ImportCalculationInput::orderBy('id')->get()->toArray(), 'Preview never writes calculation inputs.');
@@ -140,6 +160,7 @@ try {
     $check($preview->getStatusCode() === 200 && str_contains($preview->getContent(), '75.5'), 'Preview renders old and new opening values.');
     $check($http('POST', $path.'/'.$batch->id.'/commit', [])->getStatusCode() === 422, 'Commit requires explicit confirmation.');
     $committed = $http('POST', $path.'/'.$batch->id.'/commit', ['confirmed' => 1]);
+    $runDomainJob($batch, 'opening', 'commit');
     $check($committed->getStatusCode() === 302 && $batch->fresh()->status === 'committed', 'HTTP confirmation commits import.');
     $row = $ciRow($ciDec);
     $check($row['opening_stock'] === '75.500000' && $row['target_level'] === '1.500000', 'Opening import preserves existing target.');
@@ -153,58 +174,62 @@ try {
     $opening->commit($batch->fresh());
     $check($saved === ImportCalculationInput::orderBy('id')->get()->toArray(), 'Repeated confirmation does not duplicate revisions.');
     $check($http('GET', $path.'/'.$batch->id.'/source')->getStatusCode() === 200, 'Uploader can download original workbook.');
-    $auto = $opening->preview($workbook(['SOURCE','PART NO ERP','UNIT','STOK AWAL 2039-01'],
-        [['IMPORT','000-CI-MAT','PCS',999]]), [...$data, 'period' => $ciJan->id, 'through' => $ciJan->id]);
+    $auto = $opening->preview($workbook(['SOURCE', 'PART NO ERP', 'UNIT', 'STOK AWAL 2039-01'],
+        [['IMPORT', '000-CI-MAT', 'PCS', 999]]), [...$data, 'period' => $ciJan->id, 'through' => $ciJan->id]);
     $check($auto->status === 'invalid', 'Automatic carried stock cannot be overwritten by import.');
     $check(! $opening->template(collect([$ciJan]), 'IMPORT')['rows']->contains(fn ($row) => $row[1] === '000-CI-MAT' && $row[2] === 'PCS'), 'Template excludes automatic stock.');
     foreach ([
-        [['IMPORT','000-CI-MAT','PCS',-1]],
-        [['IMPORT','000-CI-MAT','PCS','1.2345678']],
-        [['IMPORT','000-CI-MAT','PCS','100000000000000']],
-        [['IMPORT','000-CI-MAT','PCS','1.000,50']],
-        [['IMPORT','000-CI-MAT','PCS','IKUTI']],
-        [['IMPORT','000-CI-MAT','PCS',1], ['IMPORT','000-CI-MAT','PCS',2]],
-        [['IMPORT','UNKNOWN','PCS',1]],
-        [['IMPORT','000-CI-MAT','BAD',1]],
-        [['IMPORT','000-CI-MAT','PCS',null]],
+        [['IMPORT', '000-CI-MAT', 'PCS', -1]],
+        [['IMPORT', '000-CI-MAT', 'PCS', '1.2345678']],
+        [['IMPORT', '000-CI-MAT', 'PCS', '100000000000000']],
+        [['IMPORT', '000-CI-MAT', 'PCS', '1.000,50']],
+        [['IMPORT', '000-CI-MAT', 'PCS', 'IKUTI']],
+        [['IMPORT', '000-CI-MAT', 'PCS', 1], ['IMPORT', '000-CI-MAT', 'PCS', 2]],
+        [['IMPORT', 'UNKNOWN', 'PCS', 1]],
+        [['IMPORT', '000-CI-MAT', 'BAD', 1]],
+        [['IMPORT', '000-CI-MAT', 'PCS', null]],
     ] as $badRows) {
         $bad = $opening->preview($workbook($headers, $badRows), $data);
         $check($bad->status === 'invalid', 'Invalid quantities, duplicates, identities and empty files cannot commit.');
         $reject(fn () => $opening->commit($bad), 'Invalid import is rejected atomically.');
     }
-    $reject(fn () => $opening->preview($workbook(['SOURCE','PART NO ERP','UNIT','STOK AWAL 2039-01'],
-        [['IMPORT','000-CI-MAT','PCS',1]]), $data), 'Workbook from a different calculation month is rejected before preview.');
-    $wrongSource = $opening->preview($workbook($headers, [['LOCAL','000-CI-MAT','PCS',1]]), [...$data, 'source' => 'IMPORT']);
+    $reject(fn () => $opening->preview($workbook(['SOURCE', 'PART NO ERP', 'UNIT', 'STOK AWAL 2039-01'],
+        [['IMPORT', '000-CI-MAT', 'PCS', 1]]), $data), 'Workbook from a different calculation month is rejected before preview.');
+    $wrongSource = $opening->preview($workbook($headers, [['LOCAL', '000-CI-MAT', 'PCS', 1]]), [...$data, 'source' => 'IMPORT']);
     $check($wrongSource->status === 'invalid', 'Selected SOURCE cannot be bypassed in workbook.');
-    $preciseFile = $workbook($headers, [['IMPORT','CI-UNUSED','PCS',null]]);
-    $preciseBook = \PhpOffice\PhpSpreadsheet\IOFactory::load($preciseFile);
-    $preciseBook->getActiveSheet()->setCellValueExplicit('D2', '99999999999999.999999', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-    (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($preciseBook))->save($preciseFile);
+    $preciseFile = $workbook($headers, [['IMPORT', 'CI-UNUSED', 'PCS', null]]);
+    $preciseBook = IOFactory::load($preciseFile);
+    $preciseBook->getActiveSheet()->setCellValueExplicit('D2', '99999999999999.999999', DataType::TYPE_STRING);
+    (new Xlsx($preciseBook))->save($preciseFile);
     $preciseBook->disconnectWorksheets();
     $precise = $opening->preview($preciseFile, $data);
     $check($precise->status === 'preview' && $precise->rows->first()->normalized_values['stocks']['2038-12-01'] === '99999999999999.999999', 'Maximum supported decimal remains exact.');
-    $stale = $opening->preview($workbook($headers, [['IMPORT','000-CI-MAT','PCS',1]]), $data);
+    $stale = $opening->preview($workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', 1]]), $data);
     $ci->save($ciPayload(['target_level' => '2']));
     $reject(fn () => $opening->commit($stale), 'Changes after preview require upload again.');
-    $expired = $opening->preview($workbook($headers, [['IMPORT','000-CI-MAT','PCS',1]]), $data);
+    $expired = $opening->preview($workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', 1]]), $data);
     $expired->forceFill(['created_at' => now()->subMinutes(31)])->save();
     $reject(fn () => $opening->commit($expired), 'Expired previews cannot commit.');
     $levelData = ['period' => $ciDec->id, 'through' => $ciDec->id, 'source' => 'IMPORT'];
-    $levelBatch = $levels->preview($workbook(['SOURCE','PART NO ERP','UNIT','2038-12'], [['IMPORT','000-CI-MAT','PCS','1.7']]), $levelData);
+    $levelBatch = $levels->preview($workbook(['SOURCE', 'PART NO ERP', 'UNIT', '2038-12'], [['IMPORT', '000-CI-MAT', 'PCS', '1.7']]), $levelData);
     $levels->commit($levelBatch);
     $check($ciRow($ciDec)['opening_stock'] === '75.500000' && $ciRow($ciDec)['target_level'] === '1.700000', 'Existing level import continues to work without modifying opening stock.');
-    $guard = app(\App\Services\MaterialMonthClosingGuard::class);
-    app()->instance(\App\Services\MaterialMonthClosingGuard::class, new class extends \App\Services\MaterialMonthClosingGuard {
-        public function isMaterialLocked(string $month, string $key, ?string $source = null): bool { return true; }
+    $guard = app(MaterialMonthClosingGuard::class);
+    app()->instance(MaterialMonthClosingGuard::class, new class extends MaterialMonthClosingGuard
+    {
+        public function isMaterialLocked(string $month, string $key, ?string $source = null): bool
+        {
+            return true;
+        }
     });
-    $locked = $opening->preview($workbook($headers, [['IMPORT','000-CI-MAT','PCS',9]]), $data);
+    $locked = $opening->preview($workbook($headers, [['IMPORT', '000-CI-MAT', 'PCS', 9]]), $data);
     $check($locked->status === 'invalid' && $opening->template(collect([$ciDec]), null)['rows']->isEmpty(), 'Closed scope is rejected and excluded from template.');
-    app()->instance(\App\Services\MaterialMonthClosingGuard::class, $guard);
+    app()->instance(MaterialMonthClosingGuard::class, $guard);
     auth()->guard('web')->setUser($viewer);
     $check($http('GET', $path, ['period' => $ciDec->id])->getStatusCode() === 403, 'Viewers cannot access opening import.');
     auth()->guard('web')->setUser($user->fresh());
-    $other = \App\Models\User::create(['name' => 'Other admin', 'email' => 'opening-other@example.invalid', 'password' => 'test-only', 'is_active' => true]);
-    $other->roles()->attach(\App\Models\Role::where('name', 'Admin')->firstOrFail());
+    $other = User::create(['name' => 'Other admin', 'email' => 'opening-other@example.invalid', 'password' => 'test-only', 'is_active' => true]);
+    $other->roles()->attach(Role::where('name', 'Admin')->firstOrFail());
     auth()->guard('web')->setUser($other->fresh());
     $check($http('GET', $path.'/'.$batch->id)->getStatusCode() === 404 &&
         $http('GET', $path.'/'.$batch->id.'/source')->getStatusCode() === 404, 'Other administrators cannot access uploader batches or files.');
@@ -212,4 +237,3 @@ try {
 } finally {
     DB::rollBack();
 }
-

@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ProcessDomainImport;
 use App\Models\A3DailyValue;
 use App\Models\A3Report;
 use App\Models\A3ReportLine;
@@ -23,6 +24,7 @@ use App\Services\ImportCalculationFormula;
 use App\Services\ImportCalculationService;
 use App\Services\ImportService;
 use App\Services\MaterialMonthClosingGuard;
+use App\Services\QueuedDomainImportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -96,6 +98,12 @@ try {
     $ciPayload = fn ($values) => ['revision' => $ci->revision(), 'planning_revision' => PlanningState::current()->revision,
         'period' => $ciDec->id, 'material_key' => $ciKey, ...$values];
     $a3 = app(A3ReportService::class);
+    // The parent fixture transaction defers dispatch; run the queued handler explicitly.
+    $runDomainJob = function ($batch, $kind, $phase) use ($check) {
+        $check($batch->fresh()->status === ($phase === 'preview' ? 'queued' : 'commit_queued'), 'HTTP '.$kind.' '.$phase.' is queued before worker execution.');
+        (new ProcessDomainImport($batch->id, $kind, $phase))->handle(app(QueuedDomainImportService::class));
+        $batch->refresh();
+    };
     $stockImports = app(A3StockSettingsImportService::class);
     $primary = Warehouse::where('code', 'UTAMA')->firstOrFail();
     $secondary = Warehouse::create(['code' => 'IMPORT-SECOND', 'name' => 'Second warehouse', 'is_active' => true]);
@@ -160,6 +168,7 @@ try {
     ]);
     $upload = $uploadStock('beginning', $openingFile, [...$base, 'source' => '']);
     $batch = $latest('beginning');
+    $runDomainJob($batch, 'beginning', 'preview');
     $check($upload->getStatusCode() === 302 && $batch->status === 'preview' && $batch->valid_rows === 3 &&
         $batch->summary['skipped_rows'] === 1, 'Beginning HTTP upload accepts multiple SOURCE/UNIT, whole numbers, zero and skips blanks.');
     $check($snapshot() === $before, 'Preview does not change operational reports, transactions or planning.');
@@ -167,6 +176,7 @@ try {
         $http('GET', $path.'beginning/'.$batch->id.'/source')->getStatusCode() === 200, 'Uploader can inspect preview and download source.');
     $check($http('POST', $path.'beginning/'.$batch->id.'/commit', [])->getStatusCode() === 422, 'Confirmation is required.');
     $response = $http('POST', $path.'beginning/'.$batch->id.'/commit', ['confirmed' => 1]);
+    $runDomainJob($batch, 'beginning', 'commit');
     $check($response->getStatusCode() === 302 && $batch->fresh()->status === 'committed', 'Beginning confirmation commits all valid rows.');
     $check($stock($ciKey)->beginning_stock === '100.000000' && $stock($kgCiKey)->beginning_stock === '0.000000' &&
         $stock($localKey)->beginning_stock === '200.000000', 'Beginning balances are independent per UNIT and SOURCE.');
@@ -198,8 +208,10 @@ try {
         ['LOCAL', '000-CI-MAT', 'PCS', 40], ['IMPORT', 'CI-UNUSED', 'PCS', null],
     ]), ['period' => $ciDec->id, 'source' => '']);
     $minimum = $latest('minimum');
+    $runDomainJob($minimum, 'minimum', 'preview');
     $check($minUpload->getStatusCode() === 302 && $minimum->status === 'preview' && $snapshot() === $before, 'MIN upload previews without altering operational data.');
     $response = $http('POST', $path.'minimum/'.$minimum->id.'/commit', ['confirmed' => 1]);
+    $runDomainJob($minimum, 'minimum', 'commit');
     $check($response->getStatusCode() === 302 && $pcs->fresh()->minimum_stock === '50.000000' &&
         $pcs->fresh()->maximum_stock === '550.000000' && $lines[$kgCiKey]->fresh()->minimum_stock === '0.000000' &&
         $lines[$localKey]->fresh()->minimum_stock === '40.000000', 'MIN/MAX confirmation updates values per material, UNIT and SOURCE.');
@@ -214,10 +226,12 @@ try {
         ['IMPORT', '000-CI-MAT', 'PCS', '7.25'],
     ]), ['period' => $ciDec->id, 'source' => '']);
     $overuse = $latest('overuse');
+    $runDomainJob($overuse, 'overuse', 'preview');
     $check($overuseUpload->getStatusCode() === 302 && $overuse->status === 'preview' &&
         $overuse->rows()->firstOrFail()->normalized_values['value'] === '7.25' && $snapshot() === $before,
         'Overuse import previews percentage values without changing report data.');
     $response = $http('POST', $path.'overuse/'.$overuse->id.'/commit', ['confirmed' => 1]);
+    $runDomainJob($overuse, 'overuse', 'commit');
     $check($response->getStatusCode() === 302 && $pcs->fresh()->address === '7.25' &&
         $pcs->fresh()->minimum_stock === '50.000000' && $pcs->fresh()->maximum_stock === '550.000000',
         'Overuse import saves the percentage and preserves MIN/MAX: '.json_encode([
@@ -367,6 +381,7 @@ try {
     $whUpload = $uploadStock('minimum', $workbook($headers('minimum'), [['IMPORT', '000-CI-MAT', 'PCS', 40]]),
         ['period' => $ciDec->id, 'source' => 'IMPORT']);
     $whBatch = $latest('minimum');
+    $runDomainJob($whBatch, 'minimum', 'preview');
     $check($whUpload->getStatusCode() === 302 &&
         $http('POST', $path.'minimum/'.$whBatch->id.'/commit', ['confirmed' => 1])->getStatusCode() === 302, 'Warehouse confirmation uses A3 permission rather than import manage.');
     $check($http('GET', $path.'overuse', ['period' => $ciDec->id])->getStatusCode() === 403 &&

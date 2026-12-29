@@ -8,9 +8,13 @@ use App\Http\Requests\ImportCommitRequest;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use App\Services\AuditLogService;
+use App\Services\ImportCalculationFormula;
 use App\Services\ImportCalculationLevelImportService;
 use App\Services\ImportCalculationService;
 use App\Services\MaterialMonthClosingGuard;
+use App\Services\PlanningLockService;
+use App\Services\QueuedDomainImportService;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -43,7 +47,7 @@ class ImportCalculationController extends Controller
         if ($allMonths) {
             $period = $periods->first();
         }
-        $warningLevel = \App\Models\PlanningState::calculationWarningLevel();
+        $warningLevel = PlanningState::calculationWarningLevel();
         $perPage = $this->tablePageSize($request);
         $columns = ImportCalculationService::COLUMNS;
         $monthColumns = ImportCalculationService::MONTH_COLUMNS;
@@ -70,9 +74,9 @@ class ImportCalculationController extends Controller
                     }
 
                     return match ($field) {
-                        'stock_level', 'actual_stock_level' => \App\Services\ImportCalculationFormula::formatTwoDecimals($value),
-                        'forecast', 'stock_end' => \App\Services\ImportCalculationFormula::formatInteger($value),
-                        default => \App\Services\ImportCalculationFormula::format($value),
+                        'stock_level', 'actual_stock_level' => ImportCalculationFormula::formatTwoDecimals($value),
+                        'forecast', 'stock_end' => ImportCalculationFormula::formatInteger($value),
+                        default => ImportCalculationFormula::format($value),
                     };
                 };
             }
@@ -136,7 +140,6 @@ class ImportCalculationController extends Controller
         $rows = new LengthAwarePaginator($all->forPage($page, $perPage)->values(), $all->count(), $perPage, $page,
             ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
 
-
         $poChanges = $service->poChanges($rows);
 
         return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths', 'warningLevel', 'poChanges'));
@@ -151,8 +154,8 @@ class ImportCalculationController extends Controller
         $data = $request->validate([
             'warning_level' => ['required', 'numeric', 'min:0', 'max:100000', 'regex:/^\d{1,6}(?:\.\d{1,6})?$/D'],
         ], ['warning_level.regex' => 'Isi angka tanpa pemisah ribuan, maksimal 6 desimal.']);
-        app(\App\Services\PlanningLockService::class)->masters(function () use ($data) {
-            $state = \App\Models\PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
+        app(PlanningLockService::class)->masters(function () use ($data) {
+            $state = PlanningState::whereKey(1)->lockForUpdate()->firstOrFail();
             $before = $state->calculation_warning_level;
             $value = bcadd((string) $data['warning_level'], '0', 6);
             if ($before !== null && bccomp($before, $value, 6) === 0) {
@@ -160,12 +163,13 @@ class ImportCalculationController extends Controller
             }
             $state->calculation_warning_level = $value;
             $state->save();
-            app(\App\Services\AuditLogService::class)->record('calculation.warning_level.updated', $state,
+            app(AuditLogService::class)->record('calculation.warning_level.updated', $state,
                 ['warning_level' => $before], ['warning_level' => $value]);
         });
 
         return back()->with('success', 'Batas peringatan Level Stock berhasil disimpan.');
     }
+
     public function create(Request $request, ImportCalculationLevelImportService $imports)
     {
         return $this->levelImportPage($request, $imports);
@@ -186,13 +190,17 @@ class ImportCalculationController extends Controller
 
     public function previewLevels(ImportCalculationLevelImportRequest $request, ImportCalculationLevelImportService $imports)
     {
-        $batch = $imports->preview($request->file('file'), $request->validated());
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview('levels', $request->validated(), $request->file('file'));
 
-        return redirect()->route('calculation-import.levels.show', $batch);
+        return $queue->result('levels', $batch);
     }
 
     public function showLevels(Request $request, ImportBatch $batch, ImportCalculationLevelImportService $imports)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending('levels', $batch)) {
+            return $response;
+        }
         $imports->check($batch);
 
         return $this->levelImportPage($request, $imports, $batch);
@@ -200,10 +208,10 @@ class ImportCalculationController extends Controller
 
     public function commitLevels(ImportCommitRequest $request, ImportBatch $batch, ImportCalculationLevelImportService $imports)
     {
-        $batch = $imports->commit($batch);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit('levels', $batch);
 
-        return redirect()->route('calculation-import.levels.show', $batch)
-            ->with('success', 'Import target level stok tersimpan. PO dan estimasi stok mengikuti target setiap bulan.');
+        return $queue->result('levels', $batch);
     }
 
     public function levelSource(ImportBatch $batch, ImportCalculationLevelImportService $imports)

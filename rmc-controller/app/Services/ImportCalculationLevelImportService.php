@@ -6,6 +6,7 @@ use App\Models\ImportBatch;
 use App\Models\ImportCalculationInput;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -125,12 +126,12 @@ class ImportCalculationLevelImportService
         return compact('fixed', 'months', 'errors');
     }
 
-    public function preview(UploadedFile|string $file, array $data, ?string $filename = null): ImportBatch
+    public function preview(UploadedFile|string $file, array $data, ?string $filename = null, ?ImportBatch $targetBatch = null): ImportBatch
     {
         $path = is_string($file) ? $file : $file->getRealPath();
         $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
         try {
-            $book = $this->workbook->read($path);
+            $book = $this->workbook->readBuffered($path, $targetBatch);
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -138,7 +139,7 @@ class ImportCalculationLevelImportService
             throw ValidationException::withMessages(['file' => 'Workbook tidak dapat dibaca. Gunakan file Excel yang valid.']);
         }
 
-        return app(PlanningLockService::class)->masters(function () use ($book, $data, $path, $filename) {
+        return app(PlanningLockService::class)->masters(function () use ($book, $data, $path, $filename, $targetBatch) {
             $periods = $this->periods(PlanningPeriod::findOrFail($data['period']), PlanningPeriod::findOrFail($data['through']));
             $source = array_key_exists('source', $data) ? $data['source'] : 'IMPORT';
             $mapping = $this->mapping($book['headers'], $periods);
@@ -150,7 +151,8 @@ class ImportCalculationLevelImportService
             $materials = $this->calculations->materialOptions($source)->keyBy('material_key');
             $inputs = ImportCalculationInput::whereIn('month', $periods->map(fn ($period) => $period->month->format('Y-m-d')))
                 ->whereIn('material_key', $materials->keys())->get()->groupBy('material_key');
-            $rows = $duplicates = [];
+            $rows = new ImportRowBuffer;
+            $duplicates = [];
             foreach ($book['rows'] as $row) {
                 $rowErrors = $row['errors'];
                 $values = ['source' => '', 'part_no_erp' => null, 'unit' => null, 'targets' => []];
@@ -197,14 +199,18 @@ class ImportCalculationLevelImportService
                     'differences' => $differences];
             }
             $valid = $failed = $skipped = 0;
-            foreach ($rows as &$row) {
-                if ($row['normalized_values']['targets'] && ($duplicates[$row['normalized_values']['material_key']] ?? 0) > 1) {
-                    $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gunakan satu baris per material.';
+            foreach ($rows as $bufferIndex => $row) {
+                try {
+                    if ($row['normalized_values']['targets'] && ($duplicates[$row['normalized_values']['material_key']] ?? 0) > 1) {
+                        $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gunakan satu baris per material.';
+                    }
+                    $row['status'] = $row['errors'] ? 'invalid' : ($row['normalized_values']['targets'] ? 'valid' : 'skipped');
+                    $valid += (int) ($row['status'] === 'valid');
+                    $failed += (int) ($row['status'] === 'invalid');
+                    $skipped += (int) ($row['status'] === 'skipped');
+                } finally {
+                    $rows[$bufferIndex] = $row;
                 }
-                $row['status'] = $row['errors'] ? 'invalid' : ($row['normalized_values']['targets'] ? 'valid' : 'skipped');
-                $valid += (int) ($row['status'] === 'valid');
-                $failed += (int) ($row['status'] === 'invalid');
-                $skipped += (int) ($row['status'] === 'skipped');
             }
             unset($row);
             if ($valid === 0) {
@@ -216,8 +222,8 @@ class ImportCalculationLevelImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($periods, $source, $mapping, $errors, $rows, $valid, $failed, $skipped, $snapshot, $filename, $path, $stored, $book) {
-                    $batch = ImportBatch::create([
+                return DB::transaction(function () use ($periods, $source, $mapping, $errors, $rows, $valid, $failed, $skipped, $snapshot, $filename, $path, $stored, $book, $targetBatch) {
+                    $batch = ImportBatch::savePreview([
                         'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'target_replace',
                         'status' => $errors || $failed ? 'invalid' : 'preview',
                         'filename' => $filename, 'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
@@ -230,7 +236,7 @@ class ImportCalculationLevelImportService
                             'state' => $snapshot, 'errors' => $errors, 'skipped_rows' => $skipped,
                             'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
-                    ]);
+                    ], $targetBatch);
                     $batch->storePreviewRows($rows);
                     $this->audit->record('calculation.level_import.preview', $batch, null, ['valid' => $valid, 'failed' => $failed, 'skipped' => $skipped]);
 
@@ -243,32 +249,36 @@ class ImportCalculationLevelImportService
         });
     }
 
-    public function commit(ImportBatch $batch): ImportBatch
+    public function commit(ImportBatch $batch, bool $queued = false): ImportBatch
     {
-        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+        return ImportCommitScope::run(fn () => $this->commitActivity($batch, $queued));
     }
 
-    private function commitActivity(ImportBatch $batch): ImportBatch
+    private function commitActivity(ImportBatch $batch, bool $queued): ImportBatch
     {
         $this->check($batch);
 
-        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($batch) {
+        return app(PlanningLockService::class)->masters(fn () => DB::transaction(function () use ($batch, $queued) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch);
             if ($batch->status === 'committed') {
                 return $batch;
             }
-            if ($batch->status !== 'preview' || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
-                $batch->created_at->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
+            if ($batch->status !== ($queued ? 'committing' : 'preview') || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
+                CarbonImmutable::parse($batch->summary['previewed_at'] ?? $batch->created_at)->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
                 throw ValidationException::withMessages(['import' => 'Preview tidak valid, kedaluwarsa, atau data berubah. Upload ulang untuk preview terbaru.']);
             }
-            $rows = $batch->rows()->orderBy('line_number')->get();
-            $entries = $rows->where('status', 'valid')->pluck('normalized_values');
-            if ($rows->count() !== (int) $batch->total_rows || $entries->count() !== (int) $batch->valid_rows) {
+            $rowCount = $batch->rows()->count();
+            $validCount = $batch->rows()->where('status', 'valid')->count();
+            $entries = $batch->rows()->where('status', 'valid')->select(['id', 'normalized_values'])->lazyById(500)->pluck('normalized_values');
+            if ($rowCount !== (int) $batch->total_rows || $validCount !== (int) $batch->valid_rows) {
                 throw ValidationException::withMessages(['import' => 'Baris preview tidak lengkap. Upload ulang file.']);
             }
             $materials = $this->calculations->materialOptions($batch->summary['source'])->keyBy('material_key');
+            $writer = new ImportBulkWriter;
+            $savedInputs = ImportCalculationInput::whereIn('month', $batch->summary['months'])
+                ->whereIn('material_key', $materials->keys())->get()->keyBy(fn ($input) => $input->month->format('Y-m-d').'|'.$input->material_key);
             $changed = 0;
             $changedMaterials = [];
             foreach ($entries as $entry) {
@@ -281,23 +291,24 @@ class ImportCalculationLevelImportService
                         throw ValidationException::withMessages(['import' => 'Bulan preview tidak sesuai. Upload ulang file.']);
                     }
                     app(MaterialMonthClosingGuard::class)->assertMaterialWritable($month, $entry['material_key'], $material['source']);
-                    $input = ImportCalculationInput::firstOrNew(['month' => $month, 'material_key' => $entry['material_key']]);
+                    $input = $savedInputs->get($month.'|'.$entry['material_key']) ?? new ImportCalculationInput(['month' => $month, 'material_key' => $entry['material_key']]);
                     if ($input->target_level === $target) {
                         continue;
                     }
                     $before = $input->exists ? $input->toArray() : null;
                     $input->fill(['part_no_erp' => $material['part_no_erp'], 'unit' => $material['unit'],
-                        'target_level' => $target, 'revision' => $input->revision + 1])->save();
-                    $this->audit->record('calculation.import.input', $input, $before, $input->fresh()->toArray());
+                        'target_level' => $target, 'revision' => $input->revision + 1]);
+                    $writer->save($input, 'calculation.import.input', $before);
                     $changed++;
                     $changedMaterials[$entry['material_key']] = true;
                 }
             }
+            $writer->flush();
             // Preserve saved plans when importing targets that have not changed.
             if ($changedMaterials) {
                 $planMaterials = $this->calculations->materials(null, $batch->summary['source'])
                     ->whereIn('material_key', array_keys($changedMaterials))->values();
-                $this->calculations->refreshPlans($planMaterials);
+                $this->calculations->refreshPlans($planMaterials, null, true);
             }
             $batch->update(['status' => 'committed', 'committed_at' => now(),
                 'summary' => [...$batch->summary, 'changed_cells' => $changed]]);

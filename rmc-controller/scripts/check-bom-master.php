@@ -327,6 +327,11 @@ try {
 
         return;
     }
+    if (in_array('--material-closing', $argv, true)) {
+        require __DIR__.'/checks/material-month-closing.php';
+        echo 'Material month closing: '.$checks." checks passed.\n";
+        return;
+    }
     if (in_array('--a3-receipts', $argv, true)) {
         require __DIR__.'/checks/a3-schedule-receipt-import.php';
         echo 'A3 weekend receipts: '.$checks." checks passed.\n";

@@ -36,11 +36,11 @@ class ImportProgressService
             'recent' => is_numeric($seen) && now()->timestamp - (int) $seen <= 90];
     }
 
-    public function reading(ImportBatch $batch, array $chunk, int $total, int $valid): void
+    public function reading(ImportBatch $batch, array $chunk, int $total, int $valid, bool $validationPending = false): void
     {
-        $batch->update(['total_rows' => $total, 'valid_rows' => $valid, 'failed_rows' => $total - $valid,
+        $batch->update(['total_rows' => $total, 'valid_rows' => $valid, 'failed_rows' => $validationPending ? 0 : $total - $valid,
             'summary' => [...($batch->summary ?? []), 'progress' => [
-                'phase' => 'reading', 'read_sheet_rows' => $chunk['read_sheet_rows'],
+                'phase' => 'reading', 'validation_pending' => $validationPending, 'read_sheet_rows' => $chunk['read_sheet_rows'],
                 'total_sheet_rows' => $chunk['total_sheet_rows'],
             ]]]);
     }

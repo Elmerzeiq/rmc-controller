@@ -9,6 +9,7 @@ use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\PlanningState;
 use App\Models\Warehouse;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -70,12 +71,12 @@ class A3ActualReceiptImportService
         return bcadd($integer, '0', 6);
     }
 
-    public function preview(UploadedFile|string $file, array $data, ?string $filename = null): ImportBatch
+    public function preview(UploadedFile|string $file, array $data, ?string $filename = null, ?ImportBatch $targetBatch = null): ImportBatch
     {
         $path = is_string($file) ? $file : $file->getRealPath();
         $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
         try {
-            $book = $this->workbook->read($path);
+            $book = $this->workbook->readBuffered($path, $targetBatch);
         } catch (ValidationException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -83,7 +84,7 @@ class A3ActualReceiptImportService
             throw ValidationException::withMessages(['file' => 'Workbook tidak dapat dibaca. Gunakan file Excel yang valid.']);
         }
 
-        return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename) {
+        return app(PlanningLockService::class)->masters(function () use ($book, $path, $data, $filename, $targetBatch) {
             [$mapping, $headerErrors] = $this->headers->fixedColumns($book['headers'], self::HEADERS, [
                 'part_no_erp', 'unit', 'quantity', 'reference',
             ]);
@@ -114,7 +115,7 @@ class A3ActualReceiptImportService
                 JSON_THROW_ON_ERROR,
             ));
             $lines = $report->lines()->with('dailyValues')->get()->keyBy('material_key');
-            $rows = [];
+            $rows = new ImportRowBuffer;
             $keys = [];
             foreach ($book['rows'] as $row) {
                 $rowErrors = $row['errors'];
@@ -182,8 +183,8 @@ class A3ActualReceiptImportService
                     'differences' => ['before' => '0.000000', 'after' => $values['quantity'] ?? null],
                 ];
             }
-            $materialKeys = collect($rows)->pluck('normalized_values.material_key')->unique()->values();
-            $invoices = collect($rows)->pluck('normalized_values.reference')->filter()->unique()->values();
+            $materialKeys = collect($rows->column('normalized_values.material_key'))->unique()->values();
+            $invoices = collect($rows->column('normalized_values.reference'))->filter()->unique()->values();
             $existingByInvoice = A3DailyValue::query()
                 ->where('type', 'actual_receipt')
                 ->where('warehouse_id', $warehouseId)
@@ -195,52 +196,64 @@ class A3ActualReceiptImportService
                     [$value->line->material_key, $value->reference],
                     JSON_THROW_ON_ERROR,
                 ));
-            foreach ($rows as &$row) {
-                $values = &$row['normalized_values'];
-                $line = $lines->get($values['material_key']);
-                $invoiceKey = json_encode([$values['material_key'], $values['reference']], JSON_THROW_ON_ERROR);
-                $invoiceValues = $existingByInvoice->get($invoiceKey, collect());
-                $target = $line?->dailyValues->first(fn ($value) => $value->type === 'actual_receipt' &&
-                    (int) $value->warehouse_id === $warehouseId &&
-                    $value->date->format('Y-m-d') === $date);
-                $existing = $invoiceValues->count() === 1 ? $invoiceValues->first() : null;
-                if ($invoiceValues->isNotEmpty()) {
-                    $row['errors'][] = 'NO INVOICE dan material ini sudah memiliki Actual Receipt. Import hanya membuat data baru.';
+            foreach ($rows as $bufferIndex => $row) {
+                try {
+                    $values = &$row['normalized_values'];
+                    $line = $lines->get($values['material_key']);
+                    $invoiceKey = json_encode([$values['material_key'], $values['reference']], JSON_THROW_ON_ERROR);
+                    $invoiceValues = $existingByInvoice->get($invoiceKey, collect());
+                    $target = $line?->dailyValues->first(fn ($value) => $value->type === 'actual_receipt' &&
+                        (int) $value->warehouse_id === $warehouseId &&
+                        $value->date->format('Y-m-d') === $date);
+                    $existing = $invoiceValues->count() === 1 ? $invoiceValues->first() : null;
+                    if ($invoiceValues->isNotEmpty()) {
+                        $row['errors'][] = 'NO INVOICE dan material ini sudah memiliki Actual Receipt. Import hanya membuat data baru.';
+                    }
+                    if ($target) {
+                        $row['errors'][] = 'Actual Receipt untuk material, tanggal, dan gudang ini sudah ada.';
+                    }
+                    $old = $existing ?? $target;
+                    $closingGuard = app(MaterialMonthClosingGuard::class);
+                    if ($closingGuard->isMaterialLocked($month.'-01', $values['material_key'], $values['source'] ?? null)
+                        || ($old && $closingGuard->isMaterialLocked(
+                            $old->date->copy()->startOfMonth()->format('Y-m-d'), $old->line->material_key,
+                            $closingGuard->sourceForMaterial($old->line->part_no_erp, $old->line->unit, $old->line->material_key),
+                        ))) {
+                        $row['errors'][] = 'Bulan asal atau tujuan terkait penutupan. Buka kembali bulan tersebut sebelum mengubah jadwal.';
+                    }
+                    $values['existing_value_id'] = $old?->id;
+                    $values['previous_date'] = $old?->date->format('Y-m-d');
+                    $values['notes'] = $values['notes'] ?? $old?->notes;
+                    $row['differences'] = [
+                        'before' => $old?->quantity ?? '0.000000',
+                        'after' => $values['quantity'] ?? null,
+                        'from_date' => $old && $old->date->format('Y-m-d') !== $date ? $old->date->format('Y-m-d') : null,
+                    ];
+                    unset($values);
+                } finally {
+                    $rows[$bufferIndex] = $row;
                 }
-                if ($target) {
-                    $row['errors'][] = 'Actual Receipt untuk material, tanggal, dan gudang ini sudah ada.';
-                }
-                $old = $existing ?? $target;
-                $closingGuard = app(MaterialMonthClosingGuard::class);
-                if ($closingGuard->isMaterialLocked($month.'-01', $values['material_key'], $values['source'] ?? null)
-                    || ($old && $closingGuard->isMaterialLocked(
-                        $old->date->copy()->startOfMonth()->format('Y-m-d'), $old->line->material_key,
-                        $closingGuard->sourceForMaterial($old->line->part_no_erp, $old->line->unit, $old->line->material_key),
-                    ))) {
-                    $row['errors'][] = 'Bulan asal atau tujuan terkait penutupan. Buka kembali bulan tersebut sebelum mengubah jadwal.';
-                }
-                $values['existing_value_id'] = $old?->id;
-                $values['previous_date'] = $old?->date->format('Y-m-d');
-                $values['notes'] = $values['notes'] ?? $old?->notes;
-                $row['differences'] = [
-                    'before' => $old?->quantity ?? '0.000000',
-                    'after' => $values['quantity'] ?? null,
-                    'from_date' => $old && $old->date->format('Y-m-d') !== $date ? $old->date->format('Y-m-d') : null,
-                ];
-                unset($values);
             }
             unset($row);
-            foreach ($rows as &$row) {
-                $values = $row['normalized_values'];
-                if ($keys[$values['date'].'|'.$values['material_key']] > 1) {
-                    $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gabungkan total harian menjadi satu baris.';
+            foreach ($rows as $bufferIndex => $row) {
+                try {
+                    $values = $row['normalized_values'];
+                    if ($keys[$values['date'].'|'.$values['material_key']] > 1) {
+                        $row['errors'][] = 'Material, UNIT, dan SOURCE berulang. Gabungkan total harian menjadi satu baris.';
+                    }
+                } finally {
+                    $rows[$bufferIndex] = $row;
                 }
             }
             unset($row);
             $valid = 0;
-            foreach ($rows as &$row) {
-                $row['status'] = $row['errors'] ? 'invalid' : 'valid';
-                $valid += (int) ! $row['errors'];
+            foreach ($rows as $bufferIndex => $row) {
+                try {
+                    $row['status'] = $row['errors'] ? 'invalid' : 'valid';
+                    $valid += (int) ! $row['errors'];
+                } finally {
+                    $rows[$bufferIndex] = $row;
+                }
             }
             unset($row);
 
@@ -249,8 +262,8 @@ class A3ActualReceiptImportService
                 throw ValidationException::withMessages(['file' => 'File asli tidak dapat disimpan.']);
             }
             try {
-                return DB::transaction(function () use ($report, $date, $month, $warehouseId, $filename, $path, $stored, $book, $mapping, $rows, $valid, $snapshot) {
-                    $batch = ImportBatch::create([
+                return DB::transaction(function () use ($report, $date, $month, $warehouseId, $filename, $path, $stored, $book, $mapping, $rows, $valid, $snapshot, $targetBatch) {
+                    $batch = ImportBatch::savePreview([
                         'user_id' => auth()->id(), 'type' => self::TYPE, 'mode' => 'daily_create',
                         'status' => $valid !== count($rows) ? 'invalid' : 'preview',
                         'filename' => $filename, 'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
@@ -260,7 +273,7 @@ class A3ActualReceiptImportService
                         'summary' => ['date' => $date, 'month' => $month, 'warehouse_id' => $warehouseId, 'report_id' => $report->id,
                             'state' => $snapshot, 'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
-                    ]);
+                    ], $targetBatch);
                     $batch->storePreviewRows($rows);
                     $this->audit->record('a3.actual_receipt_import.preview', $batch, null, [
                         'date' => $date, 'valid' => $valid, 'failed' => count($rows) - $valid,
@@ -275,16 +288,16 @@ class A3ActualReceiptImportService
         });
     }
 
-    public function commit(ImportBatch $batch): ImportBatch
+    public function commit(ImportBatch $batch, bool $queued = false): ImportBatch
     {
-        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+        return ImportCommitScope::run(fn () => $this->commitActivity($batch, $queued));
     }
 
-    private function commitActivity(ImportBatch $batch): ImportBatch
+    private function commitActivity(ImportBatch $batch, bool $queued): ImportBatch
     {
         $this->check($batch);
 
-        return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch) {
+        return app(PlanningLockService::class)->masters(fn () => WorkspaceNotificationService::batchImportChanges(fn () => DB::transaction(function () use ($batch, $queued) {
             PlanningState::lockForUpdate()->findOrFail(1);
             $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
             $this->check($batch);
@@ -292,15 +305,15 @@ class A3ActualReceiptImportService
                 return $batch;
             }
             A3Report::orderBy('id')->lockForUpdate()->get(['id']);
-            if ($batch->status !== 'preview' || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
-                $batch->created_at->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
+            if ($batch->status !== ($queued ? 'committing' : 'preview') || $batch->failed_rows || ($batch->summary['errors'] ?? []) ||
+                CarbonImmutable::parse($batch->summary['previewed_at'] ?? $batch->created_at)->lt(now()->subMinutes(30)) || ! hash_equals($batch->summary['state'], $this->state())) {
                 throw ValidationException::withMessages([
                     'import' => 'Preview tidak valid, kedaluwarsa, atau data A3/BOM berubah. Upload ulang untuk preview terbaru.',
                 ]);
             }
             $date = $batch->summary['date'];
             $warehouseId = (int) $batch->summary['warehouse_id'];
-            Warehouse::where('is_active', true)->findOrFail($warehouseId);
+            $warehouse = Warehouse::where('is_active', true)->findOrFail($warehouseId);
             if (auth()->user()?->isWarehouseUser() && (int) auth()->user()->warehouseScopeId() !== $warehouseId) {
                 abort(403);
             }
@@ -308,32 +321,53 @@ class A3ActualReceiptImportService
             $report = A3Report::where('id', $batch->summary['report_id'])->where('month', $month.'-01')->firstOrFail();
             $period = PlanningPeriod::where('month', $month.'-01')->firstOrFail();
             $materials = $this->calculations->materialOptions(null)->keyBy('material_key');
-            $lines = $report->lines()->with('dailyValues')->get()->keyBy('material_key');
-            $entries = $batch->rows()->orderBy('line_number')->get()->pluck('normalized_values')->all();
+            $lines = $report->lines()->with(['report', 'dailyValues', 'warehouseStocks', 'transfers'])->get()->keyBy('material_key');
+            $entries = $batch->rows()->select(['id', 'normalized_values'])->lazyById(500)->pluck('normalized_values')->all();
             if (count($entries) !== (int) $batch->total_rows) {
                 throw ValidationException::withMessages(['import' => 'Baris preview tidak lengkap. Upload ulang untuk membuat preview baru.']);
             }
 
+            if (A3Holiday::whereDate('date', $date)->exists()) {
+                throw ValidationException::withMessages(['date' => 'Tanggal adalah hari libur tambahan A3.']);
+            }
+            $existingInvoices = A3DailyValue::where('type', 'actual_receipt')->where('warehouse_id', $warehouseId)
+                ->whereIn('reference', array_column($entries, 'reference'))
+                ->whereHas('line', fn ($q) => $q->whereIn('material_key', array_column($entries, 'material_key')))
+                ->with('line')->get()->keyBy(fn ($value) => $value->line->material_key.'|'.$value->reference);
+            $writer = new ImportBulkWriter;
+            $stocks = app(A3ImportStockService::class);
+            $changes = [];
             foreach ($entries as $entry) {
                 $line = $lines->get($entry['material_key']);
                 if (! $line || ! $materials->has($entry['material_key']) ||
                     (int) $line->id !== (int) $entry['line_id'] || $entry['date'] !== $date ||
                     (int) $entry['warehouse_id'] !== $warehouseId ||
-                    A3DailyValue::where('a3_report_line_id', $line->id)
-                        ->where('warehouse_id', $warehouseId)->whereDate('date', $date)
-                        ->where('type', 'actual_receipt')->exists() ||
-                    A3DailyValue::where('type', 'actual_receipt')->where('warehouse_id', $warehouseId)
-                        ->where('reference', $entry['reference'])
-                        ->whereHas('line', fn ($query) => $query->where('material_key', $entry['material_key']))->exists()) {
+                    $line->dailyValues->contains(fn ($value) => (int) $value->warehouse_id === $warehouseId &&
+                        $value->date->format('Y-m-d') === $date && $value->type === 'actual_receipt') ||
+                    $existingInvoices->has($entry['material_key'].'|'.$entry['reference'])) {
                     throw ValidationException::withMessages(['import' => 'Data berubah atau Actual Receipt sudah ada. Upload ulang untuk preview terbaru.']);
                 }
-                app(A3ReportService::class)->saveDailyValue($report->fresh(), [
-                    'revision' => $report->fresh()->revision,
-                    'planning_revision' => PlanningState::current()->revision,
-                    'line_id' => $line->id, 'warehouse_id' => $warehouseId,
-                    'source' => $entry['source'], 'date' => $date, 'type' => 'actual_receipt',
-                    'quantity' => $entry['quantity'], 'reference' => $entry['reference'], 'notes' => $entry['notes'],
+                $stockBefore = $stocks->balance($line, $warehouseId, $date);
+                $value = new A3DailyValue(['a3_report_line_id' => $line->id, 'warehouse_id' => $warehouseId,
+                    'date' => $date, 'type' => 'actual_receipt', 'created_by' => auth()->id(),
+                    'quantity' => $entry['quantity'], 'reference' => $entry['reference'], 'notes' => $entry['notes']]);
+                $writer->save($value, 'a3.daily.actual_receipt', null);
+                $line->dailyValues->push($value);
+                $changes[] = WorkspaceNotification::a3Change([
+                    'part_no_erp' => $line->part_no_erp, 'source' => $entry['source'], 'unit' => $line->unit,
+                    'date' => $date, 'field' => 'Actual Receipt diubah', 'status' => 'added',
+                    'before' => '0.000000', 'after' => $value->quantity,
+                    'warehouse' => $warehouse->code, 'stock_before' => $stockBefore,
+                    'stock_after' => $stocks->balance($line, $warehouseId, $date),
                 ]);
+            }
+            $writer->flush();
+            $keys = array_column($entries, 'material_key');
+            $stocks->refresh($keys, $report->month->format('Y-m-d'), [$warehouseId], [$warehouseId]);
+            if ($changes) {
+                $report->increment('revision');
+                app(WorkspaceNotificationService::class)->a3Changed($report, 'import Actual Receipt tanggal '.$date, $changes);
+                app(WorkspaceNotificationService::class)->syncLowStock($keys);
             }
             $batch->update(['status' => 'committed', 'committed_at' => now()]);
             $this->audit->record('a3.actual_receipt_import.commit', $batch, null, [

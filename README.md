@@ -80,7 +80,7 @@ npm run dev
 
 Buka `http://127.0.0.1:8000`. Perintah tersebut menjalankan Laravel development server dan Vite sekaligus. Biarkan terminal tetap terbuka.
 
-### 5. Jalankan worker SO dan BOM
+### 5. Jalankan worker import
 
 Buka **terminal kedua**, masuk ke folder aplikasi yang sama, lalu jalankan:
 
@@ -88,9 +88,9 @@ Buka **terminal kedua**, masuk ke folder aplikasi yang sama, lalu jalankan:
 php artisan queue:work imports --queue=imports --timeout=1800 --tries=1 --memory=256
 ```
 
-Biarkan terminal worker tetap terbuka. SO dan BOM memakai antrean `imports` yang sama; tanpa worker, upload akan berhenti di status menunggu. Jangan menjalankan worker tambahan jika worker yang sama sudah aktif. Preview tetap perlu ditinjau dan dikonfirmasi sebelum commit.
+Biarkan terminal worker tetap terbuka. SO, BOM, Calculation Material, dan A3 memakai antrean `imports` yang sama; tanpa worker, upload akan berhenti di status menunggu. Jangan menjalankan worker tambahan jika worker yang sama sudah aktif. Preview tetap perlu ditinjau dan dikonfirmasi sebelum commit.
 
-Setelah perubahan kode, jalankan `php artisan queue:restart`, lalu hidupkan kembali worker jika memakai terminal manual. Perintah restart hanya meminta worker lama berhenti setelah job selesai, bukan menghidupkannya. Calculation Material dan A3 tetap memakai alur import sebelumnya.
+Setelah perubahan kode, jalankan `php artisan queue:restart`, lalu hidupkan kembali worker jika memakai terminal manual. Perintah restart hanya meminta worker lama berhenti setelah job selesai, bukan menghidupkannya. Import Calculation Material dan A3 juga memakai queue per jenis; lihat [panduan import per jenis](rmc-controller/docs/domain-import-queue.md).
 
 ### 6. Scheduler dan pemeriksaan awal
 
@@ -149,3 +149,5 @@ Akun dan kredensial Admin awal dikelola oleh `database/seeders/AdminSeeder.php`,
 - [Hasil pemeriksaan manual](rmc-controller/docs/manual-checks.md)
 
 Package/source distribution dapat dibuat dari direktori aplikasi dengan `php scripts/package.php`. Proses package menjalankan build Vite dan tidak menyertakan `.env`, `APP_KEY`, database, hasil upload pengguna, session, atau log.
+
+Commit import Calculation Material dan A3 menggunakan insert/upsert per maksimal 500 perubahan, audit per batch, serta perhitungan saldo per kelompok material. Detail dan uji commit besar: [panduan import per jenis](rmc-controller/docs/domain-import-queue.md). Setelah deploy, restart worker agar memakai kode terbaru.

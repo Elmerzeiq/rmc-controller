@@ -217,13 +217,27 @@ class WorkspaceNotificationService
                     $join->on('latest.material_key', '=', 'a3_report_lines.material_key')
                         ->on('latest.latest_month', '=', 'report.month');
                 })->select('a3_report_lines.*')->with([
-                    'report',
+                    'report', 'warehouseStocks', 'transfers',
                     'dailyValues' => fn ($query) => $query->whereIn('type', ['actual_receipt', 'actual_out'])->where('date', '<=', $today),
                 ])->get();
             $states = DB::table('a3_stock_alert_states')->whereIn('material_key', $lines->pluck('material_key'))
                 ->lockForUpdate()->pluck('is_low', 'material_key');
+            $activeMaximumKeys = DB::table('notifications')->where('type', WorkspaceNotification::DATABASE_TYPE)
+                ->where('data->kind', 'a3.maximum')->whereNull('data->recovered_at')
+                ->whereIn('data->material_key', $lines->pluck('material_key'))->pluck('data')
+                ->map(fn ($data) => json_decode($data, true, 512, JSON_THROW_ON_ERROR)['material_key'])->flip();
+            $stateChanges = [];
+            $balances = app(A3ImportStockService::class);
             foreach ($lines as $line) {
-                $stock = $line->actualStockAt($today);
+                $stock = $line->warehouseStocks->isEmpty() ? $line->actualStockAt($today) : '0.000000';
+                foreach ($line->warehouseStocks as $warehouseStock) {
+                    $balance = $balances->balance($line, (int) $warehouseStock->warehouse_id, $today);
+                    if ($balance === null) {
+                        $stock = null;
+                        break;
+                    }
+                    $stock = bcadd($stock, $balance, 6);
+                }
                 if ($stock === null) {
                     continue;
                 }
@@ -231,14 +245,7 @@ class WorkspaceNotificationService
                     $low = bccomp($stock, $line->minimum_stock, 6) <= 0;
                     $wasLow = (bool) $states->get($line->material_key, false);
                     if ($wasLow !== $low) {
-                        $values = ['is_low' => $low, 'updated_at' => now()];
-                        if ($states->has($line->material_key)) {
-                            DB::table('a3_stock_alert_states')->where('material_key', $line->material_key)->update($values);
-                        } else {
-                            DB::table('a3_stock_alert_states')->insert([
-                                ...$values, 'material_key' => $line->material_key, 'created_at' => now(),
-                            ]);
-                        }
+                        $stateChanges[] = ['material_key' => $line->material_key, 'is_low' => $low, 'created_at' => now(), 'updated_at' => now()];
                     }
                     $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
                     $data = [
@@ -258,9 +265,7 @@ class WorkspaceNotificationService
                     }
                 }
                 $maximum = $line->maximum_stock;
-                $activeMaximum = DB::table('notifications')->where('type', WorkspaceNotification::DATABASE_TYPE)
-                    ->where('data->kind', 'a3.maximum')->where('data->material_key', $line->material_key)
-                    ->whereNull('data->recovered_at')->exists();
+                $activeMaximum = $activeMaximumKeys->has($line->material_key);
                 $high = $maximum !== null && bccomp($stock, $maximum, 6) >= 0;
                 if ($high || $activeMaximum) {
                     $date = min($today, $line->report->month->copy()->endOfMonth()->toDateString());
@@ -280,6 +285,9 @@ class WorkspaceNotificationService
                         $this->send($data + ['alert_key' => 'a3.maximum:'.$line->material_key.':'.Str::uuid()], 'a3.view');
                     }
                 }
+            }
+            foreach (array_chunk($stateChanges, 500) as $records) {
+                DB::table('a3_stock_alert_states')->upsert($records, ['material_key'], ['is_low', 'updated_at']);
             }
         }, 3);
     }
@@ -516,6 +524,7 @@ class WorkspaceNotificationService
         }
         if (count($events) === 1) {
             $this->send($events[0]);
+
             return;
         }
         $parts = array_unique(array_column($events, 'material_key'));
@@ -698,6 +707,7 @@ class WorkspaceNotificationService
                             empty($existing->data['dismissed_at']) && $existing->data !== $data) {
                             $existing->forceFill(['data' => $data])->save();
                         }
+
                         continue;
                     }
                 }

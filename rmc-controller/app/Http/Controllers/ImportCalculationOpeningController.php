@@ -7,6 +7,7 @@ use App\Http\Requests\ImportCommitRequest;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Services\ImportCalculationOpeningImportService;
+use App\Services\QueuedDomainImportService;
 use App\Services\ReportExportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -45,13 +46,17 @@ class ImportCalculationOpeningController extends Controller
 
     public function previewOpening(ImportCalculationOpeningImportRequest $request, ImportCalculationOpeningImportService $imports)
     {
-        $batch = $imports->preview($request->file('file'), [...$request->validated(), 'through' => $request->integer('period')]);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview('opening', [...$request->validated(), 'through' => $request->integer('period')], $request->file('file'));
 
-        return redirect()->route('calculation-import.opening.show', $batch);
+        return $queue->result('opening', $batch);
     }
 
     public function showOpening(Request $request, ImportBatch $batch, ImportCalculationOpeningImportService $imports)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending('opening', $batch)) {
+            return $response;
+        }
         $imports->check($batch);
 
         return $this->openingImportPage($request, $imports, $batch);
@@ -59,10 +64,10 @@ class ImportCalculationOpeningController extends Controller
 
     public function commitOpening(ImportCommitRequest $request, ImportBatch $batch, ImportCalculationOpeningImportService $imports)
     {
-        $batch = $imports->commit($batch);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit('opening', $batch);
 
-        return redirect()->route('calculation-import.opening.show', $batch)
-            ->with('success', 'Import stok awal tersimpan. Target level stok tetap dipertahankan; perhitungan stok diperbarui.');
+        return $queue->result('opening', $batch);
     }
 
     public function openingSource(ImportBatch $batch, ImportCalculationOpeningImportService $imports)
@@ -94,5 +99,4 @@ class ImportCalculationOpeningController extends Controller
 
         return view('calculation-import.opening', compact('periods', 'period', 'through', 'source', 'months', 'batch', 'rows', 'history'));
     }
-
 }

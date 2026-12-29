@@ -2,31 +2,39 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\A3ActualReceiptImportRequest;
 use App\Http\Requests\A3DailyValueRequest;
 use App\Http\Requests\A3HolidayRequest;
 use App\Http\Requests\A3MaterialSettingsRequest;
 use App\Http\Requests\A3OutImportRequest;
-use App\Http\Requests\A3StockSettingsImportRequest;
 use App\Http\Requests\A3RevisionRequest;
 use App\Http\Requests\A3ScheduleReceiptImportRequest;
-use App\Http\Requests\A3ActualReceiptImportRequest;
+use App\Http\Requests\A3StockSettingsImportRequest;
 use App\Http\Requests\A3WarehouseTransferRequest;
 use App\Http\Requests\ImportCommitRequest;
 use App\Models\A3Holiday;
 use App\Models\A3Report;
+use App\Models\A3ReportLine;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\Warehouse;
+use App\Services\A3ActualReceiptImportService;
+use App\Services\A3DashboardService;
 use App\Services\A3OutImportService;
-use App\Services\A3StockSettingsImportService;
+use App\Services\A3ReportExportService;
 use App\Services\A3ReportService;
 use App\Services\A3ScheduleReceiptImportService;
-use App\Services\A3ActualReceiptImportService;
+use App\Services\A3StockSettingsImportService;
+use App\Services\ImportCalculationFormula;
+use App\Services\ImportCalculationService;
+use App\Services\PlanningLockService;
+use App\Services\QueuedDomainImportService;
 use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class A3ReportController extends Controller
@@ -48,7 +56,7 @@ class A3ReportController extends Controller
         $request->validate([
             'period' => ['nullable', 'integer', 'exists:planning_periods,id'],
             'controls' => ['nullable', 'array', 'max:9'],
-            'controls.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::in(array_keys(self::CONTROL_LABELS))],
+            'controls.*' => ['required', 'string', 'distinct', Rule::in(array_keys(self::CONTROL_LABELS))],
             'page' => ['nullable', 'integer', 'min:1'],
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
@@ -116,7 +124,7 @@ class A3ReportController extends Controller
         if (array_key_exists('control', $requestedColumnFilters)) {
             validator(['controls' => $requestedColumnFilters['control']], [
                 'controls' => ['array', 'max:9'],
-                'controls.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::in(array_keys($controlOptions))],
+                'controls.*' => ['required', 'string', 'distinct', Rule::in(array_keys($controlOptions))],
             ])->validate();
             $selectedControls = $requestedColumnFilters['control'];
             $columnFilters['control'] = $selectedControls;
@@ -140,7 +148,8 @@ class A3ReportController extends Controller
         if ($request->routeIs('a3-report.export')) {
             $exportControls = array_key_exists('control', $columnFilters)
                 ? array_intersect_key($controlOptions, array_flip($selectedControls)) : $controlOptions;
-            return app(\App\Services\A3ReportExportService::class)->download(
+
+            return app(A3ReportExportService::class)->download(
                 $reports, $exportControls, $warehouseId,
                 $selectedWarehouse ? $selectedWarehouse->code.' - '.$selectedWarehouse->name : 'Semua gudang',
                 $dateFrom, $dateTo, $source,
@@ -170,14 +179,11 @@ class A3ReportController extends Controller
             ],
         ])->all();
 
-
-
         return view('a3-report.index', compact('periods', 'period', 'data', 'dateFrom', 'dateTo', 'source', 'columnOptions', 'columnFilters', 'reports', 'rangeSummary', 'reportContexts', 'rangeRows', 'warehouses', 'selectedWarehouse', 'warehouseId', 'controlOptions', 'selectedControls'));
     }
 
-
-    public function dashboard(Request $request, \App\Services\A3DashboardService $dashboard,
-        \App\Services\ImportCalculationService $calculations)
+    public function dashboard(Request $request, A3DashboardService $dashboard,
+        ImportCalculationService $calculations)
     {
         $request->validate([
             'source' => ['nullable', 'string', 'in:IMPORT,LOCAL'],
@@ -210,7 +216,7 @@ class A3ReportController extends Controller
             $row['material_key'] => implode(' / ', $row['metadata']['category'] ?? []),
         ]);
         $perPage = $this->tablePageSize($request);
-        $lines = \App\Models\A3ReportLine::query()
+        $lines = A3ReportLine::query()
             ->whereIn('material_key', $keys)
             ->whereHas('report', fn ($query) => $query->whereDate('month', $today->startOfMonth()->format('Y-m-d')))
             ->when($search !== '', fn ($query) => $query->where('part_no_erp', 'like', '%'.$search.'%'))
@@ -219,7 +225,7 @@ class A3ReportController extends Controller
             $lines->map(fn ($line) => ['line' => $line]),
             $warehouseId,
         );
-        $format = [\App\Services\ImportCalculationFormula::class, 'format'];
+        $format = [ImportCalculationFormula::class, 'format'];
         ['columnFilters' => $columnFilters, 'columnOptions' => $columnOptions, 'matchingKeys' => $matchingKeys] =
             $this->filterTableColumns($request, $allRows, [
                 'part_no_erp' => fn ($row) => $row['line']->part_no_erp,
@@ -243,6 +249,7 @@ class A3ReportController extends Controller
         return view('a3-report.dashboard', compact('dashboardRows', 'materials', 'source', 'search', 'today',
             'sourceByMaterial', 'categoryByMaterial', 'columnFilters', 'columnOptions', 'warehouses', 'warehouseId', 'selectedWarehouse'));
     }
+
     public function stockImport(Request $request, string $kind, A3StockSettingsImportService $imports, A3ReportService $reports)
     {
         return $this->stockImportPage($request, $kind, $imports, $reports);
@@ -261,13 +268,17 @@ class A3ReportController extends Controller
 
     public function previewStockImport(A3StockSettingsImportRequest $request, string $kind, A3StockSettingsImportService $imports)
     {
-        $batch = $imports->preview($kind, $request->file('file'), $request->validated());
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview($kind, $request->validated(), $request->file('file'));
 
-        return redirect()->route('a3-report.stock-import.show', ['kind' => $kind, 'batch' => $batch]);
+        return $queue->result($kind, $batch);
     }
 
     public function showStockImport(Request $request, string $kind, ImportBatch $batch, A3StockSettingsImportService $imports, A3ReportService $reports)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending($kind, $batch)) {
+            return $response;
+        }
         $imports->check($batch, $kind);
 
         return $this->stockImportPage($request, $kind, $imports, $reports, $batch);
@@ -275,10 +286,10 @@ class A3ReportController extends Controller
 
     public function commitStockImport(ImportCommitRequest $request, string $kind, ImportBatch $batch, A3StockSettingsImportService $imports)
     {
-        $batch = $imports->commit($kind, $batch);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit($kind, $batch);
 
-        return redirect()->route('a3-report.stock-import.show', ['kind' => $kind, 'batch' => $batch])
-            ->with('success', 'Import '.$imports->definition($kind)['label'].' berhasil disimpan.');
+        return $queue->result($kind, $batch);
     }
 
     public function stockImportSource(string $kind, ImportBatch $batch, A3StockSettingsImportService $imports)
@@ -322,7 +333,7 @@ class A3ReportController extends Controller
         } else {
             $selection = $this->stockImportSelection($request, $kind);
             if ($selection['period']) {
-                app(\App\Services\PlanningLockService::class)->masters(fn () => $reports->report(
+                app(PlanningLockService::class)->masters(fn () => $reports->report(
                     PlanningPeriod::findOrFail($selection['period']), $selection['source'], $selection['warehouse_id'],
                 ));
             }
@@ -372,13 +383,17 @@ class A3ReportController extends Controller
 
     public function previewOutImport(A3OutImportRequest $request, A3OutImportService $service)
     {
-        $batch = $service->preview($request->file('file'), $request->validated());
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview('out', $request->validated(), $request->file('file'));
 
-        return redirect()->route('a3-report.out-import.show', $batch);
+        return $queue->result('out', $batch);
     }
 
     public function showOutImport(Request $request, ImportBatch $batch, A3OutImportService $service)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending('out', $batch)) {
+            return $response;
+        }
         $service->check($batch);
 
         return $this->outImportPage($request, $batch);
@@ -386,12 +401,10 @@ class A3ReportController extends Controller
 
     public function commitOutImport(ImportCommitRequest $request, ImportBatch $batch, A3OutImportService $service)
     {
-        $batch = $service->commit($batch);
-        $message = ($batch->summary['transaction_type'] ?? 'actual_out') === 'transfer'
-            ? 'Import Transfer berhasil disimpan.'
-            : 'Import barang keluar berhasil disimpan.';
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit('out', $batch);
 
-        return redirect()->route('a3-report.out-import.show', $batch)->with('success', $message);
+        return $queue->result('out', $batch);
     }
 
     public function outImportSource(ImportBatch $batch, A3OutImportService $service)
@@ -423,13 +436,17 @@ class A3ReportController extends Controller
 
     public function previewScheduleReceiptImport(A3ScheduleReceiptImportRequest $request, A3ScheduleReceiptImportService $service)
     {
-        $batch = $service->preview($request->file('file'), $request->validated());
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview('schedule', $request->validated(), $request->file('file'));
 
-        return redirect()->route('a3-report.schedule-import.show', $batch);
+        return $queue->result('schedule', $batch);
     }
 
     public function showScheduleReceiptImport(ImportBatch $batch, A3ScheduleReceiptImportService $service)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending('schedule', $batch)) {
+            return $response;
+        }
         $service->check($batch);
 
         return $this->scheduleReceiptImportPage($batch->summary['date'], $batch);
@@ -437,10 +454,10 @@ class A3ReportController extends Controller
 
     public function commitScheduleReceiptImport(ImportCommitRequest $request, ImportBatch $batch, A3ScheduleReceiptImportService $service)
     {
-        $batch = $service->commit($batch);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit('schedule', $batch);
 
-        return redirect()->route('a3-report.schedule-import.show', $batch)
-            ->with('success', 'Import Schedule Receipt berhasil disimpan.');
+        return $queue->result('schedule', $batch);
     }
 
     public function scheduleReceiptImportSource(ImportBatch $batch, A3ScheduleReceiptImportService $service)
@@ -483,13 +500,17 @@ class A3ReportController extends Controller
 
     public function previewActualReceiptImport(A3ActualReceiptImportRequest $request, A3ActualReceiptImportService $service)
     {
-        $batch = $service->preview($request->file('file'), $request->validated());
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->preview('receipt', $request->validated(), $request->file('file'));
 
-        return redirect()->route('a3-report.actual-receipt-import.show', $batch);
+        return $queue->result('receipt', $batch);
     }
 
     public function showActualReceiptImport(ImportBatch $batch, A3ActualReceiptImportService $service)
     {
+        if ($response = app(QueuedDomainImportService::class)->pending('receipt', $batch)) {
+            return $response;
+        }
         $service->check($batch);
 
         return $this->actualReceiptImportPage($batch->summary['date'], $batch);
@@ -497,10 +518,10 @@ class A3ReportController extends Controller
 
     public function commitActualReceiptImport(ImportCommitRequest $request, ImportBatch $batch, A3ActualReceiptImportService $service)
     {
-        $batch = $service->commit($batch);
+        $queue = app(QueuedDomainImportService::class);
+        $batch = $queue->commit('receipt', $batch);
 
-        return redirect()->route('a3-report.actual-receipt-import.show', $batch)
-            ->with('success', 'Import Actual Receipt berhasil disimpan.');
+        return $queue->result('receipt', $batch);
     }
 
     public function actualReceiptImportSource(ImportBatch $batch, A3ActualReceiptImportService $service)
