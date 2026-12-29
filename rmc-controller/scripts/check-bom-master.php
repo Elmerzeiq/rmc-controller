@@ -498,7 +498,7 @@ try {
                 'part_name' => 'Filter fixture',
                 'source' => $i === 32 ? 'IMPORT' : 'LOCAL',
                 'supplier_raw' => $i === 31 ? 'OTHER' : 'GLOBAL-SUP',
-                'use' => '1.25', 'price' => $i === 32 ? null : 1250,
+                'use' => '125', 'price' => $i === 32 ? null : 1250,
                 'import_batch_id' => $bom->import_batch_id,
             ]));
         }
@@ -523,8 +523,8 @@ try {
             str_contains($data['records']->nextPageUrl(), 'filters='), 'Filtered pagination retains the filter and total.');
         $data = $filteredPage(['supplier_raw' => ['GLOBAL-SUP'], 'price' => ['']], ['source' => 'IMPORT']);
         $check($data['records']->total() === 1 && $data['records']->first()->part_no_erp === 'FILTER-MAT-32', 'Column filters combine with source and blank values.');
-        $data = $filteredPage(['price' => ['1250.000000'], 'use' => ['1.250000']]);
-        $check($data['records']->total() === 31, 'Numeric filter values use exact underlying decimals.');
+        $data = $filteredPage(['price' => ['1250.000000'], 'use' => ['125']]);
+        $check($data['records']->total() === 31, 'Numeric filters preserve decimal prices and integer USE values.');
         $data = $filteredPage(['part_no_erp' => []]);
         $check($data['records']->total() === 0, 'Deselecting every value returns zero records.');
         $check(str_contains($http('GET', '/bom', ['q' => 'Filter fixture', 'filters' => '{"part_no_erp":[]}'])->getContent(), 'data-column-server'), 'Zero results retain the filter controls for reset.');
@@ -566,7 +566,7 @@ try {
         // Another supplier contributes to the same accumulated material.
         BomMaster::create(completeBomFixture([
             'part_no_fg_erp' => 'FG-A', 'part_no_erp' => 'REPORT-MAT-45', 'source' => 'IMPORT',
-            'supplier_raw' => 'REPORT-SUP-2', 'use' => '0.5', 'unit' => 'PCS',
+            'supplier_raw' => 'REPORT-SUP-2', 'use' => '1', 'unit' => 'PCS',
             'import_batch_id' => $bom->import_batch_id,
         ]));
         $reportPage = function ($uri, array $filters = [], array $extra = []) use ($http, $check) {
@@ -628,9 +628,9 @@ try {
                 $check($http('GET', $uri, ['filters' => $invalidFilters])->getStatusCode() === 422, 'Invalid report filters are rejected: '.$uri);
             }
         }
-        $data = $reportPage('/material-accumulation', ['month_'.$dec->id => ['1,358']], ['period' => $dec->id]);
+        $data = $reportPage('/material-accumulation', ['month_'.$dec->id => ['1,365']], ['period' => $dec->id]);
         $check($data['rows']->total() === 1 && $data['rows']->first()['part_no_erp'] === 'REPORT-MAT-45' &&
-            $data['rows']->first()['months'][$dec->id] === '1357.500000' && $data['summary']['bom_rows'] === 2,
+            $data['rows']->first()['months'][$dec->id] === '1365.000000' && $data['summary']['bom_rows'] === 2,
             'Accumulation filters the complete sum from both suppliers without changing precision.');
         $monthChoices = $http('GET', '/bom-conversion', [
             'q' => 'REPORT-MAT-', 'column_options' => 'month_'.$dec->id,
@@ -894,6 +894,15 @@ try {
             } finally {
                 $app->instance(AuditLogService::class, $audit);
             }
+            $useValidator = app(\App\Services\ImportValidationService::class);
+            foreach (['', '   ', '0.5', '1,25', -1] as $invalidUse) {
+                $useErrors = [];
+                $check($useValidator->bomUse($invalidUse, 'USE', $useErrors) === null && $useErrors,
+                    'USE rejects missing, fractional, and negative inputs.');
+            }
+            $useErrors = [];
+            $check($useValidator->bomUse('0', 'USE', $useErrors) === '0' && ! $useErrors,
+                'Explicit zero USE remains valid as an integer string.');
             $variantBase = completeBomFixture([
                 ...$template, 'part_no_fg_erp' => 'VARIANT-ERP-FG', 'part_no_erp' => 'VARIANT-MATERIAL',
                 'part_no_fg' => '16302-78060', 'part_no_old' => 'VARIANT X 4800',
@@ -908,15 +917,15 @@ try {
             ];
             $variantBatch = $imports->preview('BOM', [], $file($variantRows));
             $check($variantBatch->status === 'preview' && $variantBatch->valid_rows === 5 &&
-                $variantBatch->rows()->orderBy('line_number')->first()->normalized_values['use'] === '0.000000',
+                $variantBatch->rows()->orderBy('line_number')->first()->normalized_values['use'] === '0',
                 'Different PART NO FG or explicit USE values form valid BOM variants, including zero.');
             $variantPage = $http('GET', '/imports/bom/'.$variantBatch->id);
             $check($variantPage->getStatusCode() === 200 && ! str_contains($variantPage->getContent(), 'USE kosong dianggap 0'),
                 'Import preview does not suggest that an empty USE is accepted.');
             $imports->commit($variantBatch);
             $variants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->get();
-            $check($variants->count() === 5 && $variants->where('use', '2256.000000')->count() === 2 &&
-                $variants->where('use', '0.000000')->count() === 1,
+            $check($variants->count() === 5 && $variants->where('use', '2256')->count() === 2 &&
+                $variants->where('use', '0')->count() === 1,
                 'Commit retains every active variant, including identical USE with different PART NO FG.');
             $revisionBeforeRepeat = $master->revision();
             $repeatedBatch = $imports->preview('BOM', [], $file($variantRows));
@@ -947,7 +956,7 @@ try {
                 $variantBase, [...$variantBase, 'use' => 0],
             ]));
             $check($zeroDuplicate->status === 'preview' && $zeroDuplicate->summary['bom_grouping']['effective_rows'] === 1,
-                'Empty USE and explicit zero represent the same normalized BOM and merge without adding usage.');
+                'Repeated explicit zero USE values represent the same BOM and merge without adding usage.');
             $reject(fn () => $manager->validate(completeBomFixture($variantRows[2])),
                 'Manual validation rejects an existing full BOM identity.');
             $reject(fn () => $master->values([...$variantBase, 'use' => '  ']),
@@ -1002,13 +1011,13 @@ try {
             $unchangedVariants = BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')
                 ->whereKeyNot($manualVariant->id)->pluck('id')->all();
             $manager->save(completeBomFixture([...$variantBase, 'bom_id' => $manualVariant->id, 'use' => '10']), $master->revision());
-            $check($manualVariant->fresh()->is_current && $manualVariant->fresh()->use === '10.000000' &&
+            $check($manualVariant->fresh()->is_current && $manualVariant->fresh()->use === '10' &&
                 $manualVariant->fresh()->id === $manualVariantId &&
                 BomMaster::currentMaster()->whereKey($unchangedVariants)->count() === 4 &&
                 BomMaster::currentMaster()->where('part_no_erp', 'VARIANT-MATERIAL')->count() === 5 &&
                 AuditLog::where('action', 'bom.revise')->count() === $manualRevisionAudits + 1 &&
                 AuditLog::where('action', 'bom.revise')->latest('id')->first()->before['use'] === $manualVariantUse &&
-                AuditLog::where('action', 'bom.revise')->latest('id')->first()->after['use'] === '10.000000',
+                AuditLog::where('action', 'bom.revise')->latest('id')->first()->after['use'] === '10',
                 'Editing a targeted variant updates its existing row while all other variants remain active.');
 
             $modelBase = completeBomFixture([
@@ -1414,6 +1423,10 @@ try {
     require __DIR__.'/checks/bom-references.php';
     require __DIR__.'/checks/units.php';
     require __DIR__.'/checks/required-inputs.php';
+    if (in_array('--bom-so-core', $argv, true)) {
+        echo 'BOM / SO core: '.$checks." checks passed.\n";
+        return;
+    }
     require __DIR__.'/checks/calculation-import.php';
     require __DIR__.'/checks/calculation-opening-import.php';
     require __DIR__.'/checks/a3-stock-settings-import.php';

@@ -47,7 +47,9 @@ class ImportService
         $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
         try {
             $months = $this->periods->range($data['base_month'], $data['end_month']);
-            $book = $this->workbook->readSo($path, $months, $data['sheet_name'] ?? null);
+            $chunks = $this->workbook->readSoChunks($path, $months, $data['sheet_name'] ?? null);
+            $chunks->rewind();
+            $book = $chunks->current();
         } catch (ValidationException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -60,7 +62,13 @@ class ImportService
         $sheetIndex = $book['sheet_index'];
         $planning = PlanningState::current();
         $header = $this->mapper->map($book['headers'], $type, $months);
-        [$book] = $this->workbook->selectColumns($book, $header['errors'], array_keys($header['mapping']));
+        if ($header['errors']) {
+            throw ValidationException::withMessages(['file' => $header['errors']]);
+        }
+        $indexes = array_flip(array_keys($header['mapping']));
+        $project = static fn (array $values) => array_values(array_intersect_key($values, $indexes));
+        $book['ignored_column_count'] = count($book['headers']) - count($indexes);
+        $book['headers'] = $project($book['headers']);
         $header['mapping'] = array_values($header['mapping']);
         $errors = $this->periods->validateMode($type, $data);
         $hash = hash_file('sha256', $path);
@@ -78,7 +86,9 @@ class ImportService
                 'File dan rentang ini sudah diimpor. Untuk memakai ulang file, pilih Tambah/perbarui SO atau Revisi seluruh data dan izinkan file yang sama secara eksplisit.';
         }
         $old = $this->diff->existing($type, $months);
-        $rows = [];
+        // Spill normalized source rows to private temporary storage instead of retaining them all in RAM.
+        $spool = new \SplTempFileObject(2 * 1024 * 1024);
+        $total = 0;
         $valid = 0;
         $totals = [];
         foreach ($old as $item) {
@@ -92,53 +102,77 @@ class ImportService
                 $totals[$month]['after'] = $totals[$month]['before'];
             }
         }
-        foreach ($book['rows'] as $row) {
-            $values = ['months' => array_fill_keys($months, ['quantity' => '0.000000'])];
-            $rowErrors = $row['errors'];
-            $warnings = [];
-            foreach ($header['mapping'] as $i => $map) {
-                $value = $this->workbook->scalar($row['raw'][$i] ?? null);
-                $label = $map['header'];
-                if (isset($map['field'])) {
-                    $field = $map['field'];
-                    $values[$field] = $this->validator->text(
-                        is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
-                            ? $row['formatted'][$i] ?? $value
-                            : $value,
-                        $label,
-                        $rowErrors,
-                        true,
-                    );
-                } elseif (isset($map['month']) && in_array($map['month'], $months, true)) {
-                    $quantity = $this->validator->soQuantity($value, $label, $rowErrors);
-                    if ($quantity !== null) {
-                        $values['months'][$map['month']][$map['group']] = $quantity;
+        foreach ($chunks as $chunk) {
+            foreach ($chunk['rows'] as $row) {
+                $raw = $project($row['raw']);
+                if (! count(array_filter($raw, fn ($value) => $value !== null && $value !== ''))) {
+                    continue;
+                }
+                $row['raw'] = $raw;
+                $row['formatted'] = $project($row['formatted']);
+                $row['errors'] = $project($row['errors_by_column']);
+                $values = ['months' => array_fill_keys($months, ['quantity' => '0.000000'])];
+                $rowErrors = $row['errors'];
+                $warnings = [];
+                foreach ($header['mapping'] as $i => $map) {
+                    $value = $this->workbook->scalar($row['raw'][$i] ?? null);
+                    $label = $map['header'];
+                    if (isset($map['field'])) {
+                        $field = $map['field'];
+                        $values[$field] = $this->validator->text(
+                            is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
+                                ? $row['formatted'][$i] ?? $value
+                                : $value,
+                            $label,
+                            $rowErrors,
+                            true,
+                        );
+                    } elseif (isset($map['month']) && in_array($map['month'], $months, true)) {
+                        $quantity = $this->validator->soQuantity($value, $label, $rowErrors);
+                        if ($quantity !== null) {
+                            $values['months'][$map['month']][$map['group']] = $quantity;
+                        }
                     }
                 }
-            }
-            if ($data['mode'] === 'upsert') {
-                $values['months'] = array_filter(
-                    $values['months'] ?? [],
-                    fn ($quantity) => isset($quantity['quantity']),
-                );
-                if (! $values['months']) {
-                    $rowErrors[] = 'Qty seluruh bulan terpilih wajib diisi. Isi 0 jika qty nol.';
+                if ($data['mode'] === 'upsert') {
+                    $values['months'] = array_filter(
+                        $values['months'] ?? [],
+                        fn ($quantity) => isset($quantity['quantity']),
+                    );
+                    if (! $values['months']) {
+                        $rowErrors[] = 'Qty seluruh bulan terpilih wajib diisi. Isi 0 jika qty nol.';
+                    }
                 }
+                if (! $rowErrors) {
+                    $valid++;
+                }
+                $normalized = [
+                    'line_number' => $row['line'],
+                    'status' => $rowErrors ? 'invalid' : 'valid',
+                    'raw_values' => $row['raw'],
+                    'normalized_values' => $values,
+                    'errors' => $rowErrors,
+                    'warnings' => $warnings,
+                    'differences' => [],
+                ];
+                $encoded = json_encode($normalized, JSON_THROW_ON_ERROR)."\n";
+                if ($spool->fwrite($encoded) !== strlen($encoded)) {
+                    throw ValidationException::withMessages(['file' => 'Penyimpanan sementara import tidak cukup. Periksa ruang disk server.']);
+                }
+                $total++;
             }
-            if (! $rowErrors) {
-                $valid++;
+            if ($targetBatch) {
+                app(ImportProgressService::class)->reading($targetBatch, $chunk, $total, $valid);
             }
-            $rows[] = [
-                'line_number' => $row['line'],
-                'status' => $rowErrors ? 'invalid' : 'valid',
-                'raw_values' => $row['raw'],
-                'normalized_values' => $values,
-                'errors' => $rowErrors,
-                'warnings' => $warnings,
-                'differences' => [],
-            ];
         }
-        $groups = $this->groupSoRows($rows);
+        if ($total === 0) {
+            throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data pada kolom yang sesuai template.']);
+        }
+        if ($targetBatch) {
+            app(ImportProgressService::class)->finalizing($targetBatch);
+        }
+        unset($chunk, $row, $normalized);
+        $groups = $this->groupSoRows($this->spooledRows($spool));
         $grouping = ['effective_rows' => count($groups), 'merged_rows' => 0, 'duplicate_rows' => 0, 'groups' => []];
         foreach ($groups as $key => $group) {
             $groupDifferences = [];
@@ -152,9 +186,7 @@ class ImportService
                     $groupDifferences[$month] = ['before' => $previous, 'after' => $incoming];
                 }
             }
-            foreach ($group['row_indexes'] as $index) {
-                $rows[$index]['differences'] = $groupDifferences;
-            }
+            $groups[$key]['differences'] = $groupDifferences;
             if (count($group['source_lines']) < 2) {
                 continue;
             }
@@ -163,16 +195,6 @@ class ImportService
             $grouping['groups'][] = collect($group)->only([
                 'values', 'source_lines', 'counted_lines', 'duplicate_lines',
             ])->all();
-            foreach ($group['row_indexes'] as $index) {
-                $line = $rows[$index]['line_number'];
-                $rows[$index]['warnings'][] = in_array($line, $group['duplicate_lines'], true)
-                    ? 'Qty seluruh bulan terpilih sama dengan baris lain dalam identitas ini; dihitung sekali. Lihat hasil pengelompokan SO.'
-                    : (count($group['counted_lines']) === 1
-                        ? 'Qty seluruh bulan terpilih pada baris '.implode(', ', $group['source_lines'])
-                            .' sama; dihitung sekali. Lihat hasil pengelompokan SO.'
-                        : 'Identitas yang sama digabung dari baris '.implode(', ', $group['counted_lines'])
-                            .'; qty bulanan berbeda dijumlahkan. Lihat hasil pengelompokan SO.');
-            }
         }
         $removed = $data['mode'] === 'upsert'
             ? []
@@ -201,10 +223,16 @@ class ImportService
                 : $months),
         ];
         $stored = 'imports/'.Str::uuid().'.'.strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        if (! Storage::disk('local')->put($stored, file_get_contents($path))) {
-            throw ValidationException::withMessages([
-                'file' => 'Berkas sumber tidak dapat disimpan. Periksa izin storage sebelum mengimpor.',
-            ]);
+        $stream = fopen($path, 'rb');
+        if ($stream === false) {
+            throw ValidationException::withMessages(['file' => 'Berkas sumber tidak dapat dibaca.']);
+        }
+        try {
+            if (! Storage::disk('local')->put($stored, $stream)) {
+                throw ValidationException::withMessages(['file' => 'Berkas sumber tidak dapat disimpan. Periksa izin storage sebelum mengimpor.']);
+            }
+        } finally {
+            fclose($stream);
         }
         try {
             return DB::transaction(function () use (
@@ -218,7 +246,9 @@ class ImportService
                 $book,
                 $header,
                 $summary,
-                $rows,
+                $spool,
+                $groups,
+                $total,
                 $valid,
                 $bomRevision,
                 $targetBatch,
@@ -228,7 +258,7 @@ class ImportService
                     'user_id' => auth()->id(),
                     'type' => $type,
                     'mode' => $data['mode'],
-                    'status' => $summary['errors'] || $valid !== count($rows) ? 'invalid' : 'preview',
+                    'status' => $summary['errors'] || $valid !== $total ? 'invalid' : 'preview',
                     'base_month' => $months[0],
                     'end_month' => end($months),
 
@@ -239,9 +269,9 @@ class ImportService
                     'headers' => $book['headers'],
                     'header_mapping' => $header['mapping'],
                     'summary' => $summary,
-                    'total_rows' => count($rows),
+                    'total_rows' => $total,
                     'valid_rows' => $valid,
-                    'failed_rows' => count($rows) - $valid,
+                    'failed_rows' => $total - $valid,
                 ];
                 if ($targetBatch) {
                     $targetBatch->update($attributes);
@@ -249,14 +279,37 @@ class ImportService
                 } else {
                     $batch = ImportBatch::create($attributes);
                 }
-                $batch->storePreviewRows($rows);
+                $records = [];
+                foreach ($this->spooledRows($spool) as $row) {
+                    $key = $this->diff->identity('SO', $row['normalized_values']);
+                    $group = $groups[$key] ?? null;
+                    if ($row['status'] === 'valid' && $group) {
+                        $row['differences'] = $group['differences'];
+                        if (count($group['source_lines']) > 1) {
+                            $line = $row['line_number'];
+                            $row['warnings'][] = in_array($line, $group['duplicate_lines'], true)
+                                ? 'Qty seluruh bulan terpilih sama dengan baris lain dalam identitas ini; dihitung sekali. Lihat hasil pengelompokan SO.'
+                                : (count($group['counted_lines']) === 1
+                                    ? 'Qty seluruh bulan terpilih pada baris '.implode(', ', $group['source_lines']).' sama; dihitung sekali. Lihat hasil pengelompokan SO.'
+                                    : 'Identitas yang sama digabung dari baris '.implode(', ', $group['counted_lines']).'; qty bulanan berbeda dijumlahkan. Lihat hasil pengelompokan SO.');
+                        }
+                    }
+                    $records[] = $row;
+                    if (count($records) === 500) {
+                        $batch->storePreviewRows($records);
+                        $records = [];
+                    }
+                }
+                if ($records) {
+                    $batch->storePreviewRows($records);
+                }
                 if ($type === 'SO') {
                     $batch->update(['bom_revision' => $bomRevision]);
                 }
                 $this->audit->record('import.preview', $batch, null, [
                     'type' => $type,
                     'valid' => $valid,
-                    'failed' => count($rows) - $valid,
+                    'failed' => $total - $valid,
                 ]);
 
                 return $batch;
@@ -311,7 +364,7 @@ class ImportService
                     }
                     $months = $batch->summary['months'];
                     $requiredErrors = [];
-                    foreach ($batch->rows()->lazyById(500) as $sourceRow) {
+                    foreach ($batch->rows()->select(['id', 'normalized_values'])->lazyById(500) as $sourceRow) {
                         $values = $sourceRow->normalized_values;
                         foreach (ExcelHeaderMapper::SO as $label => $field) {
                             $this->validator->text($values[$field] ?? null, $label, $requiredErrors, true);
@@ -342,11 +395,11 @@ class ImportService
                             ->all();
                         $old->update(['superseded_at' => now()]);
                     }
-                    $sourceRows = $batch->rows()->orderBy('line_number')->get();
-                    if ($sourceRows->contains(fn ($row) => $row->status !== 'valid')) {
+                    if ($batch->rows()->where('status', '!=', 'valid')->exists()) {
                         throw ValidationException::withMessages(['import' => 'Batch mengandung baris invalid.']);
                     }
-                    $groups = $this->groupSoRows($sourceRows->toArray());
+                    $groups = $this->groupSoRows($batch->rows()
+                        ->select(['id', 'line_number', 'status', 'normalized_values'])->lazyById(500));
                     if ($batch->mode === 'upsert') {
                         $oldBatchIds = $this->supersedeSoBatch($periods, $groups);
                     }
@@ -396,11 +449,24 @@ class ImportService
         }
     }
 
+    /** Iterate temporary source rows without creating a full array. */
+    protected function spooledRows(\SplFileObject $spool): \Generator
+    {
+        $spool->rewind();
+        while (! $spool->eof()) {
+            $line = $spool->fgets();
+            if ($line === false || $line === '') {
+                continue;
+            }
+            yield json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+        }
+    }
+
     /**
      * Count each distinct monthly quantity vector once per SO identity, then sum those vectors.
      * Both preview and commit use source values, so reprocessing never sums an existing aggregate again.
      */
-    protected function groupSoRows(array $rows): array
+    protected function groupSoRows(iterable $rows): array
     {
         $groups = [];
         $seen = [];
@@ -419,11 +485,10 @@ class ImportService
             ksort($quantities);
             $fingerprint = hash('sha256', json_encode($quantities));
             $groups[$key] ??= [
-                'line_number' => $row['line_number'], 'raw_values' => $row['raw_values'],
-                'values' => [...$values, 'months' => []], 'row_indexes' => [],
+                'line_number' => $row['line_number'],
+                'values' => [...$values, 'months' => []],
                 'source_lines' => [], 'counted_lines' => [], 'duplicate_lines' => [],
             ];
-            $groups[$key]['row_indexes'][] = $index;
             $groups[$key]['source_lines'][] = $row['line_number'];
             if (isset($seen[$key][$fingerprint])) {
                 $groups[$key]['duplicate_lines'][] = $row['line_number'];
@@ -464,7 +529,7 @@ class ImportService
             ->whereNull('quantity.superseded_at')
             ->whereIn('quantity.planning_period_id', $periods->pluck('id')->all())
             ->select(['quantity.id', 'quantity.planning_period_id', 'so.import_batch_id', ...$columns])
-            ->get();
+            ->lazyById(500, 'quantity.id', 'id');
         $quantityIds = [];
         $batchIds = [];
         foreach ($existing as $quantity) {
@@ -472,6 +537,10 @@ class ImportService
             if (isset($incoming[$key][$quantity->planning_period_id])) {
                 $quantityIds[] = $quantity->id;
                 $batchIds[$quantity->import_batch_id] = $quantity->import_batch_id;
+                if (count($quantityIds) === 500) {
+                    SalesOrderQuantity::current()->whereIn('id', $quantityIds)->update(['superseded_at' => now()]);
+                    $quantityIds = [];
+                }
             }
         }
         $timestamp = now();
@@ -486,12 +555,13 @@ class ImportService
     {
         $timestamp = $batch->freshTimestampString();
         $records = [];
+        $rawValues = $batch->rows()->whereIn('line_number', array_column($groups, 'line_number'))->pluck('raw_values', 'line_number');
         foreach ($groups as $group) {
             $row = new SalesOrderRow([
                 ...collect($group['values'])->except('months')->all(),
                 'import_batch_id' => $batch->id,
                 'source_line' => $group['line_number'],
-                'raw_values' => $group['raw_values'],
+                'raw_values' => $rawValues[$group['line_number']],
             ]);
             $row->created_at = $timestamp;
             $row->updated_at = $timestamp;

@@ -502,7 +502,7 @@ foreach ([[], ['UNKNOWN-CI-ERP']] as $values) {
         $ciXpath($ciEmptyFilter)->query('//*[@data-calculation-import-table]//tbody/tr')->length === 0,
         'Empty Calculation header results keep the table header and reset controls.');
 }
-foreach (['{"supplier_raw":["SUP"]}', '{"part_no_erp":"bad"}', '{"part_no_erp":{"key":"CI-PAD-021"}}', 'null'] as $invalidFilters) {
+foreach (['{"unknown_calculation_column":["SUP"]}', '{"part_no_erp":"bad"}', '{"part_no_erp":{"key":"CI-PAD-021"}}', 'null'] as $invalidFilters) {
     $check($http('GET', '/calculation-import', ['period' => $ciDec->id, 'filters' => $invalidFilters])->getStatusCode() === 422,
         'Calculation rejects invalid header filter columns and structures.');
 }

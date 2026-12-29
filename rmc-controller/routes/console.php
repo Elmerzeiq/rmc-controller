@@ -1,10 +1,14 @@
 <?php
 
+use App\Models\PlanningState;
+use App\Services\ImportCalculationService;
+use App\Services\ImportProgressService;
 use App\Services\PlanningLockService;
 use App\Services\WorkspaceNotificationService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
@@ -53,14 +57,14 @@ Artisan::command('rmc:check-stock-notifications', function (WorkspaceNotificatio
 Schedule::command('rmc:check-stock-notifications')->everyMinute()->withoutOverlapping();
 
 Artisan::command('rmc:upgrade-a3-integers', function () {
-    if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'mysql') {
+    if (DB::connection()->getDriverName() !== 'mysql') {
         $this->error('Upgrade database terpasang ini memerlukan MySQL. Backup database sebelum menjalankan.');
 
         return 1;
     }
 
     // MySQL ALTER TABLE commits implicitly: use a named lock without a transaction wrapper.
-    $database = \Illuminate\Support\Facades\DB::connection();
+    $database = DB::connection();
     $locked = (int) $database->selectOne("SELECT GET_LOCK('rmc_master_write', 15) AS acquired")->acquired === 1;
     if (! $locked) {
         $this->error('Data sedang diproses. Ulangi upgrade setelah proses selesai.');
@@ -83,8 +87,8 @@ Artisan::command('rmc:upgrade-a3-integers', function () {
                     continue;
                 }
                 $nullable = $table === 'a3_report_lines' || $table === 'a3_warehouse_stocks';
-                \Illuminate\Support\Facades\DB::table($table)->whereNotNull($field)
-                    ->update([$field => \Illuminate\Support\Facades\DB::raw('ROUND(`'.$field.'`, 0)')]);
+                DB::table($table)->whereNotNull($field)
+                    ->update([$field => DB::raw('ROUND(`'.$field.'`, 0)')]);
                 Schema::table($table, function (Blueprint $blueprint) use ($field, $nullable) {
                     $column = $blueprint->bigInteger($field);
                     if ($nullable) {
@@ -103,7 +107,7 @@ Artisan::command('rmc:upgrade-a3-integers', function () {
     return 0;
 })->purpose('Bulatkan biasa dan ubah kolom jumlah A3 menjadi BIGINT; backup database terlebih dahulu');
 Artisan::command('rmc:upgrade-so-integers', function () {
-    $database = \Illuminate\Support\Facades\DB::connection();
+    $database = DB::connection();
     if ($database->getDriverName() !== 'mysql') {
         $this->error('Upgrade database terpasang ini memerlukan MySQL. Backup database terlebih dahulu.');
 
@@ -122,8 +126,8 @@ Artisan::command('rmc:upgrade-so-integers', function () {
             Schema::table('sales_order_quantities', fn (Blueprint $table) => $table->bigInteger('quantity')->change());
             if ($changed) {
                 $database->transaction(function () {
-                    \App\Models\PlanningState::query()->increment('revision');
-                    app(\App\Services\ImportCalculationService::class)->refreshPlans();
+                    PlanningState::query()->increment('revision');
+                    app(ImportCalculationService::class)->refreshPlans();
                 });
             }
         }
@@ -134,3 +138,22 @@ Artisan::command('rmc:upgrade-so-integers', function () {
 
     return 0;
 })->purpose('Bulatkan biasa dan ubah quantity SO menjadi BIGINT; backup database terlebih dahulu');
+Artisan::command('rmc:import-status', function (ImportProgressService $progress) {
+    $health = $progress->health();
+    $this->info('Queue: imports / imports');
+    $this->line($health['recent'] ? 'Sinyal worker: terdeteksi dalam 90 detik terakhir.'
+        : 'Sinyal worker: belum terdeteksi baru-baru ini; worker mungkin sibuk, berhenti, atau perlu restart setelah deploy.');
+    $database = DB::connection(config('queue.connections.imports.connection'));
+    $table = config('queue.connections.imports.table');
+    if (! $database->getSchemaBuilder()->hasTable($table)) {
+        $this->error('Tabel queue belum tersedia. Periksa migration database yang digunakan.');
+
+        return 1;
+    }
+    $jobs = $database->table($table)->where('queue', 'imports');
+    $this->line('Job menunggu: '.(clone $jobs)->whereNull('reserved_at')->count());
+    $this->line('Job berstatus reserved: '.(clone $jobs)->whereNotNull('reserved_at')->count());
+    $this->line('Reserved bukan jaminan proses masih hidup; periksa log jika tidak ada progres.');
+
+    return 0;
+})->purpose('Lihat status antrean import SO/BOM dan sinyal worker tanpa mengubah data');

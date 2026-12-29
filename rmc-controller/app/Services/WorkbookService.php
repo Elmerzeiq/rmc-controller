@@ -85,7 +85,8 @@ class WorkbookService
             $book->disconnectWorksheets();
             unset($sheet, $cell, $book);
         }
-        yield ['headers' => $headers, 'rows' => []];
+        yield ['headers' => $headers, 'rows' => [], 'read_sheet_rows' => 0,
+            'total_sheet_rows' => max(0, $selected['totalRows'] - 1)];
         $found = false;
         for ($start = 2; $start <= $selected['totalRows']; $start += $chunkSize) {
             $filter->start = $start;
@@ -121,7 +122,8 @@ class WorkbookService
                 unset($sheet, $cell, $book);
             }
             $found = $found || (bool) $rows;
-            yield ['headers' => $headers, 'rows' => $rows];
+            yield ['headers' => $headers, 'rows' => $rows, 'read_sheet_rows' => $filter->end - 1,
+                'total_sheet_rows' => max(0, $selected['totalRows'] - 1)];
             unset($rows);
         }
         if (! $found) {
@@ -250,6 +252,20 @@ class WorkbookService
 
     public function readSo(string $path, array $months, ?string $sheetName = null): array
     {
+        $headers = $rows = [];
+        foreach ($this->readSoChunks($path, $months, $sheetName) as $chunk) {
+            $headers = $chunk['headers'];
+            foreach ($chunk['rows'] as $row) {
+                $rows[] = $row;
+            }
+            $metadata = ['sheet_name' => $chunk['sheet_name'], 'sheet_index' => $chunk['sheet_index']];
+        }
+
+        return compact('headers', 'rows') + $metadata;
+    }
+
+    public function readSoChunks(string $path, array $months, ?string $sheetName = null): \Generator
+    {
         $inspection = $this->inspectSoSheets($path, $months);
         $sheetName ??= $inspection['recommended'];
         if ($sheetName === null) {
@@ -266,15 +282,9 @@ class WorkbookService
                 : ['Sheet yang dipilih tidak ditemukan pada workbook.']]);
         }
 
-        $headers = $rows = [];
         foreach ($this->readChunks($path, 500, $sheetName) as $chunk) {
-            $headers = $chunk['headers'];
-            foreach ($chunk['rows'] as $row) {
-                $rows[] = $row;
-            }
+            yield $chunk + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
         }
-
-        return compact('headers', 'rows') + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
     }
 
     /**

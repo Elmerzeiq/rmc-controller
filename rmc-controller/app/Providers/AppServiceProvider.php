@@ -3,9 +3,11 @@
 namespace App\Providers;
 
 use App\Models\Permission;
+use App\Services\ImportProgressService;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -15,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(ImportProgressService::class);
     }
 
     /**
@@ -23,6 +25,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $heartbeat = function ($event) {
+            if ($event->connectionName === 'imports') {
+                app(ImportProgressService::class)->heartbeat();
+            }
+        };
+        Queue::looping($heartbeat);
+        Queue::before($heartbeat);
+        Queue::after($heartbeat);
+        Queue::failing($heartbeat);
         Paginator::useBootstrapFive();
         foreach (array_keys(Permission::LABELS) as $permission) {
             Gate::define($permission, fn ($user) => $user->hasPermission($permission));

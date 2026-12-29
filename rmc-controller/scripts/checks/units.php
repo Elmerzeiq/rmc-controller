@@ -246,16 +246,16 @@ try {
     $detailImports = app(ImportService::class);
     $detailFields = completeBomFixture([
         'part_no_fg_erp' => 'TEST-DETAIL-FG', 'part_no_erp' => 'TEST-DETAIL-MATERIAL',
-        'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1234567,1234', 'unit' => 'PCS',
+        'source' => 'LOCAL', 'supplier_raw' => 'TEST-DETAIL-SUPPLIER', 'use' => '1234567', 'unit' => 'PCS',
         'part_name' => 'Baut M10', 'specification' => "Stainless steel\nDiameter 10 mm, panjang 50 mm",
         'ukuran_material' => '1234567', 'price' => '1500,50',
     ]);
     $detailItem = $detailManager->save(completeBomFixture($detailFields), $detailMaster->revision());
     $check($detailItem->part_name === 'Baut M10' && $detailItem->specification === $detailFields['specification'] &&
-        $detailItem->use === '1234567.123400' && $detailItem->ukuran_material === 1234567 &&
+        $detailItem->use === '1234567' && $detailItem->ukuran_material === 1234567 &&
         $detailItem->price === '1500.500000',
-        'Manual BOM must retain four-decimal USE, material size, name, multiline specification, and comma-decimal price.');
-    $check(BomMaster::formatUse($detailItem->use) === '1,234,567.1234' &&
+        'Manual BOM must retain integer USE, material size, name, multiline specification, and comma-decimal price.');
+    $check(BomMaster::formatUse($detailItem->use) === '1,234,567' &&
         BomMaster::formatUse('1234.000000') === '1,234' &&
         BomMaster::formatUse('1.234500') === '1.2345',
         'USE formatting must group thousands, use a decimal point, and trim trailing zeros.');
@@ -282,10 +282,10 @@ try {
     $detailRequestRules->setMethod('POST');
     $detailRequestRules->normalizePrice();
     $check($detailRequestRules->input('price') === '1500.50' &&
-        $detailRequestRules->input('use') === '1234567.1234' &&
+        $detailRequestRules->input('use') === '1234567' &&
         $detailRequestRules->input('ukuran_material') === '1234567' &&
         Validator::make($detailRequestRules->all(), $detailRequestRules->rules())->passes(),
-        'HTTP requests must normalize grouped four-decimal USE and comma-decimal prices.');
+        'HTTP requests preserve integer USE and normalize decimal prices.');
     $formattedSizeRequest = new class extends BomRequest
     {
         public function normalizeSize(): void
@@ -306,22 +306,22 @@ try {
             $this->prepareForValidation();
         }
     };
-    $formattedUseRequest->initialize([], [...$detailFields, 'use' => '1.234.567,1234']);
+    $formattedUseRequest->initialize([], [...$detailFields, 'use' => '1,234,567']);
     $formattedUseRequest->setMethod('POST');
     $formattedUseRequest->normalizeUse();
-    $check($formattedUseRequest->input('use') === '1234567.1234' &&
+    $check($formattedUseRequest->input('use') === '1234567' &&
         Validator::make($formattedUseRequest->all(), $formattedUseRequest->rules())->passes(),
-        'Formatted USE must normalize to a valid four-decimal value before request validation.');
+        'Formatted whole-number USE normalizes to an integer before validation.');
     $check(Validator::make([...$detailFields, 'ukuran_material' => '1.5'], $detailRequestRules->rules())->fails(),
         'HTTP requests must reject fractional material sizes.');
     $check(Validator::make([...$detailFields, 'use' => '1.12345'], $detailRequestRules->rules())->fails(),
-        'HTTP requests must reject USE values with more than four decimal places.');
-    $check($detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.2345']))['use'] === '1.234500',
-        'Manual BOM validation must accept USE values with four decimal places.');
-    $check($detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.234']))['use'] === '1.234000',
-        'Manual USE keeps a dot followed by three decimal digits as a decimal value.');
+        'HTTP requests reject fractional USE values.');
+    $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.2345'])),
+        'Manual BOM rejects fractional USE.');
+    $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.234'])),
+        'Manual USE does not silently turn a fractional decimal into an integer.');
     $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'use' => '1.12345'])),
-        'Manual BOM validation must reject USE values with more than four decimal places.');
+        'Manual BOM validation rejects fractional USE regardless of precision.');
     foreach (['-1', '1.234.500', '1500,50,1'] as $badPrice) {
         $reject(fn () => $detailMaster->values(completeBomFixture([...$detailFields, 'price' => $badPrice])), 'Malformed or negative prices must be rejected.');
     }
@@ -343,29 +343,29 @@ try {
         'Legacy Excel without required detail columns is rejected before preview.');
     $fractionalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.12345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($fractionalUse->status === 'preview' &&
-        $fractionalUse->rows()->first()->normalized_values['use'] === '1.123500',
-        'BOM import must round USE values with more than four decimal places.');
+    $check($fractionalUse->status === 'invalid' &&
+        $fractionalUse->rows()->first()->normalized_values['use'] === null,
+        'BOM import rejects fractional USE instead of rounding.');
     $validDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.2345'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($validDecimalUse->status === 'preview' &&
-        $validDecimalUse->rows()->first()->normalized_values['use'] === '1.234500',
-        'BOM import must accept USE values with up to four decimal places.');
+    $check($validDecimalUse->status === 'invalid' &&
+        $validDecimalUse->rows()->first()->normalized_values['use'] === null,
+        'BOM import rejects text fractional USE.');
     $numericDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => 0.08][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($numericDecimalUse->status === 'preview' &&
-        $numericDecimalUse->rows()->first()->normalized_values['use'] === '0.080000',
-        'BOM import must preserve numeric Excel USE values exactly to six stored decimals.');
+    $check($numericDecimalUse->status === 'invalid' &&
+        $numericDecimalUse->rows()->first()->normalized_values['use'] === null,
+        'BOM import rejects numeric fractional Excel USE.');
     $roundedDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => 0.0830005][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($roundedDecimalUse->status === 'preview' &&
-        $roundedDecimalUse->rows()->first()->normalized_values['use'] === '0.083000',
-        'BOM import must round numeric USE values such as 0.0830005 to four decimal places.');
+    $check($roundedDecimalUse->status === 'invalid' &&
+        $roundedDecimalUse->rows()->first()->normalized_values['use'] === null,
+        'BOM import rejects numeric fractional USE at any precision.');
     $groupedDecimalUse = $detailImports->preview('BOM', [], $workbook(array_keys(ExcelHeaderMapper::BOM),
         [array_map(fn ($field) => [...$detailFields, 'use' => '1.234.567,1234'][$field] ?? null, array_values(ExcelHeaderMapper::BOM))]));
-    $check($groupedDecimalUse->status === 'preview' &&
-        $groupedDecimalUse->rows()->first()->normalized_values['use'] === '1234567.123400',
-        'BOM import must normalize grouped Indonesian USE values with four decimal places.');
+    $check($groupedDecimalUse->status === 'invalid' &&
+        $groupedDecimalUse->rows()->first()->normalized_values['use'] === null,
+        'BOM import rejects grouped values containing a fractional USE.');
     $detailCurrent = BomMaster::currentMaster()->where('part_no_erp', 'TEST-DETAIL-MATERIAL')->firstOrFail();
     $check($detailCurrent->part_name === 'Baut M10' && $detailCurrent->price === '1500.500000' &&
         $detailCurrent->specification === $detailFields['specification'] && $detailCurrent->ukuran_material === 1234567,
@@ -389,7 +389,7 @@ try {
     @$detailDom->loadHTML($detailList);
     $detailXpath = new DOMXPath($detailDom);
     $check(str_contains($detailList, 'Baut M10 baru') && str_contains($detailList, 'Rp 1,750.25') &&
-        substr_count($detailList, '1,234,567') >= 1 && str_contains($detailList, '1,234,567.1234') &&
+        substr_count($detailList, '1,234,567') >= 2 && ! str_contains($detailList, '1,234,567.1234') &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="SPESIFIKASI"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="UKURAN MATERIAL"]')->length === 1 &&
         $detailXpath->query('//*[@data-bom-master-table]//th[normalize-space(.)="PART NAME"]')->length === 1 &&
@@ -423,7 +423,7 @@ try {
         $detailSheet->getCell([$detailSizeColumn, $detailExportRow])->getDataType() === 'n' &&
         (int) $detailSheet->getCell([$detailSizeColumn, $detailExportRow])->getValue() === 1234567 &&
         $detailSheet->getCell([$detailUseColumn, $detailExportRow])->getDataType() === 'n' &&
-        (float) $detailSheet->getCell([$detailUseColumn, $detailExportRow])->getValue() === 1234567.1234,
+        (float) $detailSheet->getCell([$detailUseColumn, $detailExportRow])->getValue() === 1234567.0,
         'Excel must export part names as text, material size and prices as numeric values.');
     $detailBook->disconnectWorksheets();
     $detailBlankFields = [...$detailNewFields, 'price' => null, 'part_name' => null, 'specification' => null, 'ukuran_material' => null];

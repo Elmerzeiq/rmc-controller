@@ -46,7 +46,7 @@ class ImportDiffService
         $items = SalesOrderQuantity::current()
             ->with(['row', 'period'])
             ->whereHas('period', fn ($q) => $q->whereIn('month', $months))
-            ->get();
+            ->lazyById(500);
         $map = [];
         foreach ($items as $item) {
             $row = $item->row->toArray();

@@ -21,3 +21,11 @@ PhpSpreadsheet masih membutuhkan memori untuk metadata workbook (termasuk shared
 ## Kecepatan penyimpanan
 
 Validasi commit memuat referensi kode dan unit nonaktif sekali dalam satu transaksi. Registrasi referensi dilakukan sekali per nilai unik. Master baru dimasukkan per 500 record, preview diperbarui secara bulk, dan pembandingan terhadap master lama dibaca per batch. Batas validasi, deteksi duplikat global, audit, dan rollback tetap berlaku. Tidak ada migration tambahan untuk optimasi ini. Restart worker setelah deploy agar proses mengambil kode terbaru.
+
+## Progres dan pemeriksaan worker
+
+Halaman proses membedakan antrean, pembacaan sheet, penyiapan preview, dan commit. Jumlah baris sheet terperiksa berbeda dari jumlah baris data karena baris kosong/kolom diabaikan tidak dihitung sebagai data. Periksa `php artisan rmc:import-status` untuk sinyal worker dan jumlah job menunggu/reserved; `php artisan queue:failed` menampilkan kegagalan. Sinyal yang tidak baru tidak otomatis berarti worker mati: worker mungkin sibuk atau memakai cache berbeda. Restart worker setelah deploy agar monitoring baru aktif. Tidak ada service otomatis yang dipasang.
+
+Pengujian progres terisolasi: `php scripts/check-import-progress.php`. Tes USE menolak pecahan/kosong dan mempertahankan zero eksplisit; harga dan hasil kebutuhan material tetap memiliki presisi masing-masing. Regression check utama: `php -d memory_limit=512M scripts/check-bom-master.php`.
+
+Pemeriksaan inti BOM/SO (termasuk kontrak USE dan input wajib) secara terpisah dari Calculation/A3: `php -d memory_limit=512M scripts/check-bom-master.php --bom-so-core`. Perintah tanpa flag tetap menjalankan suite lengkap beserta pemeriksaan performanya.

@@ -60,15 +60,26 @@ use Illuminate\Support\Facades\Storage;
 
         $batchCount = ImportBatch::count();
         $archivesBefore = Storage::disk('local')->allFiles('imports');
+        $failedHeaderIds = [];
+        $masterCountBefore = BomMaster::count();
         foreach ([['Tidak cocok'], array_slice($headers, 1), [...$headers, $headers[0]]] as $badHeaders) {
             $path = $workbook($badHeaders, [array_fill(0, count($badHeaders), 'ignored')]);
             $upload = new UploadedFile($path, 'bad-headers.xlsx', null, null, true);
             $response = $http('POST', route('imports.bom.preview'), [], ['file' => $upload]);
-            $check($response->getStatusCode() === 422 && isset(json_decode($response->getContent(), true)['errors']['file']),
-                'BOM upload rejects unrelated, missing or duplicate headers without redirecting to preview.');
+            $check($response->getStatusCode() === 302, 'BOM upload queues workbook header validation.');
+            $queued = ImportBatch::where('type', 'BOM')->latest('id')->firstOrFail();
+            $failedHeaderIds[] = $queued->id;
+            $job = new \App\Jobs\ProcessBomImport($queued->id, 'preview');
+            try { $job->handle(app(\App\Services\BomMasterImportService::class)); }
+            catch (\Illuminate\Validation\ValidationException $e) { $job->failed($e); }
+            $check($queued->fresh()->status === 'failed' && $queued->fresh()->failure_message,
+                'Worker rejects unrelated, missing or duplicate BOM headers visibly.');
         }
-        $check(ImportBatch::count() === $batchCount && Storage::disk('local')->allFiles('imports') === $archivesBefore,
-            'Rejected headers do not create preview records or archive files.');
+        $check(ImportBatch::count() === $batchCount + 3
+            && count(Storage::disk('local')->allFiles('imports')) === count($archivesBefore) + 3
+            && ! \App\Models\ImportBatchRow::whereIn('import_batch_id', $failedHeaderIds)->exists()
+            && BomMaster::count() === $masterCountBefore,
+            'Failed queued headers retain original files and failure history without preview rows or master writes.');
 
         $create = $http('GET', route('bom.create'));
         $bomCount = BomMaster::count();
@@ -149,7 +160,7 @@ use Illuminate\Support\Facades\Storage;
         $check($valid->getStatusCode() === 200, 'A complete BOM accepts zero USE, price and ratio with positive integer SNP.');
         $saved = $http('POST', route('bom.commit'), ['token' => $token($valid), 'confirmed' => 1]);
         $item = BomMaster::currentMaster()->where('part_no_erp', 'REQUIRED-MAT')->firstOrFail();
-        $check($saved->getStatusCode() === 302 && $item->use === '0.000000' && $item->price === '0.000000',
+        $check($saved->getStatusCode() === 302 && $item->use === '0' && $item->price === '0.000000',
             'Saving complete BOM preserves zero values.');
         $edit = $http('GET', route('bom.edit', $item));
         foreach ($bomColumns as $label => $field) {

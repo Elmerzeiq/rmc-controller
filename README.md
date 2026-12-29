@@ -123,6 +123,8 @@ Ikuti [urutan deployment lengkap](rmc-controller/README.md#instalasi-dan-deploym
 6. Pasang worker pada langkah 5 sebagai proses permanen melalui Supervisor/systemd di Linux atau service/Task Scheduler di Windows. Atur restart otomatis. Untuk scheduler, jalankan `php artisan schedule:run` setiap menit melalui cron/Task Scheduler. Web, worker, dan scheduler wajib memakai database dan storage yang sama.
 7. Setelah deploy kode baru, restart worker dan pastikan process manager menghidupkannya lagi. Periksa login, aset, OTP, dan import kecil sebelum aplikasi dipakai pengguna. Jika memakai maintenance, buka kembali dengan `php artisan up` hanya setelah seluruh langkah berhasil.
 
+Untuk melihat status worker/antrean SO dan BOM tanpa mengambil job, gunakan `php artisan rmc:import-status` dari folder aplikasi. Halaman import menampilkan tahap membaca, menyiapkan preview, dan menyimpan secara terpisah. Sinyal worker yang tidak baru dapat berarti worker sibuk, belum direstart, atau konfigurasi cache berbeda; periksa juga `php artisan queue:failed`.
+
 ## Reset khusus database uji
 
 Hanya jika seluruh data uji memang boleh dihapus:

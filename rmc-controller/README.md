@@ -157,6 +157,16 @@ Koneksi queue `imports` memiliki `retry_after=1860`, di atas timeout job 1800 de
 
 Detail alur: [queue BOM](docs/bom-import-queue.md) dan [queue SO](docs/so-import-queue.md).
 
+Untuk mengecek antrean tanpa mengubah batch atau mengambil job:
+
+```sh
+php artisan rmc:import-status
+php artisan queue:failed
+```
+
+`rmc:import-status` menampilkan jumlah job menunggu/reserved dan apakah sinyal worker terdeteksi dalam 90 detik terakhir. Worker mencatat sinyal saat memeriksa antrean dan di sekitar pemrosesan job. Tidak adanya sinyal baru bukan bukti worker mati: worker bisa sedang menangani job panjang, memakai cache berbeda, atau belum direstart setelah deploy. Akun web/CLI harus berbagi konfigurasi cache dan storage yang sesuai. Status reserved juga bukan jaminan proses masih hidup.
+
+Halaman status SO/BOM membedakan menunggu antrean, membaca sheet, menyiapkan preview, dan menyimpan data. Jumlah baris sheet yang diperiksa ditampilkan terpisah dari jumlah baris data valid/bermasalah; baris kosong atau kolom yang diabaikan tidak menambah jumlah baris data. Jika antrean menunggu lebih dari satu menit tanpa sinyal baru, halaman menampilkan petunjuk memeriksa worker. Ini tidak otomatis memasang service dan tidak mengubah pilihan menjalankan worker secara manual.
 ### 6. Scheduler notifikasi
 
 Proyek menjadwalkan `rmc:check-stock-notifications` setiap menit melalui `routes/console.php`. Worker queue tidak menjalankan scheduler ini. Periksa daftar jadwal:
@@ -257,7 +267,7 @@ Untuk email nyata, isi `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEM
 Profil akses bawaan:
 
 - **Admin**: akses seluruh modul, termasuk pengelolaan pengguna dan role.
-- **Warehouse**: hanya A3 Report; dapat mengisi stok, mengatur hari libur, serta mengimpor barang keluar dan Schedule Receipt. Login langsung membuka A3.
+- **Warehouse**: hanya A3 Report; dapat mengisi stok, mengatur hari libur, serta mengimpor barang keluar, Schedule Receipt, dan Actual Receipt. Login langsung membuka A3.
 - **Viewer**: melihat seluruh modul, termasuk audit, daftar pengguna, dan daftar role; tidak dapat menambah, mengedit, menghapus, atau melakukan import data.
 
 Pilih role pada menu **Pengguna** saat membuat atau mengedit akun. Permission ketiga profil sistem tetap; role tambahan dapat disesuaikan. Jika akun diberi beberapa role, izinnya digabungkan.
@@ -323,7 +333,7 @@ SO hanya memproses kolom bulan dalam rentang forecast yang dipilih, termasuk bul
 
 Master BOM berlaku untuk seluruh periode hingga direvisi atau dinonaktifkan. Kolom bulan/FORECAST dari workbook BOM lama diabaikan dalam pembentukan master, tetapi seluruh nilai sumber tetap disimpan untuk audit dan export. Form manual menerima kolom yang sama dengan template, dalam urutan yang sama. Nonaktifkan baris BOM untuk menghentikan pemakaiannya; import baru yang dikonfirmasi membentuk versi aktif baru.
 
-Bulan SO dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099. Angka wajib valid dan tidak negatif; sel kosong bukan nol. Pada SNP, USE, dan RASIO NG BOM, koma atau titik diterima sebagai tanda desimal tanpa pemisah ribuan: `2,344` disimpan sebagai `2.344000`. Nilai dengan pemisah campuran ditolak. Kode dicocokkan persis setelah trim, termasuk leading zero. Nama kategori otomatis menjadi huruf besar saat input manual maupun import.
+Bulan SO dapat berupa `Nov-28`, `November 2028`, `Okt-28`, `2028-11`, atau tanggal Excel yang ditampilkan sebagai bulan. Dua digit tahun diartikan 2000–2099. Angka wajib valid dan tidak negatif; sel kosong bukan nol. SNP wajib berupa bilangan bulat lebih dari nol. USE wajib diisi sebagai bilangan bulat tidak negatif; isi 0 secara eksplisit jika tidak ada penggunaan. USE pecahan ditolak, bukan dibulatkan. Harga dan RASIO NG tetap mendukung desimal sesuai validator; contoh RASIO NG `2,344` disimpan sebagai `2.344000`. Format angka pada form dan Excel mengikuti template masing-masing. Kode dicocokkan persis setelah trim, termasuk leading zero. Nama kategori otomatis menjadi huruf besar saat input manual maupun import.
 
 ## Mode import SO
 
@@ -438,7 +448,7 @@ php artisan up
 Pastikan backup berhasil sebelum melanjutkan. Perintah upgrade memakai MySQL, membulatkan nilai lama sebelum mengubah tipe, mempertahankan NULL, dan dapat dijalankan ulang. Periksa hasil upgrade sebelum membuka maintenance bila perintah gagal. Snapshot riwayat penutupan dan nilai variance tetap mempertahankan tipe/presisi historisnya.
 ## Forecast SO bulanan bilangan bulat
 
-Quantity SO bulanan disimpan sebagai BIGINT. Input manual menerima bilangan bulat tidak negatif; kosong menjadi 0. Impor Excel membulatkan biasa sebelum preview/commit. Tampilan, filter, dan export Data SO memakai angka bulat; file sumber impor tetap diarsipkan apa adanya. USE BOM, harga, persentase, dan Level Stock tetap menggunakan presisi desimal.
+Quantity SO bulanan disimpan sebagai BIGINT. Input manual menerima bilangan bulat tidak negatif; kosong menjadi 0. Impor Excel membulatkan biasa sebelum preview/commit. Tampilan, filter, dan export Data SO memakai angka bulat; file sumber impor tetap diarsipkan apa adanya. USE BOM juga menggunakan bilangan bulat. Harga, persentase, dan Level Stock tetap menggunakan presisi desimal.
 
 Instalasi baru memakai migration yang sudah ada. Database terpasang perlu backup dan upgrade saat maintenance: `php scripts/backup-database.php`, `php artisan down`, `php artisan rmc:upgrade-so-integers`, lalu `php artisan up` setelah upgrade berhasil. Perintah membulatkan data lama, mengubah kolom quantity menjadi BIGINT, serta memperbarui revision dan plan Calculation Material bila quantity berubah. Jangan menjalankan migrate:fresh untuk upgrade yang harus mempertahankan data.
 

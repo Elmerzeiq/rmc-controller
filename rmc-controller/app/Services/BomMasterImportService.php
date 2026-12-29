@@ -119,7 +119,7 @@ class BomMasterImportService
                 unset($row, $oldRows);
                 $batch->storePreviewRows($rows);
                 $total += count($rows);
-                $batch->update(['total_rows' => $total, 'valid_rows' => $valid, 'failed_rows' => $total - $valid]);
+                app(ImportProgressService::class)->reading($batch, $book, $total, $valid);
                 unset($rows, $book);
             }
         } catch (ValidationException $e) {
@@ -131,6 +131,8 @@ class BomMasterImportService
         if ($total === 0) {
             throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data pada kolom yang sesuai template.']);
         }
+
+        app(ImportProgressService::class)->finalizing($batch);
 
         return $this->finalizePreview($batch, $existing, $ignored);
     }

@@ -9,6 +9,7 @@ use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
 use App\Services\PlanningLockService;
 use App\Services\QueuedSoImportService;
+use App\Services\WorkbookService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
@@ -83,6 +84,21 @@ try {
     $book->disconnectWorksheets();
     unset($sheet,$book);
     gc_collect_cycles();
+    $unboundedSourceReads = 0;
+    DB::listen(function ($event) use (&$unboundedSourceReads) {
+        $sql = strtolower($event->sql);
+        if (str_starts_with($sql, 'select * from "import_batch_rows"')
+            && ! str_contains($sql, 'limit ') && ! str_contains($sql, ' in (')) {
+            $unboundedSourceReads++;
+        }
+    });
+    $app->instance(WorkbookService::class, new class extends WorkbookService
+    {
+        public function readSo(string $path, array $months, ?string $sheetName = null): array
+        {
+            throw new RuntimeException('Import must consume readSoChunks instead of collecting the full workbook.');
+        }
+    });
     $imports = app(QueuedSoImportService::class);
     $data = ['mode' => 'upsert', 'base_month' => '2027-01', 'end_month' => '2027-01', 'sheet_name' => 'Orders'];
     $batch = $imports->preview($data, $path);
@@ -120,6 +136,7 @@ try {
     $bad->refresh();
     $check($bad->status === 'failed' && $bad->failure_message !== null && Storage::disk('local')->exists($bad->stored_path), 'Bad sheet fails visibly and retains original file.');
     $check(DB::table('jobs')->count() === 0, 'All jobs acknowledged.');
+    $check($unboundedSourceReads === 0, 'SO processing never fetches every source row with an unbounded query.');
     echo 'SO queue: '.$checks." checks passed, including 5002 rows.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, get_class($e).': '.$e->getMessage()."\n".$e->getTraceAsString()."\n");
