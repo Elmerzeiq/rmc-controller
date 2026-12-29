@@ -364,9 +364,7 @@ class A3StockSettingsImportService
                             'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
                     ]);
-                    foreach ($rows as $row) {
-                        $batch->rows()->create($row);
-                    }
+                    $batch->storePreviewRows($rows);
                     $this->audit->record('a3.stock_import.preview', $batch, null, ['kind' => $kind, 'valid' => $valid, 'failed' => $failed]);
 
                     return $batch;

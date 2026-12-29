@@ -263,9 +263,7 @@ class A3ScheduleReceiptImportService
                             'state' => $snapshot, 'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => count($rows) - $valid,
                     ]);
-                    foreach ($rows as $row) {
-                        $batch->rows()->create($row);
-                    }
+                    $batch->storePreviewRows($rows);
                     $this->audit->record('a3.schedule_receipt_import.preview', $batch, null, [
                         'date' => $date, 'valid' => $valid, 'failed' => count($rows) - $valid,
                     ]);

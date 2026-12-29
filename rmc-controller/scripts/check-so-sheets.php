@@ -191,6 +191,61 @@ try {
     ]);
     $check($reader->readSo($limited, $months)['sheet_name'] === 'Small SO', 'Oversized unrelated sheets do not block valid SO sheet.');
     config(['rmc.max_rows' => $limits]);
+    // Cross multiple insert batches and verify IDs, casts, rounding, and upsert history.
+    $bulkRows = [];
+    for ($i = 0; $i < 5001; $i++) {
+        $values = $identity;
+        $values[5] = 'BULK-'.$i;
+        $bulkRows[] = [...$values, 1.6, 3.2];
+    }
+    $bulkRows[] = $bulkRows[0]; // An exact duplicate must still count only once.
+    $bulkPath = $make([['name' => 'Bulk SO', 'rows' => [
+        [...array_keys(ExcelHeaderMapper::SO), 'Jan-27', 'Feb-27'], ...$bulkRows,
+    ]]]);
+    $bulkOptions = ['mode' => 'upsert', 'base_month' => '2027-01', 'end_month' => '2027-02'];
+    DB::enableQueryLog();
+    DB::flushQueryLog();
+    $bulk = $service->preview('SO', $bulkOptions, $bulkPath);
+    $previewInserts = count(array_filter(DB::getQueryLog(), fn ($query) =>
+        str_starts_with($query['query'], 'insert into "import_batch_rows"')));
+    DB::disableQueryLog();
+    DB::flushQueryLog();
+    $check($bulk->status === 'preview' && $bulk->rows()->count() === 5002, 'Bulk preview stores every source row.');
+    $check($previewInserts === 11, '5002 preview rows use 11 insert queries.');
+    $check(is_array($bulk->rows()->firstOrFail()->normalized_values), 'Bulk preview retains JSON casts.');
+
+    DB::enableQueryLog();
+    DB::flushQueryLog();
+    $service->commit($bulk);
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+    DB::flushQueryLog();
+    $orderInserts = count(array_filter($queries, fn ($query) =>
+        str_starts_with($query['query'], 'insert into "sales_order_rows"')));
+    $quantityInserts = count(array_filter($queries, fn ($query) =>
+        str_starts_with($query['query'], 'insert into "sales_order_quantities"')));
+    $check($orderInserts === 11 && $quantityInserts === 21, 'Bulk SO and quantities use bounded insert batches.');
+    $orders = $bulk->salesOrderRows()->with('quantities')->get();
+    $check($orders->count() === 5001, 'Bulk commit groups exact duplicates.');
+    $check($orders->every(fn ($order) => $order->quantities->count() === 2), 'Every bulk SO has quantities for both months.');
+    $check($orders->every(fn ($order) =>
+        $order->quantities->pluck('quantity')->sort()->values()->all() === ['2.000000', '3.000000']),
+        'Bulk quantities retain integer rounding and the correct SO IDs.');
+    $check($orders->every(fn ($order) => is_array($order->raw_values) && $order->created_at !== null),
+        'Bulk SO retains JSON values and timestamps.');
+    $oldQuantityIds = SalesOrderQuantity::whereIn('sales_order_row_id', $orders->pluck('id'))->pluck('id');
+    $replacementPath = $make([['name' => 'Replace bulk', 'rows' => [
+        [...array_keys(ExcelHeaderMapper::SO), 'Jan-27', 'Feb-27'],
+        [...array_slice($bulkRows[0], 0, 7), 9, 8],
+    ]]]);
+    $replacement = $service->preview('SO', $bulkOptions, $replacementPath);
+    $service->commit($replacement);
+    $check(SalesOrderQuantity::whereIn('id', $oldQuantityIds)->whereNotNull('superseded_at')->count() === 2,
+        'Bulk upsert supersedes only matching identity and months.');
+    $check($bulk->fresh()->status === 'partially_superseded', 'Bulk upsert preserves the active history of other SOs.');
+    $check($replacement->salesOrderRows()->firstOrFail()->quantities()->pluck('quantity')->sort()->values()->all()
+        === ['8.000000', '9.000000'], 'Bulk upsert saves replacement quantities.');
+
     echo 'Passed '.$checks." isolated SO worksheet checks.\n";
 } finally {
     auth()->guard('web')->forgetUser();

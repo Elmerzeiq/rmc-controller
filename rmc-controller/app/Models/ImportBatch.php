@@ -50,6 +50,26 @@ class ImportBatch extends DomainModel
         return $this->hasMany(ImportBatchRow::class);
     }
 
+    /**
+     * Store preview rows in batches, retaining the model's JSON casts.
+     * The caller owns the transaction so a failed insert rolls back the batch.
+     */
+    public function storePreviewRows(array $rows): void
+    {
+        $timestamp = $this->freshTimestampString();
+        foreach (array_chunk($rows, 500) as $chunk) {
+            $records = [];
+            foreach ($chunk as $values) {
+                $row = new ImportBatchRow($values);
+                $row->import_batch_id = $this->getKey();
+                $row->created_at = $timestamp;
+                $row->updated_at = $timestamp;
+                $records[] = $row->getAttributes();
+            }
+            ImportBatchRow::query()->insert($records);
+        }
+    }
+
     public function salesOrderRows()
     {
         return $this->hasMany(SalesOrderRow::class);

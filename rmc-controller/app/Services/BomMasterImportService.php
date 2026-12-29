@@ -191,9 +191,7 @@ class BomMasterImportService
                     'valid_rows' => $valid,
                     'failed_rows' => count($rows) - $valid,
                 ]);
-                foreach ($rows as $row) {
-                    $batch->rows()->create($row);
-                }
+                $batch->storePreviewRows($rows);
                 $this->audit->record('import.preview', $batch, null, [
                     'type' => 'BOM',
                     'valid' => $valid,

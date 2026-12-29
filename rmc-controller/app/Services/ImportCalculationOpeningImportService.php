@@ -229,9 +229,7 @@ class ImportCalculationOpeningImportService
                             'ignored_column_count' => $book['ignored_column_count']],
                         'total_rows' => count($rows), 'valid_rows' => $valid, 'failed_rows' => $failed,
                     ]);
-                    foreach ($rows as $row) {
-                        $batch->rows()->create($row);
-                    }
+                    $batch->storePreviewRows($rows);
                     $this->audit->record('calculation.opening_import.preview', $batch, null, ['valid' => $valid, 'failed' => $failed, 'skipped' => $skipped]);
 
                     return $batch;

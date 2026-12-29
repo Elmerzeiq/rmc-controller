@@ -243,9 +243,7 @@ class ImportService
                     'valid_rows' => $valid,
                     'failed_rows' => count($rows) - $valid,
                 ]);
-                foreach ($rows as $row) {
-                    $batch->rows()->create($row);
-                }
+                $batch->storePreviewRows($rows);
                 if ($type === 'SO') {
                     $batch->update(['bom_revision' => $bomRevision]);
                 }
@@ -342,12 +340,12 @@ class ImportService
                     if ($sourceRows->contains(fn ($row) => $row->status !== 'valid')) {
                         throw ValidationException::withMessages(['import' => 'Batch mengandung baris invalid.']);
                     }
-                    foreach ($this->groupSoRows($sourceRows->toArray()) as $group) {
-                        $v = $group['values'];
-                        if ($batch->mode === 'upsert') {
-                            $oldBatchIds = [...$oldBatchIds, ...$this->supersedeSo($planning, $periods, $v)];
-                        }
-                        $this->saveSo($batch, $planning, $periods, $group['line_number'], $v, $group['raw_values']);
+                    $groups = $this->groupSoRows($sourceRows->toArray());
+                    if ($batch->mode === 'upsert') {
+                        $oldBatchIds = $this->supersedeSoBatch($periods, $groups);
+                    }
+                    foreach (array_chunk($groups, 500) as $chunk) {
+                        $this->saveSoBatch($batch, $periods, $chunk);
                     }
                     $batch->rows()->update(['status' => 'committed']);
                     $batch->update([
@@ -443,33 +441,81 @@ class ImportService
         return $groups;
     }
 
-    protected function supersedeSo(PlanningState $planning, $periods, array $values): array
+    protected function supersedeSoBatch($periods, array $groups): array
     {
-        $periodIds = $periods->toBase()->only(array_keys($values['months']))->pluck('id')->all();
-        $rowIds = app(SalesOrderDataService::class)
-            ->identityRows($planning, new SalesOrderRow($values), $periodIds)
-            ->pluck('so.id');
-        $old = SalesOrderQuantity::current()
-            ->whereIn('sales_order_row_id', $rowIds)
-            ->whereIn('planning_period_id', $periodIds);
-        $batchIds = SalesOrderRow::whereIn('id', (clone $old)->select('sales_order_row_id'))
-            ->pluck('import_batch_id')->all();
-        $old->update(['superseded_at' => now()]);
+        $incoming = [];
+        foreach ($groups as $key => $group) {
+            foreach (array_keys($group['values']['months']) as $month) {
+                $incoming[$key][$periods[$month]->id] = true;
+            }
+        }
+        $columns = array_map(fn ($field) => 'so.'.$field, ImportDiffService::SO_IDENTITY);
+        $existing = DB::table('sales_order_quantities as quantity')
+            ->join('sales_order_rows as so', 'so.id', '=', 'quantity.sales_order_row_id')
+            ->join('import_batches as batch', 'batch.id', '=', 'so.import_batch_id')
+            ->where('batch.type', 'SO')
+            ->whereNotNull('batch.committed_at')
+            ->whereNull('quantity.superseded_at')
+            ->whereIn('quantity.planning_period_id', $periods->pluck('id')->all())
+            ->select(['quantity.id', 'quantity.planning_period_id', 'so.import_batch_id', ...$columns])
+            ->get();
+        $quantityIds = [];
+        $batchIds = [];
+        foreach ($existing as $quantity) {
+            $key = $this->diff->identity('SO', (array) $quantity);
+            if (isset($incoming[$key][$quantity->planning_period_id])) {
+                $quantityIds[] = $quantity->id;
+                $batchIds[$quantity->import_batch_id] = $quantity->import_batch_id;
+            }
+        }
+        $timestamp = now();
+        foreach (array_chunk($quantityIds, 500) as $ids) {
+            SalesOrderQuantity::current()->whereIn('id', $ids)->update(['superseded_at' => $timestamp]);
+        }
 
-        return $batchIds;
+        return array_values($batchIds);
     }
 
-    protected function saveSo($batch, $planning, $periods, int $line, array $v, array $raw): void
+    protected function saveSoBatch(ImportBatch $batch, $periods, array $groups): void
     {
-        $row = SalesOrderRow::create([
-            ...collect($v)->except('months')->all(),
-            'import_batch_id' => $batch->id,
+        $timestamp = $batch->freshTimestampString();
+        $records = [];
+        foreach ($groups as $group) {
+            $row = new SalesOrderRow([
+                ...collect($group['values'])->except('months')->all(),
+                'import_batch_id' => $batch->id,
+                'source_line' => $group['line_number'],
+                'raw_values' => $group['raw_values'],
+            ]);
+            $row->created_at = $timestamp;
+            $row->updated_at = $timestamp;
+            $records[] = $row->getAttributes();
+        }
+        SalesOrderRow::query()->insert($records);
 
-            'source_line' => $line,
-            'raw_values' => $raw,
-        ]);
-        foreach ($v['months'] as $m => $q) {
-            $row->quantities()->create(['planning_period_id' => $periods[$m]->id, 'quantity' => $q['quantity']]);
+        // Resolve generated IDs by source line, never by assuming consecutive IDs.
+        $rowIds = SalesOrderRow::where('import_batch_id', $batch->id)
+            ->whereIn('source_line', array_column($groups, 'line_number'))
+            ->pluck('id', 'source_line');
+        $quantities = [];
+        foreach ($groups as $group) {
+            foreach ($group['values']['months'] as $month => $quantity) {
+                $quantities[] = [
+                    'sales_order_row_id' => $rowIds[$group['line_number']],
+                    'planning_period_id' => $periods[$month]->id,
+                    // Bulk inserts bypass the model's saving hook; preserve its rounding.
+                    'quantity' => ImportCalculationFormula::roundToInteger((string) $quantity['quantity']),
+                    'created_at' => $timestamp,
+                    'updated_at' => $timestamp,
+                ];
+                if (count($quantities) === 500) {
+                    SalesOrderQuantity::query()->insert($quantities);
+                    $quantities = [];
+                }
+            }
+        }
+        if ($quantities) {
+            SalesOrderQuantity::query()->insert($quantities);
         }
     }
 
