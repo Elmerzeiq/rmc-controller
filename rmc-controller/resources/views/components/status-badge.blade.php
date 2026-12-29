@@ -6,7 +6,7 @@
         'queued' => ['amber', 'Menunggu preview'],
         'processing' => ['blue', 'Menyiapkan preview'],
         'commit_queued' => ['amber', 'Menunggu penyimpanan'],
-        'committing' => ['blue', 'Menyimpan BOM'],
+        'committing' => ['blue', 'Menyimpan data'],
         'valid' => ['teal', 'Valid'],
         'OK' => ['teal', 'OK'],
         'CEK' => ['amber', 'CEK'],

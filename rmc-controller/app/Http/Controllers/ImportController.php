@@ -9,6 +9,7 @@ use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
 use App\Services\PlanningPeriodService;
 use App\Services\QueuedBomImportService;
+use App\Services\QueuedSoImportService;
 use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -45,7 +46,7 @@ abstract class ImportController extends Controller
     {
         $batch = $this->type === 'BOM'
             ? app(QueuedBomImportService::class)->preview($request->file('file'))
-            : $service->preview($this->type, $request->validated(), $request->file('file'));
+            : app(QueuedSoImportService::class)->preview($request->validated(), $request->file('file'));
 
         return redirect()->route($this->routeKey().'.show', $batch);
     }
@@ -53,7 +54,7 @@ abstract class ImportController extends Controller
     public function show(ImportBatch $batch)
     {
         $this->check($batch);
-        if ($this->type === 'BOM' && in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
             return view('imports.bom.processing', ['batch' => $batch, 'routeKey' => $this->routeKey()]);
         }
         $batch->load(['user']);
@@ -94,15 +95,15 @@ abstract class ImportController extends Controller
             return redirect()->route($this->routeKey().'.show', $batch)
                 ->with('info', 'Konfirmasi diterima. Penyimpanan BOM sedang diantrekan.');
         }
-        $batch = $service->commit($batch);
+        $batch = app(QueuedSoImportService::class)->commit($batch);
 
         return redirect()
             ->route($this->routeKey().'.show', $batch)
             ->with(
-                'success',
+                'info',
                 $this->type === 'BOM'
                     ? 'Master BOM diperbarui untuk seluruh periode. Riwayat tetap tersimpan.'
-                    : 'Import berhasil. Seluruh baris tersimpan; versi terdahulu tetap berada pada riwayat.',
+                    : 'Konfirmasi diterima. Penyimpanan SO sedang diantrekan.',
             );
     }
 
@@ -125,13 +126,13 @@ abstract class ImportController extends Controller
         $this->check($batch);
         $new = $this->type === 'BOM'
             ? app(QueuedBomImportService::class)->reprocess($batch)
-            : $service->reprocess($batch);
+            : app(QueuedSoImportService::class)->reprocess($batch);
 
         return redirect()
             ->route($this->routeKey().'.show', $new)
             ->with('info', $this->type === 'BOM'
                 ? 'Preview baru sedang diantrekan. Tinjau hasilnya sebelum commit.'
-                : 'Preview baru dibuat. Tinjau kembali sebelum commit.');
+                : 'Preview baru sedang diantrekan. Tinjau hasilnya sebelum commit.');
     }
 
     public function export(ImportBatch $batch, ReportExportService $exports)

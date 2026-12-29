@@ -41,13 +41,16 @@ class WorkbookService
     }
 
     /** Load one row range at a time, retaining Excel's cached formula results. */
-    public function readChunks(string $path, int $chunkSize = 500): \Generator
+    public function readChunks(string $path, int $chunkSize = 500, ?string $sheetName = null): \Generator
     {
         if ($chunkSize < 1) {
             throw new \InvalidArgumentException('Chunk size must be positive.');
         }
         [$reader, $info] = $this->reader($path);
-        $selected = $info[0];
+        $selected = $sheetName === null ? $info[0] : collect($info)->firstWhere('worksheetName', $sheetName);
+        if (! $selected) {
+            throw ValidationException::withMessages(['sheet_name' => 'Sheet tidak ditemukan.']);
+        }
         if ($selected['totalRows'] > config('rmc.max_rows') + 1 || $selected['totalColumns'] > config('rmc.max_columns')) {
             throw ValidationException::withMessages(['file' => 'Jumlah baris/kolom melebihi batas. Pisahkan workbook.']);
         }
@@ -263,7 +266,15 @@ class WorkbookService
                 : ['Sheet yang dipilih tidak ditemukan pada workbook.']]);
         }
 
-        return $this->read($path, $sheetName) + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
+        $headers = $rows = [];
+        foreach ($this->readChunks($path, 500, $sheetName) as $chunk) {
+            $headers = $chunk['headers'];
+            foreach ($chunk['rows'] as $row) {
+                $rows[] = $row;
+            }
+        }
+
+        return compact('headers', 'rows') + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
     }
 
     /**

@@ -1,7 +1,7 @@
 @extends('layouts.app')
-@section('title', 'Proses import BOM')
+@section('title', 'Proses import ' . $batch->type)
 @section('content')
-    <x-page-header title="Proses import BOM" section="Import BOM" :subtitle="$batch->filename">
+    <x-page-header :title="'Proses import ' . $batch->type" :section="'Import ' . $batch->type" :subtitle="$batch->filename">
         <a class="btn btn-light" href="{{ route($routeKey . '.history') }}">Riwayat</a>
     </x-page-header>
     <x-card>
@@ -13,9 +13,9 @@
             <p>Import menunggu giliran pemrosesan. Halaman ini akan diperbarui otomatis.</p>
         @elseif ($batch->status === 'processing')
             <p>File sedang diperiksa. {{ number_format($batch->total_rows) }} baris sudah dibaca.</p>
-            <p>Setelah selesai, tinjau preview dan konfirmasi untuk menyimpan perubahan ke master BOM.</p>
+            <p>Setelah selesai, tinjau preview dan konfirmasi untuk menyimpan perubahan ke data {{ $batch->type }}.</p>
         @else
-            <p>Hasil import sedang disimpan ke master BOM. Tunggu sampai status selesai.</p>
+            <p>Hasil import sedang disimpan ke data {{ $batch->type }}. Tunggu sampai status selesai.</p>
         @endif
         <p class="text-secondary mb-3">Anda boleh meninggalkan halaman ini dan membuka hasilnya kembali melalui Riwayat.</p>
         <a class="btn btn-light" href="{{ route($routeKey . '.show', $batch) }}">Perbarui status</a>

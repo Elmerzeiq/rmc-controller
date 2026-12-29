@@ -285,3 +285,7 @@ Instalasi baru memakai migration yang sudah ada. Database terpasang perlu backup
 ## Import BOM besar
 
 Import BOM memakai pembacaan per 500 baris dan database queue khusus. Sebelum menggunakan alur ini di server, jalankan migration dan worker sesuai [panduan deployment import BOM](docs/bom-import-queue.md). Tanpa worker, upload tetap berstatus menunggu. Pengujian terisolasi: `php scripts/check-bom-import-queue.php`.
+
+## Antrean import SO
+
+SO kini memakai chunk 500 baris dan queue bersama BOM. Lihat [panduan import SO melalui queue](docs/so-import-queue.md). Calculation Material dan A3 tidak berubah.

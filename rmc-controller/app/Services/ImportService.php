@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\BomMaster;
 use App\Models\ImportBatch;
 use App\Models\PlanningState;
 use App\Models\SalesOrderQuantity;
@@ -25,7 +24,7 @@ class ImportService
         protected AuditLogService $audit,
     ) {}
 
-    public function preview(string $type, array $data, UploadedFile|string $file, ?string $filename = null): ImportBatch
+    public function preview(string $type, array $data, UploadedFile|string $file, ?string $filename = null, ?ImportBatch $targetBatch = null): ImportBatch
     {
         if ($type === 'BOM') {
             return app(BomMasterImportService::class)->preview($data, $file, $filename);
@@ -222,8 +221,9 @@ class ImportService
                 $rows,
                 $valid,
                 $bomRevision,
+                $targetBatch,
             ) {
-                $batch = ImportBatch::create([
+                $attributes = [
 
                     'user_id' => auth()->id(),
                     'type' => $type,
@@ -242,7 +242,13 @@ class ImportService
                     'total_rows' => count($rows),
                     'valid_rows' => $valid,
                     'failed_rows' => count($rows) - $valid,
-                ]);
+                ];
+                if ($targetBatch) {
+                    $targetBatch->update($attributes);
+                    $batch = $targetBatch;
+                } else {
+                    $batch = ImportBatch::create($attributes);
+                }
                 $batch->storePreviewRows($rows);
                 if ($type === 'SO') {
                     $batch->update(['bom_revision' => $bomRevision]);
@@ -261,12 +267,12 @@ class ImportService
         }
     }
 
-    public function commit(ImportBatch $batch): ImportBatch
+    public function commit(ImportBatch $batch, bool $queued = false): ImportBatch
     {
-        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+        return AuditLogService::batch(fn () => $this->commitActivity($batch, $queued));
     }
 
-    private function commitActivity(ImportBatch $batch): ImportBatch
+    private function commitActivity(ImportBatch $batch, bool $queued): ImportBatch
     {
         if ($batch->type === 'BOM') {
             return app(BomMasterImportService::class)->commit($batch);
@@ -276,10 +282,10 @@ class ImportService
         }
         try {
             return app(PlanningLockService::class)->masters(
-                fn () => DB::transaction(function () use ($batch) {
+                fn () => DB::transaction(function () use ($batch, $queued) {
                     $planning = PlanningState::lockForUpdate()->findOrFail(1);
                     $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
-                    if ($batch->status !== 'preview') {
+                    if ($batch->status !== ($queued ? 'committing' : 'preview')) {
                         throw ValidationException::withMessages([
                             'import' => 'Batch bukan preview valid atau sudah diproses.',
                         ]);
@@ -305,7 +311,7 @@ class ImportService
                     }
                     $months = $batch->summary['months'];
                     $requiredErrors = [];
-                    foreach ($batch->rows()->get() as $sourceRow) {
+                    foreach ($batch->rows()->lazyById(500) as $sourceRow) {
                         $values = $sourceRow->normalized_values;
                         foreach (ExcelHeaderMapper::SO as $label => $field) {
                             $this->validator->text($values[$field] ?? null, $label, $requiredErrors, true);
