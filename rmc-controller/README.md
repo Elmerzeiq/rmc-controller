@@ -28,51 +28,211 @@ Panduan lokasi form, komponen, dan proses data: [struktur Blade](docs/struktur-b
 
 Persyaratan PhpSpreadsheet diverifikasi dari [manifest resmi](https://github.com/PHPOffice/PhpSpreadsheet/blob/master/composer.json). Pembatasan permission dan akses Admin memakai Gate melalui middleware bawaan `can`, mengikuti [dokumentasi Laravel 12](https://laravel.com/docs/12.x/authorization#via-middleware). Composer memeriksa kompatibilitas dengan platform lokal.
 
-## Instalasi
+## Instalasi dan deployment
 
-Jalankan perintah dari direktori yang berisi `artisan`, bukan workspace induk.
+Seluruh perintah dijalankan dari **folder yang berisi `artisan`, `composer.json`, dan `package.json`**, bukan workspace induk. Contoh lokasi Windows/Laragon saat ini:
 
 ```powershell
 cd C:\laragon\www\rmc-controller\rmc-controller
-composer install
-npm install
-Copy-Item .env.example .env
-php artisan key:generate
 ```
 
-Sesuaikan .env menggunakan kredensial MySQL lokal:
+Sesuaikan lokasi pada server Linux atau Windows lain. Aplikasi web, worker, dan scheduler harus memakai rilis kode, konfigurasi `.env`, database, serta direktori storage yang sama.
 
-```dotenv
-DB_CONNECTION=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_DATABASE=rmc-controller
-DB_USERNAME=root
-DB_PASSWORD=
-APP_TIMEZONE=Asia/Jakarta
-```
+| Tujuan | Langkah database | Cara menjalankan aplikasi |
+| --- | --- | --- |
+| Instalasi server baru dengan database kosong | `php artisan migrate --seed --force` | Web server menuju `public/`, worker SO/BOM, dan scheduler |
+| Update server yang sudah memiliki data | Backup lalu `php artisan migrate --force` | Pertahankan `.env`, `APP_KEY`, dan storage; restart worker setelah update |
+| Uji coba dari database kosong | `php artisan migrate:fresh --seed` | Khusus database uji yang seluruh datanya boleh dihapus |
 
-Nama database wajib tepat `rmc-controller`. Jalankan SQL berikut di MySQL:
+### 1. Persiapan server
+
+- Pastikan PHP 8.3+, ekstensi pada bagian kebutuhan lingkungan, Composer 2, dan MySQL tersedia. PHP CLI untuk worker dan PHP web harus memakai ekstensi serta konfigurasi yang sesuai.
+- Salin/clone rilis proyek. Gunakan `composer.lock` dan `package-lock.json` dari rilis yang sama; jangan menggunakan `composer update` untuk deploy rutin.
+- Siapkan database MySQL `rmc-controller` beserta akun aplikasi dan hak akses yang dibutuhkan pada database tersebut. Kredensial server tidak harus sama dengan Laragon lokal.
+- Berikan akun web server dan akun worker akses tulis ke `storage/` dan `bootstrap/cache/`. File upload dan backup tetap berada di storage privat; jangan membuka seluruh folder proyek sebagai direktori publik.
+- Untuk production gunakan domain/URL dan HTTPS yang disiapkan IT. DocumentRoot Apache/Nginx/IIS harus menunjuk **folder aplikasi `public/`**. Pada Apache aktifkan rewrite dan konfigurasi yang mengizinkan aturan `public/.htaccess`.
+
+Contoh membuat database kosong melalui MySQL:
 
 ```sql
 CREATE DATABASE `rmc-controller`
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Atau gunakan helper idempoten yang hanya membuat database tersebut:
+Helper `php scripts/create-database.php` juga tersedia untuk membuat database `rmc-controller`; gunakan hanya setelah konfigurasi koneksi diperiksa.
+
+### 2. Konfigurasi environment instalasi baru
+
+Salin template **hanya jika `.env` belum ada**. Pada PowerShell:
 
 ```powershell
-php scripts/create-database.php
-php artisan migrate --seed
-php artisan rmc:upgrade-bom-details
-npm run dev
+Copy-Item .env.example .env
 ```
 
-Buka http://127.0.0.1:8000. Jalankan MySQL dari Laragon terlebih dahulu. `npm run dev` menjalankan Laravel dan Vite sekaligus; perubahan pada CSS, JavaScript, dan Blade akan diproses oleh Vite. Untuk build aset produksi, jalankan `npm run build`.
+Pada Linux gunakan `cp .env.example .env`. Jangan menimpa `.env` server yang sudah berjalan. Periksa seluruh isi template, lalu isi konfigurasi server sebenarnya. Contoh berikut memakai placeholder, bukan kredensial siap pakai:
 
-Untuk Laragon/Apache, DocumentRoot harus menunjuk **folder aplikasi ini/public**. Jangan menjadikan workspace induk, folder aplikasi, atau storage sebagai document root.
+```dotenv
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://wpis.perusahaan.example
+APP_TIMEZONE=Asia/Jakarta
 
-ZIP baru yang dibuat dengan `php scripts/package.php` menjalankan build Vite terlebih dahulu dan menyertakan `public/build`, sehingga pemasangan Composer bisa dilewati bila versi PHP dan semua ekstensi cocok. `composer install` tetap tersedia untuk memulihkan dependency dari lockfile. ZIP tidak berisi .env, APP_KEY, database, session, hasil upload pengguna, ataupun log. Kredensial bootstrap berada dalam AdminSeeder yang ikut pada source; sesuaikan sebelum deployment.
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=rmc-controller
+DB_USERNAME=AKUN_DATABASE_SERVER
+DB_PASSWORD=PASSWORD_DATABASE_SERVER
+
+SESSION_DRIVER=file
+SESSION_ENCRYPT=true
+SESSION_SECURE_COOKIE=true
+CACHE_STORE=file
+FILESYSTEM_DISK=local
+QUEUE_CONNECTION=sync
+
+MAIL_MAILER=smtp
+MAIL_HOST=HOST_SMTP_SERVER
+MAIL_PORT=587
+MAIL_SCHEME=smtp
+MAIL_USERNAME=AKUN_SMTP_SERVER
+MAIL_PASSWORD=PASSWORD_SMTP_SERVER
+MAIL_FROM_ADDRESS=ALAMAT_EMAIL_PENGIRIM
+
+RMC_UPLOAD_MAX_KB=10240
+RMC_MAX_IMPORT_ROWS=5000
+```
+
+Gunakan `SESSION_SECURE_COOKIE=true` untuk HTTPS; pada pengujian lokal melalui HTTP gunakan `false`. Isi konfigurasi SMTP sesuai penyedia email agar OTP dapat diterima. Jangan memakai kredensial contoh dari repository untuk production atau menaruh kredensial asli dalam README. Jika kredensial SMTP nyata sudah pernah dibagikan dalam repository, ganti/rotasi melalui penyedia SMTP sebelum digunakan di server.
+
+`QUEUE_CONNECTION=sync` boleh tetap digunakan: **SO dan BOM secara eksplisit memakai koneksi database queue `imports`**, sehingga tetap membutuhkan worker pada langkah 5. Mengubah `.env` tidak otomatis menghidupkan worker. Calculation Material dan A3 masih menggunakan alur import sebelumnya.
+
+### 3. Dependency dan aset production
+
+```sh
+composer install --no-dev --prefer-dist --optimize-autoloader
+composer check-platform-reqs --no-dev
+npm ci
+npm run build
+```
+
+Vite berada di dev dependencies npm, sehingga jangan memakai `npm ci --omit=dev` sebelum build. Pastikan `public/build/manifest.json` terbentuk. Node.js/npm boleh dijalankan pada mesin build; jika server tidak memasangnya, kirim `public/build` dari rilis yang sama.
+
+ZIP yang dibuat melalui `php scripts/package.php` sudah menjalankan build dan menyertakan aset. Jika ZIP menyertakan `vendor`, tetap periksa kompatibilitas PHP dan ekstensi pada server; gunakan `composer install` dari lockfile untuk memulihkan dependency bila perlu. Jangan membawa file `public/hot` dari development ke production.
+
+### 4. Database, akun awal, dan cache instalasi baru
+
+Sebelum seed pertama, periksa konfigurasi Admin awal pada `database/seeders/AdminSeeder.php` sesuai kebijakan IT. Jangan menyalin password ke dokumentasi atau log deployment. Seeder membuat role, permission, dan akun Admin sesuai bagian **Akun awal dan seeder** di bawah.
+
+Jalankan pada database baru yang sudah dipastikan benar:
+
+```sh
+php artisan config:clear
+php artisan key:generate --force
+php artisan migrate --seed --force
+php artisan config:cache
+php artisan view:cache
+php artisan migrate:status
+```
+
+`key:generate` hanya untuk instalasi baru yang belum memiliki `APP_KEY`. Pada update aplikasi, gunakan key lama; jangan membuat ulang key. Simpan `.env` beserta key secara aman. Setelah perubahan `.env`, bangun ulang config cache dan restart worker agar web maupun worker membaca konfigurasi terbaru.
+
+Migration membuat tabel `jobs` dan `failed_jobs` yang dipakai bersama oleh SO dan BOM. Jika tabel queue pernah dibuat manual atau database berasal dari instalasi lama, periksa skema dan riwayat migration bersama IT sebelum menjalankan migration; jangan mengatasinya dengan `migrate:fresh` pada database berisi data.
+
+### 5. Worker wajib untuk import SO dan BOM
+
+Di **terminal terpisah**, dari folder aplikasi, jalankan:
+
+```sh
+php artisan queue:work imports --queue=imports --timeout=1800 --tries=1 --memory=256
+```
+
+Biarkan terminal aktif selama pengujian. Jangan menjalankan worker kedua jika worker yang sama sudah aktif. Web server tetap berjalan terpisah; worker bukan pengganti Apache/Nginx/IIS.
+
+Untuk deploy permanen, IT perlu memasang perintah tersebut melalui Supervisor/systemd di Linux atau service/Task Scheduler di Windows, dengan folder kerja aplikasi yang benar. Atur agar otomatis berjalan setelah restart server, dijalankan kembali ketika proses berhenti, dan tidak dihentikan saat job sedang diproses. Pada Linux aktifkan `pcntl` pada PHP CLI agar batas timeout job dapat ditegakkan. Pastikan MySQL tersedia juga setelah server restart. Pemasangan otomatis ini perlu dilakukan pada server tujuan; tidak otomatis aktif hanya karena kode di-push ke GitHub.
+
+Koneksi queue `imports` memiliki `retry_after=1860`, di atas timeout job 1800 detik. Jangan menurunkannya di bawah timeout. Job memakai satu percobaan, lalu kegagalan ditampilkan pada batch untuk ditinjau/reprocess. `php artisan queue:work` tanpa koneksi dan nama antrean di atas tidak mengambil job SO/BOM ini.
+
+`queue:restart` mengirim sinyal agar worker lama keluar setelah menyelesaikan job, **bukan menyalakan worker**. Process manager harus menghidupkannya lagi, atau jalankan ulang perintah worker secara manual. Tidak perlu mengetik perintah ini setiap upload jika worker sudah berjalan.
+
+Detail alur: [queue BOM](docs/bom-import-queue.md) dan [queue SO](docs/so-import-queue.md).
+
+### 6. Scheduler notifikasi
+
+Proyek menjadwalkan `rmc:check-stock-notifications` setiap menit melalui `routes/console.php`. Worker queue tidak menjalankan scheduler ini. Periksa daftar jadwal:
+
+```sh
+php artisan schedule:list
+```
+
+Di Linux, IT memasang satu cron setiap menit; sesuaikan lokasi proyek dan PHP:
+
+```cron
+* * * * * cd /var/www/rmc-controller && /usr/bin/php artisan schedule:run >> /dev/null 2>&1
+```
+
+Di Windows, buat task terpisah di Task Scheduler yang menjalankan `php.exe` dengan argumen `artisan schedule:run`, folder kerja aplikasi, dan pengulangan setiap menit. Gunakan akun yang memiliki akses storage/database, cegah instance task yang bertumpuk, dan pastikan task berjalan setelah server restart. Untuk pengujian lokal, `php artisan schedule:work` dapat dijalankan di terminal terpisah yang tetap aktif.
+
+### 7. Verifikasi sebelum dipakai pengguna
+
+1. Buka URL server dan pastikan login serta aset CSS/JavaScript berhasil dimuat. Gunakan akun Admin yang sudah dikonfigurasi.
+2. Uji pengiriman OTP memakai email pengujian yang dapat menerima SMTP.
+3. Import BOM kecil, tunggu status preview, tinjau, lalu konfirmasi. Pastikan status berakhir committed dan data master sesuai.
+4. Import SO kecil dengan ERP FG yang ada pada BOM aktif. Pastikan preview, konfirmasi, dan qty yang tersimpan benar.
+5. Lihat riwayat, file sumber, BOM Conversion, Calculation Material, dan A3 sesuai hak akses akun. Pastikan akun Viewer tidak dapat melakukan import.
+6. Periksa `storage/logs/laravel.log`, log worker, dan `php artisan queue:failed`. Pastikan scheduler notifikasi terdaftar dan berjalan.
+7. Pada server yang dipasang otomatis, uji worker dan MySQL kembali hidup setelah restart server.
+
+Jika batch berhenti di **menunggu preview/penyimpanan**, cek worker dan antrean `imports` terlebih dahulu; jangan mengunggah file berulang. Jika status gagal, periksa log dan gunakan reprocess setelah penyebabnya diperbaiki. Sesuaikan `upload_max_filesize`, `post_max_size`, batas body web server, serta memory_limit PHP web/CLI dengan batas aplikasi. Batas worker `--memory=256` bukan pengganti konfigurasi `memory_limit` PHP.
+
+### Update deployment tanpa menghapus data
+
+1. Pastikan tidak ada job aktif yang masih menulis data. Masuk maintenance dengan `php artisan down`, lalu hentikan worker melalui service/terminal secara graceful dan tunggu job selesai. Hindari menghentikan paksa job atau menjalankan migration bersamaan dengan import.
+2. Cadangkan database, `.env`/`APP_KEY`, dan `storage/app/private` termasuk file sumber import. Helper database tersedia:
+
+   ```sh
+   php scripts/backup-database.php
+   ```
+
+   Pastikan backup berhasil dan simpan salinan di lokasi aman sebelum lanjut. Helper menyimpan SQL terkompresi di `storage/app/private/backups`.
+3. Deploy rilis kode, pertahankan `.env` dan storage. Jalankan dari folder aplikasi:
+
+   ```sh
+   composer install --no-dev --prefer-dist --optimize-autoloader
+   composer check-platform-reqs --no-dev
+   npm ci
+   npm run build
+   php artisan config:clear
+   php artisan migrate --force
+   ```
+
+   Jika aset sudah dibangun pada mesin build, deploy `public/build` yang cocok dan lewati langkah npm di server. Jangan menjalankan `key:generate` atau menimpa `.env` pada update.
+4. Ikuti kebutuhan upgrade khusus versi database. Perintah `rmc:upgrade-bom-details`, `rmc:upgrade-a3-integers`, dan `rmc:upgrade-so-integers` hanya digunakan bila skema lama membutuhkannya; lihat bagian upgrade terkait di README ini. Jika rilis mengubah permission sistem, jalankan `php artisan db:seed --class=RolePermissionSeeder --force` setelah meninjau perubahannya. Jangan menganggap perubahan file migration lama otomatis mengubah database yang sudah dimigrasikan.
+5. Setelah migration/upgrade berhasil:
+
+   ```sh
+   php artisan config:cache
+   php artisan view:cache
+   php artisan queue:restart
+   php artisan up
+   ```
+
+   Hidupkan kembali worker dari service/terminal dan pastikan scheduler tetap aktif. `queue:restart` saja tidak menjalankan worker yang sudah berhenti. Jika ada langkah gagal, tetap dalam maintenance sampai penyebabnya diperbaiki; jangan langsung menjalankan `up`.
+6. Ulangi verifikasi login, aset, dan import kecil sebelum pengguna memakai aplikasi kembali. Jika deployment harus dibatalkan, tinjau perubahan skema bersama IT dan pulihkan rilis/backup yang sesuai; jangan melakukan reset database sebagai langkah rollback rutin.
+
+### Development lokal dan reset database uji
+
+Untuk setup lokal, gunakan `composer install`, `npm ci`, `.env` lokal, key baru hanya pada instalasi baru, dan `php artisan migrate --seed`. Jalankan MySQL melalui Laragon lalu `npm run dev`. Script ini menjalankan Laravel di `http://127.0.0.1:8000` dan Vite sekaligus, **belum termasuk worker SO/BOM atau scheduler**. Jalankan worker pada langkah 5 di terminal lain; jika menguji notifikasi terjadwal, jalankan `schedule:work` di terminal tambahan.
+
+Jika sengaja memulai ulang seluruh data uji:
+
+```sh
+php artisan migrate:fresh --seed
+```
+
+Perintah tersebut **menghapus seluruh tabel/data pada database yang dikonfigurasi**, lalu membuat ulang tabel dan menjalankan seeder. Verifikasi `.env` terlebih dahulu, hentikan worker dan scheduler selama reset, lalu hidupkan kembali sesudah selesai. Jangan gunakan perintah ini pada server berisi data operasional atau setiap kali deploy. Penambahan queue SO tidak membutuhkan reset jika tabel queue BOM sudah ada.
+
+Rujukan pengoperasian: [deployment Laravel 12](https://laravel.com/docs/12.x/deployment), [queue workers](https://laravel.com/docs/12.x/queues#running-the-queue-worker), dan [scheduler](https://laravel.com/docs/12.x/scheduling#running-the-scheduler).
 
 ## Akun awal dan seeder
 
