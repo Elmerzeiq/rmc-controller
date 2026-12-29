@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class WorkbookService
@@ -35,7 +36,94 @@ class WorkbookService
         if (! $info) {
             $fail('Workbook tidak memiliki worksheet.');
         }
+
         return [$reader, $info];
+    }
+
+    /** Load one row range at a time, retaining Excel's cached formula results. */
+    public function readChunks(string $path, int $chunkSize = 500): \Generator
+    {
+        if ($chunkSize < 1) {
+            throw new \InvalidArgumentException('Chunk size must be positive.');
+        }
+        [$reader, $info] = $this->reader($path);
+        $selected = $info[0];
+        if ($selected['totalRows'] > config('rmc.max_rows') + 1 || $selected['totalColumns'] > config('rmc.max_columns')) {
+            throw ValidationException::withMessages(['file' => 'Jumlah baris/kolom melebihi batas. Pisahkan workbook.']);
+        }
+        $reader->setLoadSheetsOnly($selected['worksheetName']);
+        $reader->setReadDataOnly(false);
+        $filter = new class implements IReadFilter
+        {
+            public int $start = 2;
+
+            public int $end = 1;
+
+            public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+            {
+                return $row === 1 || ($row >= $this->start && $row <= $this->end);
+            }
+        };
+        $reader->setReadFilter($filter);
+        $book = $reader->load($path);
+        try {
+            $sheet = $book->getSheet(0);
+            $headers = [];
+            for ($c = 1; $c <= $selected['totalColumns']; $c++) {
+                $cell = $sheet->getCell([$c, 1]);
+                if ($cell->isFormula()) {
+                    throw ValidationException::withMessages(['file' => 'Header tidak boleh berupa formula.']);
+                }
+                $headers[] = Date::isDateTime($cell) && is_numeric($cell->getValue())
+                    ? Date::excelToDateTimeObject($cell->getValue())->format('M-y')
+                    : trim((string) $cell->getValue());
+            }
+        } finally {
+            $book->disconnectWorksheets();
+            unset($sheet, $cell, $book);
+        }
+        yield ['headers' => $headers, 'rows' => []];
+        $found = false;
+        for ($start = 2; $start <= $selected['totalRows']; $start += $chunkSize) {
+            $filter->start = $start;
+            $filter->end = min($start + $chunkSize - 1, $selected['totalRows']);
+            $book = $reader->load($path);
+            try {
+                $sheet = $book->getSheet(0);
+                $rows = [];
+                for ($r = $start; $r <= $filter->end; $r++) {
+                    $raw = $formatted = $errors = [];
+                    for ($c = 1; $c <= count($headers); $c++) {
+                        $cell = $sheet->getCell([$c, $r]);
+                        $value = $cell->getValue();
+                        if ($cell->isFormula()) {
+                            $cached = $cell->getOldCalculatedValue();
+                            if (! is_numeric($cached)) {
+                                $errors[$c - 1] = 'Formula pada '.($headers[$c - 1] ?: 'kolom '.$c)
+                                    .' tidak mempunyai hasil numerik tersimpan. Hitung dan simpan ulang di Excel.';
+                            }
+                            $value = ['formula' => $value, 'cached' => $cached];
+                        }
+                        $raw[] = $value;
+                        $formatted[] = $cell->isFormula() ? null : $cell->getFormattedValue();
+                    }
+                    if (! count(array_filter($raw, fn ($v) => $v !== null && $v !== ''))) {
+                        continue;
+                    }
+                    $rows[] = ['line' => $r, 'raw' => $raw, 'formatted' => $formatted,
+                        'errors' => array_values($errors), 'errors_by_column' => $errors];
+                }
+            } finally {
+                $book->disconnectWorksheets();
+                unset($sheet, $cell, $book);
+            }
+            $found = $found || (bool) $rows;
+            yield ['headers' => $headers, 'rows' => $rows];
+            unset($rows);
+        }
+        if (! $found) {
+            throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data.']);
+        }
     }
 
     public function read(string $path, ?string $sheetName = null): array
@@ -110,7 +198,7 @@ class WorkbookService
     {
         [$reader, $info] = $this->reader($path);
         $reader->setReadDataOnly(false);
-        $reader->setReadFilter(new class implements \PhpOffice\PhpSpreadsheet\Reader\IReadFilter
+        $reader->setReadFilter(new class implements IReadFilter
         {
             public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
             {
@@ -153,6 +241,7 @@ class WorkbookService
         $matching = array_values(array_filter($sheets, fn ($sheet) => $sheet['matches']));
         $best = $matching ? max(array_column($matching, 'month_count')) : null;
         $recommended = array_values(array_filter($matching, fn ($sheet) => $sheet['month_count'] === $best));
+
         return ['sheets' => $sheets, 'recommended' => count($recommended) === 1 ? $recommended[0]['name'] : null];
     }
 
@@ -173,6 +262,7 @@ class WorkbookService
                 ? array_merge(['Sheet tidak sesuai format SO: '.$sheetName], $selected['errors'])
                 : ['Sheet yang dipilih tidak ditemukan pada workbook.']]);
         }
+
         return $this->read($path, $sheetName) + ['sheet_name' => $sheetName, 'sheet_index' => $selected['index']];
     }
 

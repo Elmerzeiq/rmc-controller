@@ -28,6 +28,15 @@ return [
     */
 
     'connections' => [
+        'imports' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => 'jobs',
+            'queue' => 'imports',
+            // Must stay above ProcessBomImport::$timeout to prevent duplicate reservations.
+            'retry_after' => 1860,
+            'after_commit' => true,
+        ],
         'sync' => [
             'driver' => 'sync',
         ],

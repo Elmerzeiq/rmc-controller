@@ -8,6 +8,7 @@ use App\Models\ImportBatch;
 use App\Services\ExcelHeaderMapper;
 use App\Services\ImportService;
 use App\Services\PlanningPeriodService;
+use App\Services\QueuedBomImportService;
 use App\Services\ReportExportService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -42,7 +43,9 @@ abstract class ImportController extends Controller
 
     public function preview(ImportPreviewRequest $request, ImportService $service)
     {
-        $batch = $service->preview($this->type, $request->validated(), $request->file('file'));
+        $batch = $this->type === 'BOM'
+            ? app(QueuedBomImportService::class)->preview($request->file('file'))
+            : $service->preview($this->type, $request->validated(), $request->file('file'));
 
         return redirect()->route($this->routeKey().'.show', $batch);
     }
@@ -50,6 +53,9 @@ abstract class ImportController extends Controller
     public function show(ImportBatch $batch)
     {
         $this->check($batch);
+        if ($this->type === 'BOM' && in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+            return view('imports.bom.processing', ['batch' => $batch, 'routeKey' => $this->routeKey()]);
+        }
         $batch->load(['user']);
         $rows = $batch
             ->rows()
@@ -82,6 +88,12 @@ abstract class ImportController extends Controller
     public function commit(ImportCommitRequest $request, ImportBatch $batch, ImportService $service)
     {
         $this->check($batch);
+        if ($this->type === 'BOM') {
+            $batch = app(QueuedBomImportService::class)->commit($batch);
+
+            return redirect()->route($this->routeKey().'.show', $batch)
+                ->with('info', 'Konfirmasi diterima. Penyimpanan BOM sedang diantrekan.');
+        }
         $batch = $service->commit($batch);
 
         return redirect()
@@ -111,11 +123,15 @@ abstract class ImportController extends Controller
     public function reprocess(ImportBatch $batch, ImportService $service)
     {
         $this->check($batch);
-        $new = $service->reprocess($batch);
+        $new = $this->type === 'BOM'
+            ? app(QueuedBomImportService::class)->reprocess($batch)
+            : $service->reprocess($batch);
 
         return redirect()
             ->route($this->routeKey().'.show', $new)
-            ->with('info', 'Preview baru dibuat. Tinjau kembali sebelum commit.');
+            ->with('info', $this->type === 'BOM'
+                ? 'Preview baru sedang diantrekan. Tinjau hasilnya sebelum commit.'
+                : 'Preview baru dibuat. Tinjau kembali sebelum commit.');
     }
 
     public function export(ImportBatch $batch, ReportExportService $exports)

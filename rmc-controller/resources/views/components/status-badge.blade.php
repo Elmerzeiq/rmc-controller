@@ -3,6 +3,10 @@
     $map = [
         'committed' => ['teal', 'Committed'],
         'preview' => ['blue', 'Siap ditinjau'],
+        'queued' => ['amber', 'Menunggu preview'],
+        'processing' => ['blue', 'Menyiapkan preview'],
+        'commit_queued' => ['amber', 'Menunggu penyimpanan'],
+        'committing' => ['blue', 'Menyimpan BOM'],
         'valid' => ['teal', 'Valid'],
         'OK' => ['teal', 'OK'],
         'CEK' => ['amber', 'CEK'],

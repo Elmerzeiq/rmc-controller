@@ -104,19 +104,27 @@ class BomMasterService
         return $errors;
     }
 
-    public function unitErrors(?string $code): array
+    public function unitErrors(?string $code, ?array $inactiveUnits = null): array
     {
         if ($code !== null && (mb_strlen($code) > 32 || ! preg_match('/^[A-Z0-9][A-Z0-9._-]*$/D', $code))) {
             return ['UNIT maksimal 32 karakter: huruf, angka, titik, garis bawah, atau tanda minus.'];
         }
-        if ($code !== null && Unit::where('code', $code)->where('is_active', false)->exists()) {
+        if ($code !== null && ($inactiveUnits === null
+            ? Unit::where('code', $code)->where('is_active', false)->exists()
+            : isset($inactiveUnits[$code]))) {
             return ["UNIT '$code' nonaktif. Aktifkan melalui Master data > Unit."];
         }
 
         return [];
     }
 
-    public function values(array $data): array
+    public function inactiveUnits(): array
+    {
+        return array_fill_keys(Unit::where('is_active', false)->pluck('code')
+            ->map(fn ($code) => UnitManagementService::normalize($code))->all(), true);
+    }
+
+    public function values(array $data, ?array &$references = null, ?array $inactiveUnits = null): array
     {
         $fields = ['validasi_so' => null];
         $errors = [];
@@ -158,8 +166,8 @@ class BomMasterService
             $errors[] = 'CATEGORY lebih dari 100 karakter.';
         }
         $fields['unit'] = UnitManagementService::normalize($fields['unit'] ?? null);
-        $references = $this->caseReferences();
-        $errors = [...$errors, ...$this->caseErrors($fields, $references), ...$this->unitErrors($fields['unit'])];
+        $references ??= $this->caseReferences();
+        $errors = [...$errors, ...$this->caseErrors($fields, $references), ...$this->unitErrors($fields['unit'], $inactiveUnits)];
         if ($errors) {
             throw ValidationException::withMessages(['bom' => $errors]);
         }
@@ -298,18 +306,28 @@ class BomMasterService
         return $query;
     }
 
-    public function registerReferences(array $values): void
+    public function registerReferences(array $values, ?array &$registered = null): void
     {
-        app(UnitManagementService::class)->register($values['unit']);
-        app(DivisionManagementService::class)->register($values['div']);
-        app(CustomerManagementService::class)->register($values['customer']);
-        app(SupplierManagementService::class)->register($values['supplier_raw']);
-        app(BomStatusManagementService::class)->register($values['status']);
-        if ($values['category'] !== null) {
+        // Import callers share this map only inside one locked transaction.
+        $registered ??= [];
+        $services = ['unit' => UnitManagementService::class, 'div' => DivisionManagementService::class,
+            'customer' => CustomerManagementService::class, 'supplier_raw' => SupplierManagementService::class,
+            'status' => BomStatusManagementService::class];
+        foreach ($services as $field => $service) {
+            $value = $values[$field] ?? null;
+            $key = $field.':'.$value;
+            if ($value === null || isset($registered[$key])) {
+                continue;
+            }
+            app($service)->register($value);
+            $registered[$key] = true;
+        }
+        if ($values['category'] !== null && ! isset($registered['category:'.$values['category']])) {
             $category = Category::firstOrCreate(['name' => $values['category']]);
             if ($category->wasRecentlyCreated) {
                 app(AuditLogService::class)->record('category.create', $category, null, $category->toArray());
             }
+            $registered['category:'.$values['category']] = true;
         }
     }
 

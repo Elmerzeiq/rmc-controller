@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BomMaster;
 use App\Models\BomReference;
 use App\Models\ImportBatch;
+use App\Models\ImportBatchRow;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,222 +24,290 @@ class BomMasterImportService
         private AuditLogService $audit,
     ) {}
 
+    /** Console compatibility; HTTP uploads are handled by QueuedBomImportService. */
     public function preview(array $data, UploadedFile|string $file, ?string $filename = null): ImportBatch
     {
-        $revision = $this->master->revision();
-        $path = is_string($file) ? $file : $file->getRealPath();
-        $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
+        $batch = $this->stage($file, $filename);
         try {
-            $book = $this->workbook->read($path);
-        } catch (ValidationException $e) {
-            throw $e;
+            return $this->previewStored($batch);
         } catch (Throwable $e) {
-            report($e);
-            throw ValidationException::withMessages([
-                'file' => 'Workbook tidak dapat dibaca. Pastikan format Excel valid dan tidak diproteksi.',
-            ]);
-        }
-        $header = $this->mapper->map($book['headers'], 'BOM', []);
-        [$book] = $this->workbook->selectColumns($book, $header['errors'], array_keys($header['mapping']));
-        $header['mapping'] = array_values($header['mapping']);
-        $caseRefs = $this->master->caseReferences();
-        $existing = [];
-        foreach (BomMaster::where('is_current', true)->get() as $item) {
-            $existing[$this->diff->identity('BOM', $item->toArray())] = $item;
-        }
-        $rows = [];
-        foreach ($book['rows'] as $row) {
-            $values = ['price' => null];
-            $errors = $row['errors'];
-            $warnings = [];
-            foreach ($header['mapping'] as $i => $map) {
-                $field = $map['field'];
-                $value = $this->workbook->scalar($row['raw'][$i] ?? null);
-                $values[$field] = $field === 'ukuran_material'
-                    ? $this->validator->integer($value, $map['header'], $errors, true)
-                    : ($field === 'use'
-                        ? $this->validator->bomUse($value, $map['header'], $errors)
-                        : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
-                            ? ($field === 'snp' ? $this->validator->bomSnp($value, $map['header'], $errors) : $this->validator->number($value, $map['header'], $errors, $field === 'price', true))
-                        : $this->validator->text(
-                            is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
-                                ? $row['formatted'][$i] ?? $value
-                                : $value,
-                            $map['header'],
-                            $errors,
-                            true,
-                            match ($field) {
-                                'specification' => 1000,
-                                'category' => 100,
-                                default => 255,
-                            },
-                        )));
-            }
-            $values['div'] = DivisionManagementService::normalize($values['div'] ?? null);
-            $values['customer'] = CustomerManagementService::normalize($values['customer'] ?? null);
-            $values['supplier_raw'] = SupplierManagementService::normalize($values['supplier_raw'] ?? null);
-            $values['status'] = BomStatusManagementService::normalize($values['status'] ?? null);
-            foreach (array_keys(BomReference::definitions()) as $field) {
-                if (isset($values[$field]) && mb_strlen($values[$field]) > 255) {
-                    $errors[] = strtoupper($field).' lebih dari 255 karakter.';
-                }
-            }
-            $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
-            if ($values['category'] !== null && mb_strlen($values['category']) > 100) {
-                $errors[] = 'CATEGORY lebih dari 100 karakter.';
-            }
-            $values['validasi_so'] = null;
-            $values['source'] = strtoupper(trim($values['source'] ?? ''));
-            if (! in_array($values['source'], ['LOCAL', 'IMPORT'], true)) {
-                $errors[] = 'SOURCE harus LOCAL atau IMPORT.';
-            }
-            $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
-            $key = $this->diff->identity('BOM', $values);
-            $old = $existing[$key] ?? null;
-            $values['unit'] = UnitManagementService::normalize($values['unit'] ?? null);
-            $errors = [...$errors, ...$this->master->unitErrors($values['unit'])];
-            $before = $old ? collect($old->toArray())->only(array_values(ExcelHeaderMapper::BOM))->all() : null;
-            $rows[] = [
-                'line_number' => $row['line'],
-                'status' => $errors ? 'invalid' : 'valid',
-                'raw_values' => $row['raw'],
-                'normalized_values' => $values,
-                'errors' => $errors,
-                'warnings' => $warnings,
-                'differences' => ['before' => $before, 'after' => $values],
-            ];
-        }
-        $validValues = [];
-        foreach ($rows as $index => $row) {
-            if ($row['status'] === 'valid') {
-                $validValues[$index] = $row['normalized_values'];
-            }
-        }
-        $sizePlan = $this->master->planMaterialSizes($validValues);
-        foreach ($sizePlan['values'] as $index => $values) {
-            $rows[$index]['normalized_values'] = $values;
-            $rows[$index]['differences']['after'] = $values;
-            $rows[$index]['warnings'] = [...$rows[$index]['warnings'], ...($sizePlan['warnings'][$index] ?? [])];
-        }
-        $groups = $this->groupRows($rows);
-        $unchanged = [];
-        foreach ($groups as $key => $group) {
-            $old = $existing[$key] ?? null;
-            if ($old && $old->is_active && $this->sameBomInputs($group['values'], $old->toArray())) {
-                $unchanged[$key] = true;
-            }
-        }
-        foreach ($rows as &$row) {
-            if ($row['status'] !== 'valid') {
-                continue;
-            }
-            $key = $this->diff->identity('BOM', $row['normalized_values']);
-            if (isset($unchanged[$key])) {
-                $row['warnings'][] = 'Data sama dengan BOM master aktif; baris baru tidak akan dibuat.';
-            }
-        }
-        unset($row);
-        $valid = count(array_filter($rows, fn ($row) => $row['status'] === 'valid'));
-        $summary = [
-            'bom_grouping' => [
-                'effective_rows' => count($groups),
-                'commit_rows' => count($groups) - count($unchanged),
-                'unchanged_rows' => count($unchanged),
-                'duplicate_rows' => array_sum(array_map(fn ($group) => count($group['duplicate_lines']), $groups)),
-                'groups' => array_values(array_map(
-                    fn ($group) => ['first_line' => $group['first_line'], 'duplicate_lines' => $group['duplicate_lines']],
-                    array_filter($groups, fn ($group) => $group['duplicate_lines']),
-                )),
-            ],
-            'material_size_updates' => $sizePlan['updates'],
-            'months' => [],
-            'totals' => [],
-            'removed_rows' => [],
-            'ignored_column_count' => $book['ignored_column_count'],
-            'master_bom' => true,
-            'sheet' => 'Worksheet pertama; header pada baris 1.',
-            'roll_forward_affected' => [],
-        ];
-        $stored = 'imports/'.Str::uuid().'.'.strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-        if (! Storage::disk('local')->put($stored, file_get_contents($path))) {
-            throw ValidationException::withMessages(['file' => 'Berkas sumber tidak dapat disimpan.']);
-        }
-        try {
-            return DB::transaction(function () use (
-                $revision,
-                $filename,
-                $path,
-                $stored,
-                $book,
-                $header,
-                $summary,
-                $rows,
-                $valid,
-            ) {
-                $batch = ImportBatch::create([
-                    'type' => 'BOM',
-                    'mode' => 'master',
-                    'status' => $valid !== count($rows) ? 'invalid' : 'preview',
-                    'user_id' => auth()->id(),
-                    'filename' => $filename,
-                    'file_hash' => hash_file('sha256', $path),
-                    'stored_path' => $stored,
-                    'bom_revision' => $revision,
-                    'headers' => $book['headers'],
-                    'header_mapping' => $header['mapping'],
-                    'summary' => $summary,
-                    'total_rows' => count($rows),
-                    'valid_rows' => $valid,
-                    'failed_rows' => count($rows) - $valid,
-                ]);
-                $batch->storePreviewRows($rows);
-                $this->audit->record('import.preview', $batch, null, [
-                    'type' => 'BOM',
-                    'valid' => $valid,
-                    'failed' => count($rows) - $valid,
-                ]);
-
-                return $batch;
-            });
-        } catch (Throwable $e) {
-            Storage::disk('local')->delete($stored);
+            $batch->rows()->delete();
+            $batch->delete();
+            Storage::disk('local')->delete($batch->stored_path);
             throw $e;
         }
     }
 
-    /**
-     * Merge only BOM rows whose complete normalized input data is identical.
-     * Source rows remain valid and archived.
-     */
-    private function groupRows(array &$rows): array
+    public function stage(UploadedFile|string $file, ?string $filename = null): ImportBatch
     {
-        $groups = [];
-        foreach ($rows as $index => $row) {
-            if ($row['status'] !== 'valid') {
-                continue;
+        $path = is_string($file) ? $file : $file->getRealPath();
+        $filename ??= is_string($file) ? basename($file) : $file->getClientOriginalName();
+        $stored = 'imports/'.Str::uuid().'.'.strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $stream = fopen($path, 'rb');
+        if ($stream === false) {
+            throw ValidationException::withMessages(['file' => 'Berkas sumber tidak dapat dibaca.']);
+        }
+        try {
+            if (! Storage::disk('local')->put($stored, $stream)) {
+                throw ValidationException::withMessages(['file' => 'Berkas sumber tidak dapat disimpan.']);
             }
-            $values = $row['normalized_values'];
-            $key = $this->diff->identity('BOM', $values);
-            if (! isset($groups[$key])) {
-                $groups[$key] = [
-                    'values' => $values,
-                    'first_index' => $index,
-                    'first_line' => $row['line_number'],
-                    'duplicate_lines' => [],
-                ];
 
-                continue;
+            return ImportBatch::create([
+                'type' => 'BOM', 'mode' => 'master', 'status' => 'queued', 'user_id' => auth()->id(),
+                'filename' => $filename, 'file_hash' => hash_file('sha256', $path), 'stored_path' => $stored,
+                'headers' => [], 'header_mapping' => [], 'summary' => ['master_bom' => true],
+            ]);
+        } catch (Throwable $e) {
+            Storage::disk('local')->delete($stored);
+            throw $e;
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    public function previewStored(ImportBatch $batch): ImportBatch
+    {
+        $batch->update(['status' => 'processing', 'bom_revision' => $this->master->revision(), 'failure_message' => null]);
+        $caseRefs = $this->master->caseReferences();
+        $inactiveUnits = $this->master->inactiveUnits();
+        $existing = $this->existingIds();
+        $header = null;
+        $total = $valid = $ignored = 0;
+        try {
+            foreach ($this->workbook->readChunks(Storage::disk('local')->path($batch->stored_path)) as $book) {
+                if ($header === null) {
+                    $header = $this->mapper->map($book['headers'], 'BOM', []);
+                    if ($header['errors']) {
+                        throw ValidationException::withMessages(['file' => $header['errors']]);
+                    }
+                    $columns = array_keys($header['mapping']);
+                    $ignored = count($book['headers']) - count($columns);
+                    $batch->update(['headers' => array_values(array_intersect_key($book['headers'], array_flip($columns))),
+                        'header_mapping' => array_values($header['mapping'])]);
+                }
+                if (! $book['rows']) {
+                    continue;
+                }
+                $columns = array_keys($header['mapping']);
+                $rows = [];
+                foreach ($book['rows'] as $row) {
+                    $project = static fn (array $values) => array_values(array_intersect_key($values, array_flip($columns)));
+                    $raw = $project($row['raw']);
+                    if (! count(array_filter($raw, fn ($value) => $value !== null && $value !== ''))) {
+                        continue;
+                    }
+                    $row['raw'] = $raw;
+                    $row['formatted'] = $project($row['formatted']);
+                    $row['errors'] = $project($row['errors_by_column']);
+                    $normalized = $this->normalizeRow($row, array_values($header['mapping']), $caseRefs, $inactiveUnits);
+                    $rows[] = $normalized;
+                    $valid += $normalized['status'] === 'valid' ? 1 : 0;
+                }
+                $ids = [];
+                foreach ($rows as $row) {
+                    $key = $this->diff->identity('BOM', $row['normalized_values']);
+                    if (isset($existing[$key])) {
+                        $ids[] = $existing[$key];
+                    }
+                }
+                $oldRows = $ids ? BomMaster::whereIn('id', array_unique($ids))->get()->keyBy('id') : collect();
+                foreach ($rows as &$row) {
+                    $key = $this->diff->identity('BOM', $row['normalized_values']);
+                    $old = isset($existing[$key]) ? $oldRows->get($existing[$key]) : null;
+                    $row['differences']['before'] = $old?->only(array_values(ExcelHeaderMapper::BOM));
+                }
+                unset($row, $oldRows);
+                $batch->storePreviewRows($rows);
+                $total += count($rows);
+                $batch->update(['total_rows' => $total, 'valid_rows' => $valid, 'failed_rows' => $total - $valid]);
+                unset($rows, $book);
             }
-            $group = $groups[$key];
-            $groups[$key]['duplicate_lines'][] = $row['line_number'];
-            $rows[$index]['warnings'][] =
-                'Data BOM sama persis dengan baris '.$group['first_line']
-                .'; digabung menjadi satu baris master BOM.';
-            $rows[$group['first_index']]['warnings'][] =
-                'Baris '.$row['line_number'].' sama persis dan digabung ke baris ini; disimpan sekali.';
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            report($e);
+            throw ValidationException::withMessages(['file' => 'Workbook tidak dapat dibaca atau disimpan. Periksa log server.']);
+        }
+        if ($total === 0) {
+            throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data pada kolom yang sesuai template.']);
         }
 
-        return $groups;
+        return $this->finalizePreview($batch, $existing, $ignored);
+    }
+
+    private function existingIds(): array
+    {
+        $existing = [];
+        foreach (BomMaster::where('is_current', true)->lazyById(500) as $item) {
+            $existing[$this->diff->identity('BOM', $item->toArray())] = $item->id;
+        }
+
+        return $existing;
+    }
+
+    private function normalizeRow(array $row, array $mapping, array &$caseRefs, array $inactiveUnits): array
+    {
+        $values = ['price' => null];
+        $errors = $row['errors'];
+        $warnings = [];
+        foreach ($mapping as $i => $map) {
+            $field = $map['field'];
+            $value = $this->workbook->scalar($row['raw'][$i] ?? null);
+            $values[$field] = $field === 'ukuran_material'
+                ? $this->validator->integer($value, $map['header'], $errors, true)
+                : ($field === 'use'
+                    ? $this->validator->bomUse($value, $map['header'], $errors)
+                    : (in_array($field, ['snp', 'rasio_ng', 'price'], true)
+                        ? ($field === 'snp' ? $this->validator->bomSnp($value, $map['header'], $errors) : $this->validator->number($value, $map['header'], $errors, $field === 'price', true))
+                    : $this->validator->text(
+                        is_numeric($value) && ! is_array($row['raw'][$i] ?? null)
+                            ? $row['formatted'][$i] ?? $value
+                            : $value,
+                        $map['header'],
+                        $errors,
+                        true,
+                        match ($field) {
+                            'specification' => 1000,
+                            'category' => 100,
+                            default => 255,
+                        },
+                    )));
+        }
+        $values['div'] = DivisionManagementService::normalize($values['div'] ?? null);
+        $values['customer'] = CustomerManagementService::normalize($values['customer'] ?? null);
+        $values['supplier_raw'] = SupplierManagementService::normalize($values['supplier_raw'] ?? null);
+        $values['status'] = BomStatusManagementService::normalize($values['status'] ?? null);
+        foreach (array_keys(BomReference::definitions()) as $field) {
+            if (isset($values[$field]) && mb_strlen($values[$field]) > 255) {
+                $errors[] = strtoupper($field).' lebih dari 255 karakter.';
+            }
+        }
+        $values['category'] = isset($values['category']) ? mb_strtoupper($values['category']) : null;
+        if ($values['category'] !== null && mb_strlen($values['category']) > 100) {
+            $errors[] = 'CATEGORY lebih dari 100 karakter.';
+        }
+        $values['validasi_so'] = null;
+        $values['source'] = strtoupper(trim($values['source'] ?? ''));
+        if (! in_array($values['source'], ['LOCAL', 'IMPORT'], true)) {
+            $errors[] = 'SOURCE harus LOCAL atau IMPORT.';
+        }
+        $errors = [...$errors, ...$this->master->caseErrors($values, $caseRefs)];
+        $values['unit'] = UnitManagementService::normalize($values['unit'] ?? null);
+        $errors = [...$errors, ...$this->master->unitErrors($values['unit'], $inactiveUnits)];
+
+        return [
+            'line_number' => $row['line'],
+            'status' => $errors ? 'invalid' : 'valid',
+            'raw_values' => $row['raw'],
+            'normalized_values' => $values,
+            'errors' => $errors,
+            'warnings' => $warnings,
+            'differences' => ['before' => null, 'after' => $values],
+        ];
+    }
+
+    private function finalizePreview(ImportBatch $batch, array $existing, int $ignored): ImportBatch
+    {
+        $plan = app(BomImportSizePlanner::class)->plan($batch);
+        $groups = [];
+        $unchanged = 0;
+        $updates = [];
+        foreach ($batch->rows()->lazyById(500)->chunk(500) as $sourceRows) {
+            $ids = [];
+            foreach ($sourceRows as $sourceRow) {
+                $candidate = $sourceRow->normalized_values;
+                $part = $candidate['part_no_old'] ?? null;
+                if ($part !== null && $part !== '' && ($candidate['ukuran_material'] ?? null) === null
+                    && isset($plan['sizes']['part:'.$part])) {
+                    $candidate['ukuran_material'] = $plan['sizes']['part:'.$part];
+                }
+                $key = $this->diff->identity('BOM', $candidate);
+                if (isset($existing[$key])) {
+                    $ids[] = $existing[$key];
+                }
+            }
+            $oldRows = $ids ? BomMaster::whereIn('id', array_unique($ids))->get()->keyBy('id') : collect();
+            foreach ($sourceRows as $row) {
+                if ($row->status !== 'valid') {
+                    continue;
+                }
+                $values = $row->normalized_values;
+                $warnings = $row->warnings;
+                $part = $values['part_no_old'] ?? null;
+                $key = 'part:'.$part;
+                if ($part !== null && $part !== '') {
+                    if (isset($plan['sizes'][$key]) && ($values['ukuran_material'] ?? null) === null) {
+                        $values['ukuran_material'] = $plan['sizes'][$key];
+                        $warnings[] = 'UKURAN MATERIAL diisi otomatis '.$values['ukuran_material']." dari PART NO OLD '$part' yang sama.";
+                    } elseif (! isset($plan['sizes'][$key]) && count($plan['known'][$key] ?? []) > 1) {
+                        $warnings[] = "PART NO OLD '$part' memiliki ukuran berbeda (".implode(', ', array_keys($plan['known'][$key]))
+                            .'). Ukuran yang kosong tidak diisi otomatis; tentukan ukurannya sendiri.';
+                    }
+                    if ($count = $plan['incomplete'][$key] ?? 0) {
+                        $warnings[] = $count.' baris BOM lama belum lengkap dan tidak ikut diperbarui otomatis. Lengkapi seluruh field wajib saat merevisi baris tersebut.';
+                    }
+                }
+                $identity = $this->diff->identity('BOM', $values);
+                if (! isset($groups[$identity])) {
+                    $old = isset($existing[$identity]) ? $oldRows->get($existing[$identity]) : null;
+                    $same = $old && $old->is_active && $this->sameBomInputs($values, $old->toArray());
+                    $groups[$identity] = ['first_id' => $row->id, 'first_line' => $row->line_number,
+                        'duplicate_lines' => [], 'unchanged' => $same];
+                    $unchanged += $same ? 1 : 0;
+                } else {
+                    $group = $groups[$identity];
+                    $groups[$identity]['duplicate_lines'][] = $row->line_number;
+                    $warnings[] = 'Data BOM sama persis dengan baris '.$group['first_line'].'; digabung menjadi satu baris master BOM.';
+                }
+                if ($groups[$identity]['unchanged']) {
+                    $warnings[] = 'Data sama dengan BOM master aktif; baris baru tidak akan dibuat.';
+                }
+                $row->fill(['normalized_values' => $values, 'warnings' => $warnings,
+                    'differences' => [...$row->differences, 'after' => $values]]);
+                $row->updated_at = $row->freshTimestampString();
+                $updates[] = $row->getAttributes();
+                if (count($updates) === 500) {
+                    $this->savePreviewUpdates($updates);
+                }
+            }
+        }
+        $this->savePreviewUpdates($updates);
+        foreach ($groups as $group) {
+            if (! $group['duplicate_lines']) {
+                continue;
+            }
+            $first = $batch->rows()->findOrFail($group['first_id']);
+            $first->update(['warnings' => [...$first->warnings, ...array_map(
+                fn ($line) => 'Baris '.$line.' sama persis dan digabung ke baris ini; disimpan sekali.',
+                $group['duplicate_lines'],
+            )]]);
+        }
+        $duplicates = array_values(array_map(fn ($group) => ['first_line' => $group['first_line'],
+            'duplicate_lines' => $group['duplicate_lines']], array_filter($groups, fn ($group) => $group['duplicate_lines'])));
+
+        return DB::transaction(function () use ($batch, $groups, $unchanged, $duplicates, $plan, $ignored) {
+            $batch->update(['status' => $batch->failed_rows ? 'invalid' : 'preview', 'summary' => [
+                'bom_grouping' => ['effective_rows' => count($groups), 'commit_rows' => count($groups) - $unchanged,
+                    'unchanged_rows' => $unchanged,
+                    'duplicate_rows' => array_sum(array_map(fn ($group) => count($group['duplicate_lines']), $groups)),
+                    'groups' => $duplicates],
+                'material_size_updates' => $plan['updates'], 'months' => [], 'totals' => [], 'removed_rows' => [],
+                'ignored_column_count' => $ignored, 'master_bom' => true,
+                'sheet' => 'Worksheet pertama; header pada baris 1.', 'roll_forward_affected' => [],
+            ]]);
+            $this->audit->record('import.preview', $batch, null, ['type' => 'BOM',
+                'valid' => $batch->valid_rows, 'failed' => $batch->failed_rows]);
+
+            return $batch;
+        });
+    }
+
+    private function savePreviewUpdates(array &$records): void
+    {
+        if ($records) {
+            ImportBatchRow::query()->upsert($records, ['id'], ['normalized_values', 'warnings', 'differences', 'updated_at']);
+            $records = [];
+        }
     }
 
     private function sameBomInputs(array $values, array $existing): bool
@@ -284,52 +353,29 @@ class BomMasterImportService
         return true;
     }
 
-    public function commit(ImportBatch $batch): ImportBatch
+    public function commit(ImportBatch $batch, bool $queued = false): ImportBatch
     {
-        return AuditLogService::batch(fn () => $this->commitActivity($batch));
+        return AuditLogService::batch(fn () => $this->commitActivity($batch, $queued));
     }
 
-    private function commitActivity(ImportBatch $batch): ImportBatch
+    private function commitActivity(ImportBatch $batch, bool $queued): ImportBatch
     {
         return app(PlanningLockService::class)->masters(
-            fn () => DB::transaction(function () use ($batch) {
+            fn () => DB::transaction(function () use ($batch, $queued) {
                 $batch = ImportBatch::lockForUpdate()->findOrFail($batch->id);
-                if ($batch->type !== 'BOM' || $batch->mode !== 'master' || $batch->status !== 'preview') {
+                if ($batch->type !== 'BOM' || $batch->mode !== 'master' || $batch->status !== ($queued ? 'committing' : 'preview')) {
                     throw ValidationException::withMessages([
                         'bom' => 'Batch bukan preview master BOM yang valid. Lakukan reprocess.',
                     ]);
                 }
                 $this->master->assertRevision($batch->bom_revision === null ? null : (int) $batch->bom_revision);
-                $rows = $batch->rows()->orderBy('line_number')->get()->map(fn ($row) => $row->toArray())->all();
-                if (array_filter($rows, fn ($row) => $row['status'] !== 'valid')) {
+                if ($batch->rows()->where('status', '!=', 'valid')->exists()) {
                     throw ValidationException::withMessages(['bom' => 'Batch mengandung baris invalid.']);
-                }
-                $groups = $this->groupRows($rows);
-                if (array_filter($rows, fn ($row) => $row['status'] !== 'valid')) {
-                    throw ValidationException::withMessages(['bom' => 'Identitas BOM sama memiliki data berbeda. Lakukan reprocess.']);
-                }
-                $existing = [];
-                foreach (BomMaster::where('is_current', true)->get() as $item) {
-                    $existing[$this->diff->identity('BOM', $item->toArray())] = $item;
                 }
                 $notifications = app(WorkspaceNotificationService::class);
                 $bomBefore = $notifications->bomSnapshot();
                 $missingBefore = $notifications->missingBomSnapshot();
-                $changed = false;
-                foreach ($groups as $group) {
-                    $old = $existing[$this->diff->identity('BOM', $group['values'])] ?? null;
-                    if ($old && $old->is_active && $this->sameBomInputs($group['values'], $old->toArray())) {
-                        $this->master->registerReferences($this->master->values($group['values']));
-
-                        continue;
-                    }
-                    if ($old && $old->is_active) {
-                        $this->master->updateImported($old, $batch, $group['values']);
-                    } else {
-                        $this->master->saveImported($batch, $group['values']);
-                    }
-                    $changed = true;
-                }
+                $changed = app(BomImportWriter::class)->write($batch);
                 $batch->rows()->update(['status' => 'committed']);
                 $materialSizeUpdates = $batch->summary['material_size_updates'] ?? [];
                 $this->master->saveMaterialSizeUpdates($batch, $materialSizeUpdates);
