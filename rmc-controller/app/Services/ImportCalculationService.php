@@ -223,6 +223,42 @@ class ImportCalculationService
 
     // Call inside the existing planning lock/transaction after inputs change.
     // Reads never save a plan, and USE changes never replace an existing plan.
+    /**
+     * Compare visible PO quantities with their latest persisted plan audit.
+     */
+    public function poChanges(iterable $rows): array
+    {
+        $inputs = [];
+        foreach ($rows as $row) {
+            foreach ($row['months'] as $values) {
+                if (! $values['closed_id'] && $values['input']?->id) {
+                    $inputs[$values['input']->id] = $values['plan'];
+                }
+            }
+        }
+        if (! $inputs) {
+            return [];
+        }
+        $latest = \App\Models\AuditLog::where('action', 'calculation.import.plan')
+            ->where('entity_type', ImportCalculationInput::class)
+            ->whereIn('entity_id', array_keys($inputs))
+            ->selectRaw('MAX(id)')->groupBy('entity_id');
+        $changes = [];
+        foreach (\App\Models\AuditLog::whereIn('id', $latest)->get() as $audit) {
+            $previous = $audit->before['plan_quantity'] ?? null;
+            $current = $inputs[$audit->entity_id];
+            $saved = $audit->audit_after['plan_quantity'] ?? null;
+            if ($previous === null || $current === null || $saved === null ||
+                bccomp((string) $saved, (string) $current, 6) !== 0 ||
+                bccomp((string) $previous, (string) $current, 6) === 0) {
+                continue;
+            }
+            $changes[$audit->entity_id] = BomConversionService::forecastChange((string) $current, (string) $previous);
+        }
+
+        return $changes;
+    }
+
     public function refreshPlans(?Collection $materials = null, ?string $forceFrom = null): void
     {
         $materials ??= $this->materials(null, null);

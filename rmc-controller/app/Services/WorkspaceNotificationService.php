@@ -461,7 +461,7 @@ class WorkspaceNotificationService
                     'material_key' => $row['material_key'], 'part_no_erp' => $row['part_no_erp'],
                     'source' => $row['source'], 'unit' => $row['unit'], 'month' => $month,
                     'forecast' => $values['forecast'], 'stock_level' => $values['stock_level'],
-                    'target_level' => $values['target_level'], 'warning_level' => $warningLevel,
+                    'plan' => $values['plan'], 'target_level' => $values['target_level'], 'warning_level' => $warningLevel,
                 ];
             }
         }
@@ -477,9 +477,9 @@ class WorkspaceNotificationService
             $old = $before[$key] ?? null;
             $cards = [];
             $low = false;
-            foreach (['forecast' => 'USE', 'stock_level' => 'Level Stock', 'target_level' => 'Target level stok'] as $field => $label) {
+            foreach (['forecast' => 'USE', 'stock_level' => 'Level Stock', 'target_level' => 'Target level stok', 'plan' => 'PO'] as $field => $label) {
                 $previous = $old[$field] ?? null;
-                $current = $row[$field];
+                $current = $row[$field] ?? null;
                 $limit = $row['warning_level'] ?? $warningLevel;
                 $crossedByLimit = $field === 'stock_level' && $current !== null && $old !== null &&
                     bccomp($current, $limit, 6) <= 0 &&
@@ -491,7 +491,7 @@ class WorkspaceNotificationService
                 $isLow = $field === 'stock_level' && $current !== null && bccomp($current, $limit, 6) <= 0;
                 $low = $low || $isLow;
                 $format = static fn ($value) => $value === null ? 'Belum tersedia' :
-                    ($field === 'forecast' ? WorkspaceNotification::formatUse($value) : ImportCalculationFormula::formatTwoDecimals($value));
+                    ($field === 'forecast' ? WorkspaceNotification::formatUse($value) : ($field === 'plan' ? WorkspaceNotification::formatQuantity($value) : ImportCalculationFormula::formatTwoDecimals($value)));
                 $cards[] = [
                     'part' => $row['part_no_erp'], 'label' => $label,
                     'value' => $format($previous).' → '.$format($current).($field === 'forecast' && $row['unit'] ? ' '.$row['unit'] : ''),

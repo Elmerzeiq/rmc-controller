@@ -196,7 +196,15 @@
                                     : (bccomp($calculation['actual_stock_level'], $calculation['target_level'], 6) >= 0 ? 'ok' : 'low');
                             @endphp
                             <td class="numeric ci-month-cell ci-month-start ci-plan ci-tone-{{ $tone }}">
-                                <strong>{{ $format($calculation['plan']) }}</strong>
+                                @php($poChange = $poChanges[$calculation['input']?->id] ?? null)
+                                <strong @if ($poChange) title="{{ $poChange['description'] }}" tabindex="0" aria-label="PO. {{ $poChange['description'] }}" @endif>{{ $format($calculation['plan']) }}</strong>
+                                @if ($poChange)
+                                    <span class="d-block {{ $poChange['color'] }}" style="font-size: 0.68rem; font-weight: 500"
+                                        data-po-change="{{ $poChange['direction'] }}" title="{{ $poChange['description'] }}"
+                                        aria-label="{{ $poChange['accessible'] }}. {{ $poChange['description'] }}">
+                                        <span aria-hidden="true">{{ $poChange['symbol'] }}</span> {{ $poChange['label'] }}
+                                    </span>
+                                @endif
                                 @if ($projectionPeriod && $calculation['error'])
                                     <small class="ci-data-note" title="{{ $calculation['error'] }}" aria-label="{{ $calculation['error'] }}">
                                         <i class="bi bi-info-circle" aria-hidden="true"></i>Perlu data

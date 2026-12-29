@@ -372,7 +372,42 @@ try {
         DB::rollBack();
     }
     if (in_array('--minimum-only', $argv ?? [], true)) {
-        echo 'Passed '.$checks." isolated notification and MIN lifecycle checks.\n";
+        DB::beginTransaction();
+    try {
+        $input = new \App\Models\ImportCalculationInput;
+        $input->forceFill(['id' => 999999]);
+        $audit = app(\App\Services\AuditLogService::class);
+        $calculation = app(\App\Services\ImportCalculationService::class);
+        $visible = fn ($plan, $closed = null) => [[
+            'months' => ['2027-01-01' => ['input' => $input, 'plan' => $plan, 'closed_id' => $closed]],
+        ]];
+        $check($calculation->poChanges($visible('150')) === [], 'PO has no invented comparison without history.');
+        $audit->record('calculation.import.plan', $input, ['plan_quantity' => '100'], ['plan_quantity' => '150']);
+        $change = $calculation->poChanges($visible('150'))[$input->id] ?? null;
+        $check($change !== null && $change['direction'] === 'up' && str_contains($change['description'], '100')
+            && str_contains($change['description'], '150'), 'PO tooltip shows the saved before and after quantities.');
+        $check($calculation->poChanges($visible('200')) === [], 'PO does not display a stale comparison.');
+        $check($calculation->poChanges($visible('150', 1)) === [], 'Closed months do not show active PO change indicators.');
+        $audit->record('calculation.import.plan', $input, ['plan_quantity' => '150'], ['plan_quantity' => '0']);
+        $check(($calculation->poChanges($visible('0'))[$input->id]['direction'] ?? null) === 'down',
+            'Latest PO history is used and zero quantities are supported.');
+        $audit->record('calculation.import.plan', $input, ['plan_quantity' => '0'], ['plan_quantity' => '0']);
+        $check($calculation->poChanges($visible('0')) === [], 'Unchanged PO has no change marker.');
+
+        $old = ['material_key' => 'PO-TEST', 'part_no_erp' => 'PO-TEST', 'source' => 'IMPORT',
+            'unit' => 'PCS', 'month' => '2027-01-01', 'forecast' => '100', 'stock_level' => '2',
+            'target_level' => '2', 'plan' => '100'];
+        $new = [...$old, 'target_level' => '3', 'plan' => '150'];
+        app(WorkspaceNotificationService::class)->calculationChanged(['po' => $old], ['po' => $new]);
+        $notice = $admin->notifications()->latest()->firstOrFail();
+        $poCard = collect($notice->data['cards'])->firstWhere('label', 'PO');
+        $check($poCard !== null && str_contains($poCard['value'], '100') && str_contains($poCard['value'], '150'),
+            'Calculation notification includes PO before and after a stock target change.');
+    } finally {
+        DB::rollBack();
+    }
+
+    echo 'Passed '.$checks." isolated notification and MIN lifecycle checks.\n";
 
         return;
     }

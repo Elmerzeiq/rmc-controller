@@ -137,7 +137,9 @@ class ImportCalculationController extends Controller
             ['path' => $request->url(), 'query' => [...$query, 'per_page' => $perPage]]);
 
 
-        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths', 'warningLevel'));
+        $poChanges = $service->poChanges($rows);
+
+        return view('calculation-import.index', compact('rows', 'columns', 'periods', 'period', 'query', 'monthColumns', 'projectionPeriods', 'source', 'columnOptions', 'columnFilters', 'allMonths', 'warningLevel', 'poChanges'));
     }
 
     public function saveWarningLevel(Request $request)
