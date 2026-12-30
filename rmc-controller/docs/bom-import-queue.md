@@ -1,3 +1,5 @@
+> Dokumen historis alur queue. Implementasi aktif memakai [AJAX import](ajax-import.md); perintah worker di bawah tidak diperlukan untuk import baru.
+
 # Import BOM dengan chunk dan queue
 
 Upload dan Reprocess BOM menyimpan file lalu mengantrekan preview. Worker membaca worksheet pertama per 500 baris, memvalidasi dan menyimpan arsip preview per chunk. Penggabungan duplikat, kapitalisasi kode, dan pengisian ukuran material diperiksa lintas seluruh chunk. Semua sumber tetap diarsipkan. Preview tidak mengubah master.

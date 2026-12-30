@@ -3,6 +3,9 @@
     $map = [
         'committed' => ['teal', 'Committed'],
         'preview' => ['blue', 'Siap ditinjau'],
+        'chunk_reading' => ['blue', 'Membaca Excel'],
+        'chunk_validating' => ['blue', 'Memvalidasi import'],
+        'chunk_commit' => ['blue', 'Menyiapkan penyimpanan'],
         'queued' => ['amber', 'Menunggu preview'],
         'processing' => ['blue', 'Menyiapkan preview'],
         'commit_queued' => ['amber', 'Menunggu penyimpanan'],

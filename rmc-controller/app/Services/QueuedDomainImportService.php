@@ -2,13 +2,11 @@
 
 namespace App\Services;
 
-use App\Jobs\ProcessDomainImport;
 use App\Models\ImportBatch;
 use App\Models\PlanningPeriod;
 use App\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -92,14 +90,14 @@ class QueuedDomainImportService
             }
             $batch = ImportBatch::create(['user_id' => auth()->id(), 'type' => $type, 'mode' => $mode, 'status' => 'queued',
                 'base_month' => $month, 'end_month' => $month, 'filename' => $filename, 'stored_path' => $stored, 'file_hash' => hash_file('sha256', $path),
-                'headers' => [], 'header_mapping' => [], 'summary' => ['queued_input' => $data, 'warehouse_id' => $warehouse]]);
+                'headers' => [], 'header_mapping' => [], 'summary' => ['queued_input' => $data, 'warehouse_id' => $warehouse, 'transaction_type' => $data['transaction_type'] ?? 'actual_out']]);
         } catch (Throwable $e) {
             Storage::disk('local')->delete($stored);
             throw $e;
         } finally {
             fclose($stream);
         }
-        $this->dispatch($kind, $batch, 'preview');
+        $this->stage($kind, $batch, 'preview');
 
         return $batch;
     }
@@ -116,7 +114,7 @@ class QueuedDomainImportService
 
             return $batch;
         });
-        $this->dispatch($kind, $batch, 'commit');
+        $this->stage($kind, $batch, 'commit');
 
         return $batch;
     }
@@ -129,7 +127,6 @@ class QueuedDomainImportService
         $path = Storage::disk('local')->path($stored);
         $data = $this->parameters($kind, $batch);
         $result = $class === A3StockSettingsImportService::class ? app($class)->preview($kind, $path, $data, $batch->filename, $batch) : app($class)->preview($path, $data, $batch->filename, $batch);
-        Storage::disk('local')->delete($stored);
 
         return $result;
     }
@@ -139,14 +136,14 @@ class QueuedDomainImportService
         $this->check($kind, $batch);
         [$class] = $this->definition($kind);
 
-        return $class === A3StockSettingsImportService::class ? app($class)->commit($kind, $batch, true) : app($class)->commit($batch, true);
+        return ImportMaterialReferenceCache::run(fn () => $class === A3StockSettingsImportService::class ? app($class)->commit($kind, $batch, true) : app($class)->commit($batch, true));
     }
 
     public function reprocess(string $kind, ImportBatch $batch): ImportBatch
     {
         $this->check($kind, $batch);
         $batch->refresh();
-        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'chunk_reading', 'chunk_validating', 'chunk_commit'], true)) {
             throw ValidationException::withMessages(['import' => 'Import masih diproses.']);
         }
         if (! $batch->stored_path || ! Storage::disk('local')->exists($batch->stored_path)) {
@@ -156,14 +153,9 @@ class QueuedDomainImportService
         return $this->preview($kind, $this->parameters($kind, $batch), Storage::disk('local')->path($batch->stored_path), $batch->filename);
     }
 
-    private function dispatch(string $kind, ImportBatch $batch, string $phase): void
+    private function stage(string $kind, ImportBatch $batch, string $phase): void
     {
-        try {
-            Bus::dispatch(new ProcessDomainImport($batch->id, $kind, $phase));
-        } catch (Throwable $e) {
-            report($e);
-            $batch->update(['status' => 'failed', 'failure_message' => 'Tidak dapat masuk antrean. Periksa queue server lalu reprocess.']);
-        }
+        app(AjaxImportService::class)->stage($batch, $phase, $kind);
     }
 
     public function result(string $kind, ImportBatch $batch)
@@ -180,7 +172,7 @@ class QueuedDomainImportService
     public function pending(string $kind, ImportBatch $batch)
     {
         $this->check($kind, $batch);
-        if (! in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'failed'], true)) {
+        if (! in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'chunk_reading', 'chunk_validating', 'chunk_commit', 'failed'], true)) {
             return null;
         }
         [,,,$route,$back,$label] = $this->definition($kind);

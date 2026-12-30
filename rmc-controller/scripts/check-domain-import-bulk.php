@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\A3OutImportService;
+use App\Services\AjaxImportService;
 use App\Services\AuditLogService;
 use App\Services\BomMasterService;
 use App\Services\ExcelHeaderMapper;
@@ -86,7 +87,11 @@ try {
     Carbon::setTestNow('2027-01-04 10:00:00');
     CarbonImmutable::setTestNow('2027-01-04 10:00:00');
     $count = 1001;
+    $only = null;
     foreach ($argv as $argument) {
+        if (str_starts_with($argument, '--only=')) {
+            $only = substr($argument, 7);
+        }
         if (str_starts_with($argument, '--rows=')) {
             $count = max(501, min(5000, (int) substr($argument, 7)));
         }
@@ -156,6 +161,9 @@ try {
         }
     });
     foreach (['opening', 'levels', 'beginning', 'minimum', 'overuse', 'schedule', 'receipt', 'out', 'transfer'] as $kind) {
+        if ($only !== null && $kind !== $only) {
+            continue;
+        }
         $realKind = $kind === 'transfer' ? 'out' : $kind;
         [$class] = app(QueuedDomainImportService::class)->definition($realKind);
         $service = app($class);
@@ -180,6 +188,18 @@ try {
         $path = $file($headers, $rows);
         $batch = in_array($kind, ['beginning', 'minimum', 'overuse'], true)
             ? $service->preview($kind, $path, $data) : $service->preview($path, $data);
+        $ajaxTimes = [];
+        if (in_array('--ajax', $argv, true)) {
+            // Use a new request-driven preview, then measure the same business commit.
+            $batch = app(QueuedDomainImportService::class)->preview($realKind, $data, $path);
+            while (in_array($batch->fresh()->status, AjaxImportService::ACTIVE, true)) {
+                $ajax = app(AjaxImportService::class);
+                $requestStart = microtime(true);
+                $ajax->step($batch->fresh(), $ajax->snapshot($batch->fresh())['version']);
+                $ajaxTimes[] = microtime(true) - $requestStart;
+            }
+            $batch->refresh();
+        }
         $check($batch->status === 'preview' && (int) $batch->valid_rows === $count, 'Bulk fixture previews: '.$kind.' / '.json_encode($batch->summary));
         if ($kind === 'receipt') {
             $before = DB::table('a3_daily_values')->count();
@@ -212,14 +232,28 @@ try {
         $sqlCounts = [];
         $measure = true;
         $started = microtime(true);
-        in_array($kind, ['beginning', 'minimum', 'overuse'], true) ? $service->commit($kind, $batch->fresh()) : $service->commit($batch->fresh());
+        if (in_array('--ajax', $argv, true)) {
+            app(QueuedDomainImportService::class)->commit($realKind, $batch->fresh());
+            $ajax = app(AjaxImportService::class);
+            $requestStart = microtime(true);
+            $ajax->step($batch->fresh(), $ajax->snapshot($batch->fresh())['version']);
+            $ajaxTimes[] = microtime(true) - $requestStart;
+        } else {
+            in_array($kind, ['beginning', 'minimum', 'overuse'], true) ? $service->commit($kind, $batch->fresh()) : $service->commit($batch->fresh());
+        }
         $seconds = round(microtime(true) - $started, 3);
         $measure = false;
         $check($batch->fresh()->status === 'committed', 'Bulk commit completes: '.$kind);
         arsort($sqlCounts);
         $check($queries < 250 + (int) ceil($count / 500) * 40, 'Commit query count must scale by batches: '.$kind.' / '.$queries.' / '.json_encode(array_slice($sqlCounts, 0, 5, true)));
         $check($writes < 15 + (int) ceil($count / 500) * 12, 'Writes use batches instead of one statement per material: '.$kind.' / '.$writes);
+        echo 'peak_process_mb='.round(memory_get_peak_usage(true) / 1048576, 2).' max_ajax_request_seconds='.($ajaxTimes ? round(max($ajaxTimes), 3) : 'n/a').PHP_EOL;
         echo $kind.': '.$count.' rows, '.$queries.' queries, '.$writes.' data/audit writes, '.$seconds." seconds\n";
+    }
+    if ($only !== null) {
+        echo 'Selected domain bulk checks passed.'.PHP_EOL;
+
+        return;
     }
     $jan = A3Report::whereDate('month', '2027-01-01')->firstOrFail();
     $feb = A3Report::whereDate('month', '2027-02-01')->firstOrFail();

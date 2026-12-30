@@ -1,3 +1,5 @@
+> Dokumen historis alur queue. Implementasi aktif memakai [AJAX import](ajax-import.md); perintah worker di bawah tidak diperlukan untuk import baru.
+
 # Import SO melalui queue
 
 SO dan BOM memakai tabel antrean `jobs` dan `failed_jobs`, koneksi `imports`, dan worker yang sama. Tidak perlu migration baru atau migrate:fresh untuk perubahan SO ini jika tabel queue BOM sudah tersedia.

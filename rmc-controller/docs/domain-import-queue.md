@@ -1,3 +1,5 @@
+> Dokumen historis alur queue. Implementasi aktif memakai [AJAX import](ajax-import.md); perintah worker di bawah tidak diperlukan untuk import baru.
+
 # Import Calculation Material dan A3 melalui queue
 
 Seluruh jenis berikut mengikuti alur upload ? antrean preview ? tinjau preview ? konfirmasi ? antrean commit. Setiap jenis tetap menggunakan validasi dan aturan penyimpanannya sendiri.

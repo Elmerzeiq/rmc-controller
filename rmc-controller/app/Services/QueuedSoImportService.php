@@ -2,10 +2,8 @@
 
 namespace App\Services;
 
-use App\Jobs\ProcessSoImport;
 use App\Models\ImportBatch;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -38,7 +36,7 @@ class QueuedSoImportService
         } finally {
             fclose($stream);
         }
-        $this->dispatch($batch, 'preview');
+        $this->stage($batch, 'preview');
 
         return $batch;
     }
@@ -47,7 +45,6 @@ class QueuedSoImportService
     {
         $stored = $batch->stored_path;
         $result = app(ImportService::class)->preview('SO', $batch->summary['queued_input'], Storage::disk('local')->path($stored), $batch->filename, $batch);
-        Storage::disk('local')->delete($stored);
 
         return $result;
     }
@@ -63,7 +60,7 @@ class QueuedSoImportService
 
             return $batch;
         });
-        $this->dispatch($batch, 'commit');
+        $this->stage($batch, 'commit');
 
         return $batch;
     }
@@ -76,7 +73,7 @@ class QueuedSoImportService
     public function reprocess(ImportBatch $batch): ImportBatch
     {
         $batch->refresh();
-        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'chunk_reading', 'chunk_validating', 'chunk_commit'], true)) {
             throw ValidationException::withMessages(['import' => 'Import masih diproses.']);
         }
         if (! $batch->stored_path || ! Storage::disk('local')->exists($batch->stored_path)) {
@@ -98,13 +95,8 @@ class QueuedSoImportService
             Storage::disk('local')->path($batch->stored_path), $batch->filename);
     }
 
-    private function dispatch(ImportBatch $batch, string $phase): void
+    private function stage(ImportBatch $batch, string $phase): void
     {
-        try {
-            Bus::dispatch(new ProcessSoImport($batch->id, $phase));
-        } catch (Throwable $e) {
-            report($e);
-            $batch->update(['status' => 'failed', 'failure_message' => 'Tidak dapat masuk antrean. Periksa queue server lalu reprocess.']);
-        }
+        app(AjaxImportService::class)->stage($batch, $phase);
     }
 }

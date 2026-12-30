@@ -29,7 +29,7 @@
                 <label class="form-label" for="status">Status</label>
                 <select class="form-select" name="status" id="status">
                     <option value="">Semua status</option>
-                    @foreach (['queued', 'processing', 'preview', 'invalid', 'commit_queued', 'committing', 'committed', 'partially_superseded', 'superseded', 'failed'] as $status)
+                    @foreach (['chunk_reading', 'chunk_validating', 'chunk_commit', 'queued', 'processing', 'preview', 'invalid', 'commit_queued', 'committing', 'committed', 'partially_superseded', 'superseded', 'failed'] as $status)
                         <option @selected(request('status') === $status)>{{ $status }}</option>
                     @endforeach
                 </select>

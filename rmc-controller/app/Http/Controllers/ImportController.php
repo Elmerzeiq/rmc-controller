@@ -54,7 +54,7 @@ abstract class ImportController extends Controller
     public function show(ImportBatch $batch)
     {
         $this->check($batch);
-        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'chunk_reading', 'chunk_validating', 'chunk_commit'], true)) {
             return view('imports.bom.processing', ['batch' => $batch, 'routeKey' => $this->routeKey()]);
         }
         $batch->load(['user']);
@@ -93,7 +93,7 @@ abstract class ImportController extends Controller
             $batch = app(QueuedBomImportService::class)->commit($batch);
 
             return redirect()->route($this->routeKey().'.show', $batch)
-                ->with('info', 'Konfirmasi diterima. Penyimpanan BOM sedang diantrekan.');
+                ->with('info', 'Konfirmasi diterima. Penyimpanan BOM siap diproses melalui browser.');
         }
         $batch = app(QueuedSoImportService::class)->commit($batch);
 
@@ -103,7 +103,7 @@ abstract class ImportController extends Controller
                 'info',
                 $this->type === 'BOM'
                     ? 'Master BOM diperbarui untuk seluruh periode. Riwayat tetap tersimpan.'
-                    : 'Konfirmasi diterima. Penyimpanan SO sedang diantrekan.',
+                    : 'Konfirmasi diterima. Penyimpanan SO siap diproses melalui browser.',
             );
     }
 
@@ -131,8 +131,8 @@ abstract class ImportController extends Controller
         return redirect()
             ->route($this->routeKey().'.show', $new)
             ->with('info', $this->type === 'BOM'
-                ? 'Preview baru sedang diantrekan. Tinjau hasilnya sebelum commit.'
-                : 'Preview baru sedang diantrekan. Tinjau hasilnya sebelum commit.');
+                ? 'Preview baru siap diproses melalui browser. Tinjau hasilnya sebelum commit.'
+                : 'Preview baru siap diproses melalui browser. Tinjau hasilnya sebelum commit.');
     }
 
     public function export(ImportBatch $batch, ReportExportService $exports)

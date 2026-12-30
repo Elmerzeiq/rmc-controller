@@ -2,14 +2,11 @@
 
 namespace App\Services;
 
-use App\Jobs\ProcessBomImport;
 use App\Models\ImportBatch;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 class QueuedBomImportService
 {
@@ -18,7 +15,7 @@ class QueuedBomImportService
     public function preview(UploadedFile|string $file, ?string $filename = null): ImportBatch
     {
         $batch = $this->imports->stage($file, $filename);
-        $this->dispatch($batch, 'preview');
+        $this->stage($batch, 'preview');
 
         return $batch;
     }
@@ -36,7 +33,7 @@ class QueuedBomImportService
 
             return $batch;
         });
-        $this->dispatch($batch, 'commit');
+        $this->stage($batch, 'commit');
 
         return $batch;
     }
@@ -44,7 +41,7 @@ class QueuedBomImportService
     public function reprocess(ImportBatch $batch): ImportBatch
     {
         $batch->refresh();
-        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing'], true)) {
+        if (in_array($batch->status, ['queued', 'processing', 'commit_queued', 'committing', 'chunk_reading', 'chunk_validating', 'chunk_commit'], true)) {
             throw ValidationException::withMessages(['bom' => 'Import masih diproses. Tunggu sampai selesai.']);
         }
         if (! $batch->stored_path || ! Storage::disk('local')->exists($batch->stored_path)) {
@@ -54,13 +51,8 @@ class QueuedBomImportService
         return $this->preview(Storage::disk('local')->path($batch->stored_path), $batch->filename);
     }
 
-    private function dispatch(ImportBatch $batch, string $phase): void
+    private function stage(ImportBatch $batch, string $phase): void
     {
-        try {
-            Bus::dispatch(new ProcessBomImport($batch->id, $phase));
-        } catch (Throwable $e) {
-            report($e);
-            $batch->update(['status' => 'failed', 'failure_message' => 'Import tidak dapat masuk antrean. Periksa konfigurasi queue server, lalu lakukan reprocess.']);
-        }
+        app(AjaxImportService::class)->stage($batch, $phase);
     }
 }

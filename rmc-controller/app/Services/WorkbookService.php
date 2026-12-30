@@ -11,6 +11,18 @@ use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class WorkbookService
 {
+    private ?array $staging = null;
+
+    public function useStaging(string $path, string $directory, int $cursor): void
+    {
+        $this->staging = compact('path', 'directory', 'cursor');
+    }
+
+    public function clearStaging(): void
+    {
+        $this->staging = null;
+    }
+
     private function reader(string $path): array
     {
         $fail = fn ($message) => throw ValidationException::withMessages(['file' => $message]);
@@ -42,8 +54,25 @@ class WorkbookService
     }
 
     /** Load one row range at a time, retaining Excel's cached formula results. */
-    public function readChunks(string $path, int $chunkSize = 500, ?string $sheetName = null): \Generator
+    public function readChunks(string $path, int $chunkSize = 500, ?string $sheetName = null, int $startRow = 2, ?int $endRow = null): \Generator
     {
+        if ($this->staging !== null && $this->staging['path'] === $path) {
+            $found = false;
+            for ($cursor = 2; $cursor < $this->staging['cursor']; $cursor += 500) {
+                $file = $this->staging['directory'].'/'.$cursor.'.json';
+                if (! is_file($file)) {
+                    throw ValidationException::withMessages(['file' => 'Checkpoint staging tidak lengkap. Buat preview ulang.']);
+                }
+                $chunk = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
+                $found = $found || (bool) $chunk['rows'];
+                yield $chunk;
+            }
+            if (! $found) {
+                throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data.']);
+            }
+
+            return;
+        }
         if ($chunkSize < 1) {
             throw new \InvalidArgumentException('Chunk size must be positive.');
         }
@@ -89,7 +118,7 @@ class WorkbookService
         yield ['headers' => $headers, 'rows' => [], 'read_sheet_rows' => 0,
             'total_sheet_rows' => max(0, $selected['totalRows'] - 1)];
         $found = false;
-        for ($start = 2; $start <= $selected['totalRows']; $start += $chunkSize) {
+        for ($start = $startRow; $start <= min($selected['totalRows'], $endRow ?? PHP_INT_MAX); $start += $chunkSize) {
             $filter->start = $start;
             $filter->end = min($start + $chunkSize - 1, $selected['totalRows']);
             $book = $reader->load($path);
@@ -127,7 +156,7 @@ class WorkbookService
                 'total_sheet_rows' => max(0, $selected['totalRows'] - 1)];
             unset($rows);
         }
-        if (! $found) {
+        if (! $found && $endRow === null) {
             throw ValidationException::withMessages(['file' => 'Workbook tidak memiliki baris data.']);
         }
     }

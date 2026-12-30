@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\A3ReportController;
+use App\Http\Controllers\AjaxImportController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\UserPasswordResetController;
 use App\Http\Controllers\BomController;
@@ -48,6 +49,8 @@ Route::model('a3Report', A3Report::class);
 Route::model('holiday', A3Holiday::class);
 require __DIR__.'/auth.php';
 Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0;must_revalidate'])->group(function () {
+    Route::get('/imports/chunks/{batch}', [AjaxImportController::class, 'show'])->name('imports.chunks.show');
+    Route::post('/imports/chunks/{batch}', [AjaxImportController::class, 'step'])->name('imports.chunks.step');
     Route::middleware('can:notifications.view')->prefix('notifications')->name('notifications.')->group(function () {
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::get('/feed', [NotificationController::class, 'feed'])->name('feed');

@@ -46,6 +46,11 @@ class ImportCalculationService
 
     public function materials(?string $search, ?string $source): Collection
     {
+        return ImportMaterialReferenceCache::remember([$search, $source], fn () => $this->loadMaterials($search, $source));
+    }
+
+    private function loadMaterials(?string $search, ?string $source): Collection
+    {
         return BomMaster::currentMaster()->when($source, fn ($query) => $query->source($source))->orderBy('part_no_erp')->orderBy('supplier_raw')->orderBy('id')
             ->get([...array_values(self::COLUMNS), 'source'])->groupBy(fn ($item) => $this->key($item->part_no_erp, $item->unit, $item->source))
             ->map(function ($items, $key) {

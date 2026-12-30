@@ -2,17 +2,9 @@
 @section('title', 'Proses import ' . ($displayType ?? $batch->type))
 @section('content')
     <x-page-header :title="'Proses import ' . ($displayType ?? $batch->type)" :section="'Import ' . ($displayType ?? $batch->type)" :subtitle="$batch->filename">
-        <a class="btn btn-light" href="{{ $backUrl ?? route($routeKey . '.history') }}">{{ isset($backUrl) ? 'Kembali' : 'Riwayat' }}</a>
+        <a class="btn btn-light" href="{{ $backUrl ?? route($routeKey . '.history') }}">Kembali</a>
     </x-page-header>
-    @php
-        $progress = $batch->summary['progress'] ?? [];
-        $workerHealth = app(\App\Services\ImportProgressService::class)->health();
-    @endphp
     <x-card>
-        <div class="d-flex align-items-center gap-3 mb-3">
-            @if ($batch->status !== 'failed')<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>@endif
-            <x-status-badge :status="$batch->status" />
-        </div>
         @if ($batch->status === 'failed')
             <x-alert type="error">{{ $batch->failure_message }}</x-alert>
             @isset($reprocessKind)
@@ -21,38 +13,80 @@
                     <button class="btn btn-primary" type="submit">Buat preview ulang</button>
                 </form>
             @endisset
-        @elseif (in_array($batch->status, ['queued', 'commit_queued'], true))
-            <p>Import menunggu giliran pemrosesan. Halaman ini diperbarui otomatis.</p>
-            @if ($workerHealth['recent'])
-                <p class="text-secondary">Worker import terdeteksi baru-baru ini. File menunggu giliran diproses.</p>
-            @elseif ($batch->updated_at->lt(now()->subMinute()))
-                <x-alert type="warning">File belum mulai diproses dan sinyal worker terbaru belum terdeteksi. Pastikan worker import berjalan atau hubungi IT. Worker juga mungkin sedang menangani proses yang panjang.</x-alert>
-            @endif
-        @elseif ($batch->status === 'processing')
-            @if (($progress['phase'] ?? null) === 'finalizing')
-                <p>File selesai dibaca. Sedang mengelompokkan data, membandingkan perubahan, dan menyiapkan preview.</p>
-            @else
-                <p>File sedang dibaca dan divalidasi.</p>
-                @if (isset($progress['read_sheet_rows'], $progress['total_sheet_rows']))
-                    <p>Baris sheet diperiksa: {{ number_format($progress['read_sheet_rows']) }} dari {{ number_format($progress['total_sheet_rows']) }}.</p>
-                @endif
-            @endif
-            @if ($progress['validation_pending'] ?? false)
-                <p>Baris nonkosong terbaca: {{ number_format($batch->total_rows) }}. Validasi baris belum selesai.</p>
-            @else
-            <p>Baris data terbaca: {{ number_format($batch->total_rows) }}; valid: {{ number_format($batch->valid_rows) }}; bermasalah: {{ number_format($batch->failed_rows) }}.</p>
-            @endif
-            <p class="text-secondary">Baris kosong atau kolom yang diabaikan tidak dihitung sebagai baris data.</p>
-            <p>Setelah selesai, tinjau preview dan konfirmasi untuk menyimpan perubahan ke data {{ $displayType ?? $batch->type }}.</p>
         @else
-            <p>Hasil import sedang disimpan ke data {{ $displayType ?? $batch->type }}. Tunggu sampai status selesai.</p>
+            <p id="import-message" role="status" aria-live="polite">Membaca checkpoint import...</p>
+            <div class="progress mb-3" role="progressbar" aria-label="Progres import" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="import-progress">
+                <div class="progress-bar" id="import-bar" style="width: 0%">0%</div>
+            </div>
+            <p id="import-counts"></p>
+            <p class="text-secondary">Biarkan halaman ini terbuka selama proses. Jika koneksi terputus, buka kembali halaman ini untuk melanjutkan dari checkpoint terakhir. Setelah preview selesai, tinjau hasil dan konfirmasi penyimpanan.</p>
+            <button type="button" class="btn btn-primary" id="import-resume" hidden>Lanjutkan import</button>
         @endif
-        <p class="text-secondary mb-3">Anda boleh meninggalkan halaman ini dan membuka hasilnya kembali melalui Riwayat.</p>
-        <a class="btn btn-light" href="{{ $statusUrl ?? route($routeKey . '.show', $batch) }}">Perbarui status</a>
     </x-card>
 @endsection
 @if ($batch->status !== 'failed')
 @push('scripts')
-    <script>setTimeout(() => window.location.reload(), 5000);</script>
+<script>
+(() => {
+    const endpoint = @json(route('imports.chunks.step', $batch));
+    const message = document.getElementById('import-message');
+    const counts = document.getElementById('import-counts');
+    const resume = document.getElementById('import-resume');
+    let running = false;
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function request(method, version) {
+        const response = await fetch(endpoint, {
+            method, credentials: 'same-origin',
+            headers: {'Accept': 'application/json', 'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content},
+            ...(method === 'POST' ? {body: JSON.stringify({version})} : {})
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const error = new Error(body.errors ? Object.values(body.errors).flat().join(' ') : (body.message || 'Koneksi server terputus.'));
+            error.retryable = response.status >= 500 || response.status === 409 || response.status === 429;
+            throw error;
+        }
+        return body;
+    }
+    function render(state) {
+        const labels = {reading: 'Membaca Excel, maksimal 500 baris per request.', validate: 'Memvalidasi seluruh data dan menyiapkan preview.', commit: 'Menyimpan hasil secara konsisten.'};
+        message.textContent = labels[state.phase] || 'Memperbarui hasil import...';
+        const bar = document.getElementById('import-bar');
+        bar.style.width = state.percent + '%';
+        bar.textContent = state.percent + '%';
+        document.getElementById('import-progress').setAttribute('aria-valuenow', state.percent);
+        counts.textContent = `Baris sheet dibaca: ${state.read} / ${state.total || '?'}; valid: ${state.valid}; gagal validasi: ${state.failed}.`;
+    }
+    async function run() {
+        if (running) return;
+        running = true;
+        resume.hidden = true;
+        let failures = 0;
+        try {
+            let state = await request('GET');
+            while (true) {
+                render(state);
+                if (state.done) { window.location.reload(); return; }
+                try {
+                    // Await each POST. Never launch chunks in parallel.
+                    state = await request('POST', state.version);
+                    failures = 0;
+                } catch (error) {
+                    if (error.retryable === false || ++failures > 3) throw error;
+                    message.textContent = 'Koneksi terganggu. Memeriksa checkpoint sebelum mencoba lagi...';
+                    await delay(1000 * 2 ** failures);
+                    state = await request('GET');
+                }
+            }
+        } catch (error) {
+            message.textContent = error.message + ' Data utama belum dinyatakan selesai; periksa checkpoint dengan tombol Lanjutkan.';
+            resume.hidden = false;
+        } finally { running = false; }
+    }
+    resume.addEventListener('click', run);
+    run();
+})();
+</script>
 @endpush
 @endif
