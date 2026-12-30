@@ -32,8 +32,8 @@ class UserRequest extends BaseRequest
     public function messages(): array
     {
         return [
-            'password.missing' => 'Gunakan OTP email untuk mengubah password.',
-            'password_confirmation.missing' => 'Gunakan OTP email untuk mengubah password.',
+            'password.missing' => 'Gunakan form reset password pada detail pengguna.',
+            'password_confirmation.missing' => 'Gunakan form reset password pada detail pengguna.',
             'roles.required' => 'Pilih satu role untuk akun ini.',
             'roles.array' => 'Pilihan role tidak valid.',
             'roles.size' => 'Setiap akun wajib memiliki tepat satu role.',

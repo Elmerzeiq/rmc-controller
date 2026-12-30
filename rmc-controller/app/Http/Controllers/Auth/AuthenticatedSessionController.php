@@ -10,91 +10,29 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
 {
-    private function otpSessionKey(Request $request): string
-    {
-        return $request->user() ? 'password_otp_account' : 'password_otp_guest';
-    }
-
-    private function otpState(Request $request): ?array
-    {
-        $key = $this->otpSessionKey($request);
-        $state = $request->session()->get($key);
-        if (! is_array($state) || ($state['expires'] ?? 0) <= now()->timestamp ||
-            ($request->user() && (! $request->user()->is_active || ($state['email'] ?? null) !== $request->user()->email))) {
-            $request->session()->forget($key);
-
-            return null;
-        }
-
-        return $state;
-    }
-
     public function passwordForm(Request $request): View
-    {
-        $state = $this->otpState($request);
-
-        return view('auth.login', [
-            'passwordOtp' => true, 'otpAuthenticated' => $request->user() !== null,
-            'otpStep' => isset($state['grant']) ? 'password' : ($state ? 'verify' : 'email'),
-            'otpEmail' => $state['email'] ?? $request->user()?->email,
-        ]);
-    }
-
-    public function changePasswordEmail(Request $request): RedirectResponse
-    {
-        $email = $request->session()->get('password_otp_guest.email');
-        $request->session()->forget(['password_otp_guest', 'status', 'errors', '_old_input']);
-        $request->session()->regenerate();
-
-        return redirect()->route('password.request')->withInput(['email' => $email]);
-    }
-    public function sendPasswordOtp(Request $request, UserPasswordService $passwords): RedirectResponse
     {
         if ($request->user()) {
             abort_unless($request->user()->is_active, 403);
-            $email = $request->user()->email;
-        } else {
-            $email = $request->validate(['email' => ['required', 'string', 'email', 'max:255']])['email'];
-        }
-        $passwords->sendOtp($email);
-        $request->session()->put($this->otpSessionKey($request), ['email' => $email, 'expires' => now()->addMinutes(10)->timestamp]);
 
-        return redirect()->route($request->user() ? 'account.password' : 'password.request')
-            ->with('status', 'Jika email terdaftar dan akun aktif, OTP dikirim. Masukkan kode untuk melanjutkan. Kode berlaku 10 menit; pengiriman ulang menunggu 60 detik.');
+            return view('auth.password');
+        }
+
+        return view('auth.login', ['passwordHelp' => true]);
     }
 
-    public function verifyPasswordOtp(Request $request, UserPasswordService $passwords): RedirectResponse
+    public function updatePassword(Request $request, UserPasswordService $passwords): RedirectResponse
     {
-        $state = $this->otpState($request);
-        if (! $state || isset($state['grant'])) {
-            throw ValidationException::withMessages(['otp' => 'Silakan kirim OTP terlebih dahulu atau lanjutkan ke pengisian password baru.']);
-        }
-        $data = $request->validate(['otp' => ['required', 'string', 'regex:/^[0-9]{6}$/D']]);
-        $grant = $passwords->verifyOtp($state['email'], $data['otp']);
-        $request->session()->regenerate();
-        $request->session()->put($this->otpSessionKey($request), [
-            'email' => $state['email'], 'grant' => $grant, 'expires' => now()->addMinutes(5)->timestamp,
-        ]);
-
-        return redirect()->route($request->user() ? 'account.password' : 'password.request')
-            ->with('status', 'OTP berhasil diverifikasi. Masukkan password baru dalam 5 menit.');
-    }
-
-    public function resetPasswordOtp(Request $request, UserPasswordService $passwords): RedirectResponse
-    {
-        $state = $this->otpState($request);
-        if (! $state || ! isset($state['grant'])) {
-            throw ValidationException::withMessages(['otp' => 'Verifikasi OTP terlebih dahulu sebelum mengisi password baru.']);
-        }
+        abort_unless($request->user()->is_active, 403);
         $data = $request->validate([
-            'password' => ['required', 'string', 'confirmed', Password::min(12)->mixedCase()->numbers()],
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'confirmed', 'different:current_password', Password::min(12)->mixedCase()->numbers()],
         ]);
-        $passwords->resetVerified($state['email'], $state['grant'], $data['password']);
+        $passwords->change($request->user(), $data['current_password'], $data['password']);
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

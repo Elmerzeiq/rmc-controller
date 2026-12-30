@@ -19,7 +19,7 @@
                 <x-card title="Informasi akun">
                     <x-form.input name="name" label="Nama" :value="$user->name" required maxlength="255" />
                     <x-form.input name="email" type="email" label="Email" :value="$user->email" required maxlength="255" />
-                    <p class="small text-secondary">Perubahan password dilakukan melalui OTP email. <a href="{{ route('users.show', $user) }}">Kirim OTP dari detail pengguna</a>.</p>
+                    <p class="small text-secondary">Reset password dilakukan melalui halaman detail pengguna. <a href="{{ route('users.show', $user) }}">Buka form reset password</a>.</p>
                     <x-form.select
                         name="is_active"
                         label="Status akun"

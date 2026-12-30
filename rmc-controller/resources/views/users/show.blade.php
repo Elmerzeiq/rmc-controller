@@ -40,11 +40,15 @@
     @can('admin')
         <div class="mt-4">
             <x-card title="Reset password pengguna">
-                <p class="text-secondary small">Kirim OTP ke <strong>{{ $user->email }}</strong>. Pengguna menetapkan password baru sendiri setelah memverifikasi OTP. Password tidak berubah saat kode dikirim.</p>
+                <p class="text-secondary small">Tetapkan password baru untuk pengguna ini. Masukkan password akun Admin Anda untuk mengonfirmasi. Sesi database pengguna akan dicabut.</p>
                 <form method="POST" action="{{ route('users.password.reset', $user) }}">
                     @csrf
                     @method('PUT')
-                    <button class="btn btn-warning" type="submit" @disabled(! $user->is_active)>Kirim OTP reset password</button>
+                    <x-form.input name="current_password" type="password" label="Password Admin Anda" required autocomplete="current-password" />
+                    <x-form.input name="password" type="password" label="Password baru pengguna" required autocomplete="new-password" />
+                    <x-form.input name="password_confirmation" type="password" label="Konfirmasi password baru" required autocomplete="new-password" />
+                    <p class="small text-secondary">Minimal 12 karakter, mengandung huruf besar, huruf kecil, dan angka.</p>
+                    <button class="btn btn-warning" type="submit" @disabled(! $user->is_active)>Reset password pengguna</button>
                 </form>
             </x-card>
         </div>

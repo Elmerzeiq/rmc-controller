@@ -103,7 +103,7 @@ RMC_UPLOAD_MAX_KB=10240
 RMC_MAX_IMPORT_ROWS=5000
 ```
 
-Gunakan `SESSION_SECURE_COOKIE=true` untuk HTTPS; pada pengujian lokal melalui HTTP gunakan `false`. Isi konfigurasi SMTP sesuai penyedia email agar OTP dapat diterima. Jangan memakai kredensial contoh dari repository untuk production atau menaruh kredensial asli dalam README. Jika kredensial SMTP nyata sudah pernah dibagikan dalam repository, ganti/rotasi melalui penyedia SMTP sebelum digunakan di server.
+Gunakan `SESSION_SECURE_COOKIE=true` untuk HTTPS; pada pengujian lokal melalui HTTP gunakan `false`. SMTP bersifat opsional untuk kebutuhan email lain; alur password tidak memakainya. Jangan memakai kredensial contoh dari repository untuk production atau menaruh kredensial asli dalam README. Jika kredensial SMTP nyata sudah pernah dibagikan dalam repository, ganti/rotasi melalui penyedia SMTP sebelum digunakan di server.
 
 `QUEUE_CONNECTION=sync` boleh tetap digunakan oleh fitur lain. Import memakai browser dan checkpoint; lihat [AJAX import](docs/ajax-import.md).
 
@@ -168,7 +168,7 @@ Di Windows, buat task terpisah di Task Scheduler yang menjalankan `php.exe` deng
 ### 7. Verifikasi sebelum dipakai pengguna
 
 1. Buka URL server dan pastikan login serta aset CSS/JavaScript berhasil dimuat. Gunakan akun Admin yang sudah dikonfigurasi.
-2. Uji pengiriman OTP memakai email pengujian yang dapat menerima SMTP.
+2. Uji perubahan password dengan password lama dan reset oleh Admin, tanpa pengiriman email.
 3. Import BOM kecil, tunggu status preview, tinjau, lalu konfirmasi. Pastikan status berakhir committed dan data master sesuai.
 4. Import SO kecil dengan ERP FG yang ada pada BOM aktif. Pastikan preview, konfirmasi, dan qty yang tersimpan benar.
 5. Lihat riwayat, file sumber, BOM Conversion, Calculation Material, dan A3 sesuai hak akses akun. Pastikan akun Viewer tidak dapat melakukan import.
@@ -242,9 +242,9 @@ Seed ulang tidak menambah Admin lain, mengganti password, mengaktifkan akun nona
 
 Pemeriksaan terisolasi: `php scripts/check-admin-seeder.php` (SQLite di memori, termasuk seed pertama, seed ulang, validasi, login, dan pemeliharaan akun yang sudah ada).
 
-Halaman detail pengguna menyediakan **Kirim OTP reset password** untuk Admin. Tidak ada perubahan password langsung melalui detail atau edit pengguna; password awal hanya ditetapkan saat membuat akun baru. Pengguna menetapkan password penggantinya setelah verifikasi OTP. Pemulihan password tersedia melalui **Lupa password?** pada halaman login. Pengguna yang sudah login memakai tombol **Ganti password**, tanpa perlu mengisi password saat ini; verifikasi dilakukan dengan OTP email. Kedua alur berjalan dalam tiga tahap: kirim OTP, verifikasi OTP, lalu isi password baru. Kolom password baru hanya muncul setelah kode valid. Bukti verifikasi terikat sesi, berlaku lima menit, dan sekali pakai. Kedua alur mengirim OTP enam digit ke email akun yang tersimpan, bukan email pada seeder. OTP berlaku 10 menit, sekali pakai, maksimal lima percobaan, dan pengiriman ulang menunggu 60 detik. Reset password membatalkan OTP dan sesi database akun tersebut; pengguna diminta login kembali.
+Pengguna yang sudah login memakai **Ganti password** dengan password lama, password baru dan konfirmasi. Password baru minimal 12 karakter dengan huruf besar, huruf kecil dan angka. Setelah berhasil, sesi saat ini diakhiri, sesi database akun dicabut, remember token diganti, dan pengguna login kembali. **Lupa password?** mengarahkan pengguna untuk menghubungi Admin. Admin mereset password melalui detail pengguna dengan mengonfirmasi password Admin sendiri. Form edit pengguna umum tetap tidak menerima perubahan password. OTP email dan grant lama tidak digunakan lagi; token tersisa dicabut ketika password diubah.
 
-Untuk email nyata, isi `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD`, dan `MAIL_FROM_ADDRESS` di environment server sesuai penyedia SMTP. Contoh tersedia di `.env.example`; jangan menggunakan `MAIL_MAILER=log` untuk OTP operasional. Setelah mengubah konfigurasi mail, jalankan `php artisan config:clear` atau bangun ulang config cache mengikuti proses deployment. Akun harus memiliki alamat email aktif yang bisa menerima pesan. Pengujian: `php scripts/check-admin-password-reset.php` memakai SQLite dan transport email array, tanpa mengirim email nyata.
+Login, perubahan password, dan reset oleh Admin tidak membutuhkan SMTP, email OTP, MFA, atau worker. Tidak ada migration baru. Pengujian `php scripts/check-admin-password-reset.php` memakai database SQLite terisolasi, termasuk penolakan password lama salah, otorisasi Admin, login ulang, pencabutan sesi, audit dan throttling.
 
 Profil akses bawaan:
 

@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Validation\Rules\Password;
+
 class ResetUserPasswordRequest extends BaseRequest
 {
     public function authorize(): bool
@@ -9,14 +11,11 @@ class ResetUserPasswordRequest extends BaseRequest
         return (bool) $this->user()?->can('admin');
     }
 
-    public function messages(): array
-    {
-        return ['password.missing' => 'Perubahan password wajib menggunakan OTP email.',
-            'password_confirmation.missing' => 'Gunakan alur OTP untuk menetapkan password baru.'];
-    }
-
     public function rules(): array
     {
-        return ['password' => ['missing'], 'password_confirmation' => ['missing']];
+        return [
+            'current_password' => ['required', 'string', 'current_password:web'],
+            'password' => ['required', 'string', 'confirmed', Password::min(12)->mixedCase()->numbers()],
+        ];
     }
 }
